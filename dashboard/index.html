@@ -58,24 +58,54 @@
     </div>
   </div>
 
-  <section class="card" id="notifications-card" aria-label="مركز إشعارات المالك">
-    <h2>مركز إشعارات المالك <span class="bell-badge inline" id="notif-badge-2" hidden>0</span></h2>
-    <p class="muted">لما كل طلاب مرحلة مستهدفة يخلّصوا امتحانًا منشورًا (أو النسبة اللي حددتها في الامتحان) هيوصلك إشعار هنا فيه الامتحان والمرحلة وعدد اللي سلّموا ومتوسط الدرجات، ودوسه يفتح النتائج مرتبة من الأعلى للأقل.</p>
-    <p class="muted small">بصراحة: الإشعار بيتحقق عند فتح الداشبورد وتحديث البيانات. مفيش إشعار فوري والداشبورد مقفولة من غير خادم دفع — اللي يخلص وهي مقفولة يبان أول ما تفتح/تحدّث.</p>
-    <label class="check-row"><input type="checkbox" id="notify-each">
-      <span>إشعار عند كل تسليم امتحان مستر جديد</span></label>
-    <div class="actions">
-      <button class="btn" id="notif-permission" type="button">فعّل إشعارات المتصفح</button>
-      <button class="btn" id="notif-read-all" type="button">تعليم الكل كمقروء</button>
+
+  <section aria-label="نظرة سريعة">
+    <div id="overview-grid" class="overview-grid">
+      <div class="overview-card skeleton" aria-hidden="true"><span class="ov-num">…</span><span class="ov-label">جاري التحميل</span></div>
+      <div class="overview-card skeleton" aria-hidden="true"><span class="ov-num">…</span><span class="ov-label">جاري التحميل</span></div>
+      <div class="overview-card skeleton" aria-hidden="true"><span class="ov-num">…</span><span class="ov-label">جاري التحميل</span></div>
+      <div class="overview-card skeleton" aria-hidden="true"><span class="ov-num">…</span><span class="ov-label">جاري التحميل</span></div>
     </div>
-    <div id="notifications-list"><p class="muted">لسه مفيش إشعارات.</p></div>
+    <nav class="quick-actions" aria-label="إجراءات سريعة">
+      <button type="button" class="quick-btn quick-gold" id="qa-new-exam">
+        <span class="quick-icon" aria-hidden="true">＋</span>
+        <span><strong>امتحان جديد</strong><small>انشر امتحان محطة لمرحلة</small></span>
+      </button>
+      <button type="button" class="quick-btn" id="qa-edit-word">
+        <span class="quick-icon" aria-hidden="true">✎</span>
+        <span><strong>تعديل كلمة</strong><small>ابحث وعدّل في القاموس</small></span>
+      </button>
+      <button type="button" class="quick-btn" id="qa-notifications">
+        <span class="quick-icon" aria-hidden="true">◔</span>
+        <span><strong>الإشعارات <span class="bell-badge inline" id="notif-badge-3" hidden>0</span></strong><small>إكمال المراحل والتسليمات</small></span>
+      </button>
+      <button type="button" class="quick-btn" id="qa-students">
+        <span class="quick-icon" aria-hidden="true">☰</span>
+        <span><strong>الطلاب والترتيب</strong><small>بحث وفلاتر ومراكز</small></span>
+      </button>
+    </nav>
   </section>
 
-  <section id="stats" class="stats-grid" aria-label="إحصائيات"></section>
-  <section id="distributions" class="dist-grid" aria-label="التوزيعات"></section>
+  <details class="card details-card">
+    <summary>أرقام وتوزيعات تفصيلية <span class="muted small">(جدد، نشطين، محظورين، توزيع المراحل والمحافظات والمحطات)</span></summary>
+    <section id="stats" class="stats-grid" aria-label="إحصائيات" style="margin-top:14px"></section>
+    <section id="distributions" class="dist-grid" aria-label="التوزيعات"></section>
+  </details>
 
-  <section class="card">
-    <h2>بحث وفلترة</h2>
+  <section class="card" id="students-card">
+    <div class="card-head-row">
+      <h2>الطلاب والترتيب</h2>
+      <button type="button" class="btn btn-small" id="clear-filters" hidden>مسح الفلاتر ✕</button>
+    </div>
+    <div class="chip-row grade-chips" role="group" aria-label="فلترة سريعة بالمرحلة">
+      <button type="button" class="chip active" data-grade-chip="all">كل المراحل</button>
+      <button type="button" class="chip" data-grade-chip="p1">أولى إعدادي</button>
+      <button type="button" class="chip" data-grade-chip="p2">تانية إعدادي</button>
+      <button type="button" class="chip" data-grade-chip="p3">تالتة إعدادي</button>
+      <button type="button" class="chip" data-grade-chip="g1">أولى ثانوي</button>
+      <button type="button" class="chip" data-grade-chip="g2">تانية ثانوي</button>
+      <button type="button" class="chip" data-grade-chip="g3">تالتة ثانوي</button>
+    </div>
     <div class="filters">
       <input id="search" type="search" placeholder="ابحث بالاسم أو الكود KZ-XXXXXX أو الإيميل…"
              aria-label="بحث عن طالب">
@@ -100,13 +130,27 @@
           <th>المركز</th><th>الطالب</th><th>الكود</th><th>المرحلة</th><th>المكان</th>
           <th>المحطات</th><th>الامتحانات</th><th>الواجبات</th><th>آخر دخول</th><th>الحالة</th>
         </tr></thead>
-        <tbody id="students-body"></tbody>
+        <tbody id="students-body"><tr><td colspan="10" class="empty"><span class="spinner" aria-hidden="true"></span> جاري تحميل الطلاب…</td></tr></tbody>
       </table>
     </div>
     <p class="muted small">دوس على أي طالب عشان تفتح صفحته الكاملة وتتحكم في حسابه.</p>
   </section>
 
   <section id="student-detail" aria-label="تفاصيل الطالب"></section>
+
+  <section class="card" id="notifications-card" aria-label="مركز إشعارات المالك">
+    <h2>مركز إشعارات المالك <span class="bell-badge inline" id="notif-badge-2" hidden>0</span></h2>
+    <p class="muted">لما كل طلاب مرحلة مستهدفة يخلّصوا امتحانًا منشورًا (أو النسبة اللي حددتها في الامتحان) هيوصلك إشعار هنا فيه الامتحان والمرحلة وعدد اللي سلّموا ومتوسط الدرجات، ودوسه يفتح النتائج مرتبة من الأعلى للأقل.</p>
+    <p class="muted small">بصراحة: الإشعار بيتحقق عند فتح الداشبورد وتحديث البيانات. مفيش إشعار فوري والداشبورد مقفولة من غير خادم دفع — اللي يخلص وهي مقفولة يبان أول ما تفتح/تحدّث.</p>
+    <label class="check-row"><input type="checkbox" id="notify-each">
+      <span>إشعار عند كل تسليم امتحان مستر جديد</span></label>
+    <div class="actions">
+      <button class="btn" id="notif-permission" type="button">فعّل إشعارات المتصفح</button>
+      <button class="btn" id="notif-read-all" type="button">تعليم الكل كمقروء</button>
+    </div>
+    <div id="notifications-list"><p class="muted">لسه مفيش إشعارات.</p></div>
+  </section>
+
 
   <section class="card" id="station-exams-card" aria-label="امتحانات المحطات">
     <h2>امتحانات محطات كنوز (امتحان المستر)</h2>
@@ -195,6 +239,18 @@
     <div class="actions center">
       <button class="btn" id="delete-cancel">إلغاء</button>
       <button class="btn btn-danger" id="delete-confirm">أيوه، احذف نهائيًا</button>
+    </div>
+  </div>
+</div>
+
+<div id="confirm-modal" class="modal-backdrop" hidden>
+  <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+    <img class="modal-logo" src="logo-mark.jpg" alt="">
+    <h2 id="confirm-title">متأكد؟</h2>
+    <p id="confirm-text"></p>
+    <div class="actions center">
+      <button class="btn" id="confirm-cancel" type="button">إلغاء</button>
+      <button class="btn btn-danger" id="confirm-ok" type="button">أيوه، كمّل</button>
     </div>
   </div>
 </div>

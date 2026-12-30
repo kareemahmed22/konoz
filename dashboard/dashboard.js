@@ -833,10 +833,62 @@
   }
   function renderNotifBadge() {
     var count = unreadCount();
-    ["#notif-badge", "#notif-badge-2"].forEach(function (sel) {
+    ["#notif-badge", "#notif-badge-2", "#notif-badge-3"].forEach(function (sel) {
       var badge = $(sel);
       if (badge) { badge.hidden = !count; badge.textContent = count; }
     });
+    renderOverview();
+  }
+  // نظرة سريعة: أهم 4 أرقام، وكل بطاقة توديك لمكانها بدوسة.
+  function renderOverview() {
+    var grid = $("#overview-grid");
+    if (!grid) return;
+    var exams = (typeof stationExams !== "undefined" &&
+                 Array.isArray(stationExams)) ? stationExams : [];
+    var published = exams.filter(function (e) { return e.published; });
+    var submissions = 0, percentSum = 0;
+    if (studentsLoaded) {
+      published.forEach(function (exam) {
+        examStageProgress(students, exam,
+          { excludeEmails: adminEmails(CONFIG) }).forEach(function (pr) {
+          submissions += pr.done;
+          percentSum += pr.avgPercent * pr.done;
+        });
+      });
+    }
+    var avg = submissions ? Math.round(percentSum / submissions * 10) / 10 : 0;
+    var unread = unreadCount();
+    var cards = [
+      { num: studentsLoaded ? students.length : "…", label: "طالب مسجل",
+        sub: studentsLoaded
+          ? computeStats(students, Date.now()).newWeek + " جدد آخر أسبوع"
+          : "جاري التحميل…", target: "#students-card", hero: true },
+      { num: examsLoaded ? published.length : "…", label: "امتحان منشور",
+        sub: examsLoaded
+          ? (exams.length - published.length) + " مسودة"
+          : "جاري التحميل…", target: "#station-exams-card" },
+      { num: studentsLoaded && examsLoaded ? submissions : "…",
+        label: "تسليم امتحان مستر",
+        sub: submissions ? "متوسط الدرجات " + avg + "٪" : "لسه مفيش تسليمات",
+        target: "#station-exams-card" },
+      { num: unread, label: "إشعار غير مقروء",
+        sub: unread ? "دوس عشان تشوفهم" : "كله مقروء ✓",
+        target: "#notifications-card", alert: unread > 0 }
+    ];
+    grid.innerHTML = cards.map(function (c) {
+      return '<button type="button" class="overview-card' +
+        (c.hero ? " overview-hero" : "") + (c.alert ? " overview-alert" : "") +
+        '" data-overview-target="' + c.target + '">' +
+        '<span class="ov-num">' + esc(c.num) + "</span>" +
+        '<span class="ov-label">' + esc(c.label) + "</span>" +
+        '<span class="ov-sub">' + esc(c.sub) + "</span></button>";
+    }).join("");
+    grid.querySelectorAll("[data-overview-target]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        goTo(b.getAttribute("data-overview-target"));
+      });
+    });
+    stagger(grid);
   }
   function showBrowserNotification(n) {
     try {
@@ -975,7 +1027,10 @@
           "<th>النسبة</th><th>المحطة</th><th>محاولات</th><th>آخر تسليم</th>" +
           "</tr></thead><tbody>" +
           result.rows.map(function (r) {
-            return "<tr><td><strong>" + r.rank + "</strong></td><td>" +
+            return '<tr' + (r.rank <= 3 ? ' class="top-rank"' : "") +
+              '><td><span class="rank-badge' +
+              (r.rank <= 3 ? " rank-" + r.rank : "") + '">' + r.rank +
+              "</span></td><td>" +
               esc(r.student.fullName || "طالب") +
               ' <span class="muted small" dir="ltr">' +
               esc(r.student.studentCode || "") + "</span></td><td>" +
@@ -1055,11 +1110,66 @@
           hour: "numeric", minute: "2-digit" });
     } catch (e) { return new Date(ms).toDateString(); }
   }
-  function toast(msg) {
+  function toast(msg, type) {
     var t = $("#toast");
-    t.textContent = msg; t.hidden = false;
+    if (!type) {
+      type = /معرفناش|فشل|مفيش طالب|اكتب الاسم|مش من إيميلات/.test(msg)
+        ? "error" : "success";
+    }
+    t.className = "toast toast-" + type;
+    t.innerHTML = '<span class="toast-icon" aria-hidden="true">' +
+      (type === "error" ? "!" : "✓") + "</span><span>" + esc(msg) + "</span>";
+    t.hidden = false;
     clearTimeout(t._timer);
-    t._timer = setTimeout(function () { t.hidden = true; }, 3800);
+    t._timer = setTimeout(function () { t.hidden = true; }, 4200);
+  }
+  // تأكيد أنيق بدل confirm المتصفح: يرجع Promise<boolean>.
+  var confirmResolve = null;
+  function confirmDialog(opts) {
+    opts = opts || {};
+    var modal = $("#confirm-modal");
+    $("#confirm-title").textContent = opts.title || "متأكد؟";
+    $("#confirm-text").textContent = opts.text || "";
+    var ok = $("#confirm-ok");
+    ok.textContent = opts.confirmLabel || "أيوه، كمّل";
+    ok.className = "btn " + (opts.danger === false ? "btn-gold" : "btn-danger");
+    modal.hidden = false;
+    $("#confirm-cancel").focus();
+    return new Promise(function (resolve) {
+      confirmResolve = resolve;
+    });
+  }
+  function closeConfirm(result) {
+    $("#confirm-modal").hidden = true;
+    if (confirmResolve) { var r = confirmResolve; confirmResolve = null; r(result); }
+  }
+  function setBusy(btn, busy, busyLabel) {
+    if (!btn) return;
+    if (busy) {
+      if (!btn.getAttribute("data-label")) {
+        btn.setAttribute("data-label", btn.textContent);
+      }
+      btn.disabled = true;
+      btn.classList.add("is-busy");
+      if (busyLabel) btn.textContent = busyLabel;
+    } else {
+      btn.disabled = false;
+      btn.classList.remove("is-busy");
+      var label = btn.getAttribute("data-label");
+      if (label) { btn.textContent = label; btn.removeAttribute("data-label"); }
+    }
+  }
+  function goTo(sel, focusSel) {
+    var el = $(sel);
+    if (!el) return;
+    el.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth",
+                        block: "start" });
+    if (focusSel) {
+      setTimeout(function () {
+        var f = $(focusSel);
+        if (f) f.focus({ preventScroll: true });
+      }, reducedMotion() ? 0 : 450);
+    }
   }
   function reducedMotion() {
     try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
@@ -1119,7 +1229,8 @@
     return fetch(fsBase() + path, opts);
   }
   function loadStudents() {
-    $("#students-status").textContent = "جاري تحميل الطلاب…";
+    $("#students-status").innerHTML =
+      '<span class="spinner" aria-hidden="true"></span> جاري تحميل الطلاب…';
     var all = [];
     function page(token) {
       var url = "/students?pageSize=300" +
@@ -1208,9 +1319,33 @@
                        function (n) { return "المحطة " + n; });
     animateBars($("#distributions"));
   }
+  function filtersActive() {
+    var f = currentFilters();
+    return !!(f.query.trim() || f.grade !== "all" ||
+              f.governorate !== "all" || f.status !== "all");
+  }
+  function syncFilterUi() {
+    var clear = $("#clear-filters");
+    if (clear) clear.hidden = !filtersActive();
+    var grade = $("#filter-grade").value;
+    document.querySelectorAll("[data-grade-chip]").forEach(function (chip) {
+      var active = chip.getAttribute("data-grade-chip") === grade;
+      chip.classList.toggle("active", active);
+      chip.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
+  function clearFilters() {
+    $("#search").value = "";
+    $("#filter-grade").value = "all";
+    $("#filter-gov").value = "all";
+    $("#filter-status").value = "all";
+    renderTable();
+    toast("اتمسحت الفلاتر، وكل الطلاب ظاهرين.", "success");
+  }
   function renderTable() {
     var filtered = filterStudents(students, currentFilters());
     var list = rankStudents(filtered, { sort: studentSort });
+    syncFilterUi();
     $("#result-count").textContent = "الظاهر: " + list.length +
       " من " + students.length + " طالب · مرتبين " +
       (studentSort === "score"
@@ -1218,14 +1353,28 @@
         : "حسب اختيارك، وعمود المركز هو مركز الدرجة");
     var body = $("#students-body");
     if (!list.length) {
-      body.innerHTML = '<tr><td colspan="10" class="empty">مفيش طلاب مطابقين للبحث والفلاتر.</td></tr>';
+      body.innerHTML = '<tr><td colspan="10"><div class="empty-state">' +
+        '<div class="empty-icon" aria-hidden="true">⌕</div>' +
+        "<strong>مفيش طلاب مطابقين</strong>" +
+        "<span>جرّب كلمة بحث تانية، أو امسح الفلاتر وارجع لكل الطلاب.</span>" +
+        '<button type="button" class="btn btn-gold" data-clear-filters>' +
+        "مسح الفلاتر وعرض الكل</button></div></td></tr>";
+      var clearBtn = body.querySelector("[data-clear-filters]");
+      if (clearBtn) clearBtn.addEventListener("click", clearFilters);
       return;
     }
     body.innerHTML = list.map(function (row) {
       var s = row.student;
       return '<tr data-uid="' + esc(s.uid) + '" class="' +
-        (s.uid === selectedUid ? "selected" : "") + '">' +
-        '<td><span class="rank-badge">' + row.rank + "</span></td>" +
+        (s.uid === selectedUid ? "selected " : "") +
+        (row.rank <= 3 && row.hasScore ? "top-rank" : "") + '">' +
+        '<td><span class="rank-badge' +
+        (row.rank <= 3 && row.hasScore ? " rank-" + row.rank : "") + '">' +
+        row.rank + "</span>" +
+        (row.rank <= 3 && row.hasScore
+          ? '<div class="rank-medal">' +
+            ["الأول", "التاني", "التالت"][row.rank - 1] + "</div>" : "") +
+        "</td>" +
         '<td><div class="student-cell">' +
         (s.photo ? '<img src="' + esc(s.photo) + '" alt="">'
                  : '<span class="avatar">' + esc((s.fullName || "ط").charAt(0)) + "</span>") +
@@ -1269,6 +1418,7 @@
     return (kind === "lesson" ? "واجب الدرس" : kind === "words" ? "واجب الكلمات" : id) +
       " (" + stageLabel(parts[1] || "") + ")";
   }
+  var studentDetailTab = "data";
   function selectStudent(uid) {
     selectedUid = uid;
     renderTable();
@@ -1290,6 +1440,18 @@
       (s.blocked ? '<span class="tag tag-blocked">محظور</span>'
                  : '<span class="tag tag-active">نشط</span>') +
       "</div></div>" +
+      '<div class="detail-tabs" role="tablist" aria-label="أقسام صفحة الطالب">' +
+      [["data", "بيانات"], ["scores", "الدرجات"], ["homework", "الواجبات"],
+       ["progress", "تقدم المحطات"], ["admin", "تحكم المدير"]]
+        .map(function (t) {
+          return '<button type="button" role="tab" class="detail-tab' +
+            (studentDetailTab === t[0] ? " active" : "") +
+            '" data-detail-tab="' + t[0] + '" aria-selected="' +
+            (studentDetailTab === t[0] ? "true" : "false") + '">' +
+            t[1] + "</button>";
+        }).join("") + "</div>" +
+      '<div class="detail-panel" data-detail-panel="data"' +
+      (studentDetailTab === "data" ? "" : " hidden") + ">" +
       '<div class="detail-grid">' +
       detailItem("المرحلة", s.gradeLabel || stageLabel(s.grade)) +
       detailItem("المحافظة", s.governorate || "غير محددة") +
@@ -1306,8 +1468,10 @@
       detailItem("كلمات مفضلة", s.favoritesCount || 0) +
       "</div>" +
       '<div class="bar-track"><div class="bar-fill" data-w="' +
-      (s.masteryPercent || 0) + '"></div></div>' +
+      (s.masteryPercent || 0) + '"></div></div></div>' +
 
+      '<div class="detail-panel" data-detail-panel="scores"' +
+      (studentDetailTab === "scores" ? "" : " hidden") + ">" +
       "<h3>درجات الامتحانات</h3>" +
       (s.examAttempts
         ? "<p>محاولات: <strong>" + s.examAttempts + "</strong> · أفضل: <strong>" +
@@ -1323,8 +1487,10 @@
               (r.score || 0) + " من " + (r.total || 0) + "</td><td>" +
               (r.percent || 0) + "٪</td><td>" + esc(fmtDate(r.at)) + "</td></tr>";
           }).join("") + "</tbody></table></div>"
-        : "") +
+        : "") + "</div>" +
 
+      '<div class="detail-panel" data-detail-panel="progress"' +
+      (studentDetailTab === "progress" ? "" : " hidden") + ">" +
       "<h3>محطات كنوز</h3>" +
       "<p>المحطة الحالية: <strong>" + (s.stationCurrent || 1) +
       "</strong> · خلّص: <strong>" + (s.stationDoneCount || 0) +
@@ -1348,8 +1514,10 @@
       '<div class="actions">' +
       '<button class="btn btn-gold" id="station-admin-save">حفظ تحكم المحطات</button>' +
       '<button class="btn btn-danger" id="station-reset">تصفير تقدم المحطات</button>' +
-      "</div>" +
+      "</div></div>" +
 
+      '<div class="detail-panel" data-detail-panel="homework"' +
+      (studentDetailTab === "homework" ? "" : " hidden") + ">" +
       "<h3>الواجبات</h3>" +
       "<p>اتسلّم: <strong>" + (s.homeworkSubmitted || 0) + " من " +
       (s.homeworkTotal || 0) + "</strong></p>" +
@@ -1358,8 +1526,10 @@
             return "<li>" + esc(homeworkLabel(id)) + ": <strong>" +
               (hw[id] === "submitted" ? "اتسلّم ✓" : "جاري") + "</strong></li>";
           }).join("") + "</ul>"
-        : "<p>مفيش حالة واجبات محفوظة لسه.</p>") +
+        : "<p>مفيش حالة واجبات محفوظة لسه.</p>") + "</div>" +
 
+      '<div class="detail-panel" data-detail-panel="admin"' +
+      (studentDetailTab === "admin" ? "" : " hidden") + ">" +
       "<h3>تحكم المدير</h3>" +
       '<label class="field-label" for="edit-name">الاسم ثلاثيًا</label>' +
       '<input id="edit-name" type="text" value="' + esc(s.fullName || "") + '">' +
@@ -1383,8 +1553,28 @@
       '<button class="btn" id="block-toggle">' +
       (s.blocked ? "فك الحظر" : "حظر الطالب") + "</button>" +
       '<button class="btn btn-danger" id="student-delete">حذف ملف الطالب</button>' +
-      "</div></div>";
+      "</div></div></div>";
     animateBars(panel);
+    panel.querySelectorAll("[data-detail-tab]").forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        studentDetailTab = tab.getAttribute("data-detail-tab");
+        panel.querySelectorAll("[data-detail-tab]").forEach(function (t) {
+          var active = t === tab;
+          t.classList.toggle("active", active);
+          t.setAttribute("aria-selected", active ? "true" : "false");
+        });
+        panel.querySelectorAll("[data-detail-panel]").forEach(function (pn) {
+          var show = pn.getAttribute("data-detail-panel") === studentDetailTab;
+          pn.hidden = !show;
+          if (show) {
+            pn.classList.remove("anim-in");
+            void pn.offsetWidth;
+            pn.classList.add("anim-in");
+            animateBars(pn);
+          }
+        });
+      });
+    });
     panel.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth",
                            block: "start" });
     $("#station-admin-save").addEventListener("click", function () {
@@ -1442,10 +1632,11 @@
       .catch(function () { toast("معرفناش نحفظ تحكم المحطات. جرّب تاني."); });
   }
   function resetStationProgress(s) {
-    if (!window.confirm("تصفير تقدم محطات " + (s.fullName || "الطالب") +
-        "؟ هيمسح محاولاته ودرجات محطاته ويرجع للمحطة الأولى أول ما يفتح التطبيق.")) {
-      return;
-    }
+    confirmDialog({ title: "تصفير تقدم المحطات؟",
+      text: "تصفير تقدم محطات " + (s.fullName || "الطالب") +
+        " هيمسح محاولاته ودرجات محطاته ويرجع للمحطة الأولى أول ما يفتح التطبيق.",
+      confirmLabel: "أيوه، صفّر التقدم" }).then(function (ok) {
+      if (!ok) return;
     patchStudent(s.uid, {
       stationResetAt: { timestampValue: new Date().toISOString() },
       stationAdminUnlock: { integerValue: "0" },
@@ -1460,6 +1651,7 @@
       return loadStudents();
     }).then(function () { selectStudent(s.uid); })
       .catch(function () { toast("معرفناش نصفّر تقدم المحطات. جرّب تاني."); });
+    });
   }
 
   function detailItem(label, value) {
@@ -1588,6 +1780,7 @@
     });
   }
   function renderStationExams() {
+    renderOverview();
     var el = $("#station-exams-list");
     if (!stationExams.length) {
       el.innerHTML = '<p class="muted">لسه مفيش امتحانات مستر منشورة لأي محطة، ' +
@@ -1770,30 +1963,38 @@
     });
     exam.publishedAt = nextPublishedAt(existingExam, exam.published,
                                        Date.now());
+    setBusy($("#se-save"), true, "جاري الحفظ…");
     fsFetch("/stationExams/station-" + station, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ fields: teacherExamFields(
         exam, authUser ? authUser.email : "") })
     }).then(function (r) {
+      setBusy($("#se-save"), false);
       if (!r.ok) throw new Error("http " + r.status);
       toast((exam.published ? "اتنشر امتحان " : "اتحفظت مسودة امتحان ") +
             stationTitle(station) + " لـ" + targetStagesLabel(exam) + ".");
       return loadStationExams();
     }).catch(function () {
+      setBusy($("#se-save"), false);
       fail("معرفناش نحفظ الامتحان. اتأكد إن قواعد Firestore الجديدة اتنشرت وجرّب تاني.");
+      toast("معرفناش نحفظ الامتحان. جرّب تاني.");
     });
   }
   function deleteStationExam(n) {
-    if (resultsStation === n) resultsStation = 0;
-    if (!window.confirm("حذف امتحان " + stationTitle(n) +
-        "؟ الطلاب هيرجعوا للامتحان الذكي التلقائي في المحطة دي.")) return;
+    confirmDialog({ title: "حذف الامتحان؟",
+      text: "حذف امتحان " + stationTitle(n) +
+        " هيخلي الطلاب يرجعوا للامتحان الذكي التلقائي في المحطة دي.",
+      confirmLabel: "أيوه، احذف الامتحان" }).then(function (ok) {
+      if (!ok) return;
+      if (resultsStation === n) resultsStation = 0;
     fsFetch("/stationExams/station-" + n, { method: "DELETE" })
       .then(function (r) {
         if (!r.ok) throw new Error("http " + r.status);
         toast("اتحذف امتحان " + stationTitle(n) + ".");
         return loadStationExams();
       }).catch(function () { toast("معرفناش نحذف الامتحان. جرّب تاني."); });
+    });
   }
   // ---- v0.9: تعديل كلمات القاموس (للمالك/المستر بس) ----
   var wordEdits = {};
@@ -1984,6 +2185,7 @@
       editedBy: authUser ? authUser.email : "",
       createdAt: existing && existing.createdAt ? existing.createdAt : now,
       updatedAt: now });
+    setBusy($("#word-save"), true, "جاري الحفظ…");
     fsFetch("/wordEdits/" + encodeURIComponent(w.id), {
       method: "PATCH", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ fields: wordEditFields(edit, edit.editedBy, now) })
@@ -2003,6 +2205,7 @@
         ? "اتحفظ تعديل «" + edit.word + "» وهيوصل لكل الطلاب عند الفتح/المزامنة."
         : "اتحفظ التعديل، بس سجل التعديلات ما اتكتبش. جرّب تحديث البيانات.");
     }).catch(function () {
+      setBusy($("#word-save"), false);
       err.textContent = "معرفناش نحفظ التعديل. اتأكد إن قواعد Firestore " +
         "الجديدة (wordEdits) اتنشرت وإن النت شغال، وجرّب تاني.";
       err.hidden = false;
@@ -2014,10 +2217,11 @@
     if (!w || !existing) return;
     var original = w.original || { word: existing.originalWord,
       meaning: existing.originalMeaning, extra: existing.originalExtra };
-    if (!window.confirm("رجوع كلمة «" + existing.word + "» لنص الكتاب الأصلي «" +
-        original.word + "»؟ التعديل هيتحذف ويوصل التراجع لكل الطلاب عند الفتح/المزامنة.")) {
-      return;
-    }
+    confirmDialog({ title: "رجوع لنص الكتاب؟",
+      text: "رجوع كلمة «" + existing.word + "» لنص الكتاب الأصلي «" +
+        original.word + "» هيحذف التعديل ويوصل التراجع لكل الطلاب عند الفتح/المزامنة.",
+      confirmLabel: "أيوه، ارجع للأصل" }).then(function (ok) {
+      if (!ok) return;
     var before = { word: existing.word, meaning: existing.meaning,
                    extra: existing.extra || "" };
     fsFetch("/wordEdits/" + encodeURIComponent(id), { method: "DELETE" })
@@ -2037,6 +2241,7 @@
       }).catch(function () {
         toast("معرفناش نرجع بالكلمة للأصل. اتأكد من النت وقواعد wordEdits وجرّب تاني.");
       });
+    });
   }
   function initWordEditor() {
     var sel = $("#word-station");
@@ -2115,6 +2320,40 @@
   });
   renderNotifications();
   renderNotifBadge();
+  renderOverview();
+  // إجراءات سريعة: دوسة واحدة توصلك لمكان الشغل وتركّز عليه.
+  $("#qa-new-exam").addEventListener("click", function () {
+    resetSeForm();
+    goTo("#station-exam-form-title", "#se-title");
+    toast("امتحان جديد: اختر المحطة والمرحلة واكتب العنوان.", "success");
+  });
+  $("#qa-edit-word").addEventListener("click", function () {
+    goTo("#word-edits-card", "#word-search");
+  });
+  $("#qa-notifications").addEventListener("click", function () {
+    goTo("#notifications-card");
+  });
+  $("#qa-students").addEventListener("click", function () {
+    goTo("#students-card", "#search");
+  });
+  $("#clear-filters").addEventListener("click", clearFilters);
+  document.querySelectorAll("[data-grade-chip]").forEach(function (chip) {
+    chip.addEventListener("click", function () {
+      $("#filter-grade").value = chip.getAttribute("data-grade-chip");
+      renderTable();
+    });
+  });
+  $("#confirm-ok").addEventListener("click", function () { closeConfirm(true); });
+  $("#confirm-cancel").addEventListener("click", function () { closeConfirm(false); });
+  $("#confirm-modal").addEventListener("click", function (e) {
+    if (e.target === this) closeConfirm(false);
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && !$("#confirm-modal").hidden) closeConfirm(false);
+    if (e.key === "Escape" && !$("#delete-modal").hidden) {
+      $("#delete-modal").hidden = true;
+    }
+  });
   $("#export-csv").addEventListener("click", function () {
     var list = filterStudents(students, currentFilters());
     var blob = new Blob([studentsToCsv(list)],
@@ -2131,7 +2370,12 @@
     toast("اتصدّر " + list.length + " طالب في ملف CSV.");
   });
   $("#refresh").addEventListener("click", function () {
-    loadStudents(); loadStationExams(); loadWordEdits();
+    var btn = this;
+    setBusy(btn, true, "جاري التحديث…");
+    Promise.all([loadStudents(), loadStationExams(), loadWordEdits()])
+      .then(function () {
+        setBusy(btn, false);
+      }).catch(function () { setBusy(btn, false); });
   });
   initStationExamEditor();
   initWordEditor();
@@ -2171,6 +2415,7 @@
     return authPromise;
   }
   function denyAccess(email) {
+    setBusy($("#login-google"), false);
     $("#gate-error").textContent =
       "الإيميل " + (email || "") + " مش من إيميلات المدير، فمش هتقدر تدخل الداشبورد. " +
       "سجّل بحساب المدير المعتمد.";
@@ -2179,6 +2424,7 @@
     $("#gate").hidden = false;
   }
   function enterDashboard(user, token) {
+    setBusy($("#login-google"), false);
     authUser = user; idToken = token;
     $("#admin-email").textContent = user.email || "";
     $("#gate").hidden = true;
@@ -2203,6 +2449,7 @@
   }
   $("#login-google").addEventListener("click", function () {
     $("#gate-error").hidden = true;
+    setBusy(this, true, "جاري فتح Google…");
     loadAuth().then(function (auth) {
       var provider = new window.firebase.auth.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
@@ -2214,11 +2461,13 @@
             code === "auth/operation-not-supported-in-this-environment") {
           return auth.signInWithRedirect(provider);
         }
+        setBusy($("#login-google"), false);
         $("#gate-error").textContent =
           "تسجيل Google ما كملش. جرّب تاني بحساب المدير.";
         $("#gate-error").hidden = false;
       });
     }).catch(function () {
+      setBusy($("#login-google"), false);
       $("#gate-error").textContent =
         "معرفناش نوصل لخدمة تسجيل Google. اتأكد من النت وجرّب تاني.";
       $("#gate-error").hidden = false;

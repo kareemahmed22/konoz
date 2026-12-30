@@ -260,3 +260,143 @@ td{overflow-wrap:anywhere}
   border-radius:18px;border:1.5px solid var(--gold);
   box-shadow:0 14px 34px rgba(9,20,38,.35)}
 .modal-logo{display:block;width:56px;height:56px;margin:0 auto 10px;border-radius:15px;border:1.5px solid var(--gold);object-fit:cover}
+
+/* ---------- v1.2: تسهيل الاستخدام + نظرة سريعة + إجراءات سريعة ---------- */
+main{scroll-behavior:smooth}
+section[id],details[id]{scroll-margin-top:84px}
+#station-exam-form-title{scroll-margin-top:84px}
+.overview-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:12px}
+.overview-card{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:1px;
+  text-align:right;background:var(--card);border:1px solid var(--border);border-radius:18px;
+  padding:16px 16px 14px;color:var(--ink);cursor:pointer;overflow:hidden;
+  box-shadow:0 2px 8px rgba(16,28,53,.07);
+  transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
+.overview-card:before{content:"";position:absolute;inset-inline-start:0;top:0;bottom:0;width:4px;
+  background:linear-gradient(180deg,var(--gold),var(--gold-soft))}
+.overview-card:hover{transform:translateY(-3px);border-color:var(--gold);
+  box-shadow:0 12px 26px rgba(16,28,53,.16)}
+.overview-card:active{transform:translateY(-1px)}
+.overview-hero{background:linear-gradient(135deg,var(--navy) 0%,#1B3057 70%,#27406E 100%);
+  color:var(--ivory);border-color:var(--gold)}
+.overview-hero .ov-label{color:var(--gold-soft)}
+.overview-hero .ov-sub{color:#C4CFE4}
+.overview-alert{border-color:#C0392B}
+.overview-alert:before{background:linear-gradient(180deg,#C0392B,#E07A6B)}
+.ov-num{font-size:34px;font-weight:800;line-height:1.15;color:var(--heading);
+  font-variant-numeric:tabular-nums}
+.overview-hero .ov-num{color:#fff}
+.overview-alert .ov-num{color:#C0392B}
+html[data-theme="dark"] .overview-alert .ov-num{color:#FF9D8F}
+.ov-label{font-size:14.5px;font-weight:800;color:var(--muted)}
+.ov-sub{font-size:12.5px;color:var(--muted)}
+.skeleton .ov-num{opacity:.35;animation:pulse 1.1s ease-in-out infinite alternate}
+@keyframes pulse{from{opacity:.2}to{opacity:.55}}
+
+.quick-actions{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.quick-btn{display:flex;align-items:center;gap:12px;text-align:right;min-height:64px;
+  background:var(--card);border:1.5px solid var(--border);border-radius:16px;
+  padding:12px 14px;color:var(--ink);cursor:pointer;
+  transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
+.quick-btn:hover{transform:translateY(-2px);border-color:var(--gold);
+  box-shadow:0 10px 22px rgba(16,28,53,.14)}
+.quick-btn:active{transform:translateY(0)}
+.quick-btn strong{display:block;font-size:15.5px;line-height:1.45}
+.quick-btn small{display:block;color:var(--muted);font-size:12px;line-height:1.5}
+.quick-icon{flex:0 0 auto;width:42px;height:42px;border-radius:13px;display:flex;
+  align-items:center;justify-content:center;font-size:20px;font-weight:800;
+  background:var(--soft);border:1.5px solid var(--gold);color:var(--heading)}
+.quick-gold{background:linear-gradient(135deg,var(--gold),#DDBB6E);border-color:var(--gold);
+  color:var(--navy-deep)}
+.quick-gold small{color:#4A3D17}
+.quick-gold .quick-icon{background:rgba(9,20,38,.12);border-color:rgba(9,20,38,.35);color:var(--navy-deep)}
+
+.details-card summary{cursor:pointer;font-weight:800;color:var(--heading);
+  font-size:16.5px;min-height:44px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.details-card summary::marker{color:var(--gold)}
+.card-head-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.card-head-row h2{margin:0}
+.btn-small{min-height:42px;padding:7px 14px;font-size:13.5px}
+.grade-chips{margin:12px 0 4px}
+.grade-chips .chip{min-height:44px}
+.filters{margin-top:10px}
+
+.empty-state{display:flex;flex-direction:column;align-items:center;gap:7px;
+  text-align:center;padding:34px 16px;color:var(--muted)}
+.empty-state strong{color:var(--heading);font-size:17px}
+.empty-icon{width:58px;height:58px;border-radius:50%;display:flex;align-items:center;
+  justify-content:center;font-size:27px;background:var(--soft);
+  border:1.5px dashed var(--gold);color:var(--heading)}
+.spinner{display:inline-block;width:16px;height:16px;border-radius:50%;vertical-align:-3px;
+  border:2.5px solid var(--border);border-top-color:var(--gold);
+  animation:spin .75s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.btn.is-busy,.btn-google.is-busy{opacity:.65;cursor:wait}
+.btn:disabled{cursor:wait}
+
+.rank-badge{font-size:15px}
+.rank-1{background:linear-gradient(145deg,#E9C766,#C9A44C);color:var(--navy-deep);
+  border-color:#A8842F;width:38px;height:38px;font-size:17px;
+  box-shadow:0 4px 12px rgba(201,164,76,.45)}
+.rank-2{background:linear-gradient(145deg,#E8ECF2,#B9C2D4);color:#26324A;border-color:#93A1B8}
+.rank-3{background:linear-gradient(145deg,#E3B08A,#B97C4E);color:#3A2412;border-color:#9C663C}
+.rank-medal{font-size:11px;font-weight:800;color:var(--muted);text-align:center;margin-top:2px}
+tr.top-rank{background:rgba(201,164,76,.09)}
+.students-table tbody tr.top-rank:hover{background:rgba(201,164,76,.16)}
+
+.detail-tabs{display:flex;gap:8px;flex-wrap:nowrap;overflow-x:auto;padding:4px 2px 10px;
+  margin-top:16px;border-bottom:1.5px solid var(--border);scrollbar-width:thin}
+.detail-tab{flex:0 0 auto;min-height:46px;padding:9px 18px;border-radius:999px;
+  border:1.5px solid var(--border);background:var(--soft);color:var(--ink);
+  font-weight:800;font-size:14.5px;cursor:pointer;
+  transition:background-color .2s ease,border-color .2s ease,transform .15s ease}
+.detail-tab:hover{border-color:var(--gold);transform:translateY(-1px)}
+.detail-tab.active{background:var(--navy);border-color:var(--gold);color:var(--gold-soft)}
+html[data-theme="dark"] .detail-tab.active{background:var(--gold);color:var(--navy-deep)}
+.detail-panel{padding-top:6px}
+.detail-panel h3{margin-top:14px}
+
+.toast{display:flex;align-items:center;gap:11px;justify-content:center}
+.toast-icon{flex:0 0 auto;width:27px;height:27px;border-radius:50%;display:flex;
+  align-items:center;justify-content:center;font-weight:800;font-size:15px;
+  background:var(--green);color:#fff}
+.toast-error{border-color:#E07A6B}
+.toast-error .toast-icon{background:#C0392B}
+.modal-backdrop{animation:fadeIn .2s ease both}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+.modal{box-shadow:0 24px 60px rgba(9,20,38,.4)}
+
+/* دخول متدرج خفيف للبطاقات */
+main>section,main>details{animation:cardIn .45s ease both}
+main>section:nth-of-type(2){animation-delay:50ms}
+main>section:nth-of-type(3){animation-delay:100ms}
+main>section:nth-of-type(4){animation-delay:150ms}
+.card{transition:background-color .3s ease,color .3s ease,border-color .3s ease,box-shadow .2s ease}
+.stat-card{transition:transform .18s ease,box-shadow .18s ease}
+.stat-card:hover{transform:translateY(-2px);box-shadow:0 8px 18px rgba(16,28,53,.12)}
+.notif-row,.word-result-row,.station-exam-row{transition:border-color .2s ease,background-color .2s ease,transform .15s ease}
+.notif-row:hover,.word-result-row:hover{border-color:var(--gold);transform:translateY(-1px)}
+
+@media (max-width:900px){
+  .overview-grid,.quick-actions{grid-template-columns:repeat(2,1fr)}
+}
+@media (max-width:560px){
+  .overview-grid{gap:9px}
+  .overview-card{padding:13px 13px 11px;border-radius:15px}
+  .ov-num{font-size:27px}
+  .quick-actions{gap:9px}
+  .quick-btn{min-height:58px;padding:10px 11px;gap:9px}
+  .quick-btn strong{font-size:14px}
+  .quick-btn small{font-size:11px}
+  .quick-icon{width:36px;height:36px;font-size:17px;border-radius:11px}
+  .filters{grid-template-columns:1fr 1fr}
+  .detail-tab{padding:8px 14px;font-size:13.5px}
+  .toast{bottom:14px}
+}
+@media (prefers-reduced-motion: reduce){
+  .overview-card:hover,.quick-btn:hover,.stat-card:hover,.detail-tab:hover,
+  .notif-row:hover,.word-result-row:hover{transform:none}
+  .spinner{animation:none}
+  .skeleton .ov-num{animation:none}
+  main>section,main>details,.modal-backdrop{animation:none}
+  html{scroll-behavior:auto}
+}
