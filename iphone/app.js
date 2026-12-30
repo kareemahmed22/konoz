@@ -1,4 +1,6 @@
-// KONOZ v1.2 — UI مبهر وأنيميشن خفيفة وداشبورد مالك أسهل (نظرة سريعة
+// KONOZ v1.3 — إصلاح بطاقة الطالب في داشبورد المالك (كانت مضغوطة في
+// عمود ضيق بيكسّر الاسم والإيميل) وإعادة بنائها صفوفًا بميدالية مركز
+// وشيبس وشريط درجة وإيميل سطر واحد، فوق v1.2 UI مبهر وداشبورد أسهل (نظرة سريعة
 // وإجراءات سريعة وتبويبات واضحة وتأكيدات أنيقة بدل confirm النظامي).
 // فوق v1.1 اللوجو الرسمي في كل مكان + امتحان المستر يتوجه لمراحل محددة (غير المستهدف ما
 // يشوفوش وياخد الذكي)، وإشعارات مالك بإكمال مرحلة امتحانها عند فتح
@@ -3895,43 +3897,64 @@
         num.getAttribute("data-suffix") || "");
     });
   }
+  // v1.3: بطاقة الطالب صفوف فوق بعض (هوية / شيبس / درجة / إيميل)
+  // بدل صف flex واحد كان بيضغط النص في عمود ضيق ويكسّر الاسم والإيميل.
   function ownerStudentCardHtml(row) {
     var student = row.student || row;
     var isOldOwner = Core.isAdminEmail(CONFIG, student.email);
+    var topRank = row.rank >= 1 && row.rank <= 3 && row.hasScore;
+    var pct = row.hasScore
+      ? Math.max(0, Math.min(100, Math.round(row.percent || 0))) : 0;
+    var status = isOldOwner
+      ? '<span class="status-tag status-progress">ملف مالك قديم</span>'
+      : student.blocked
+        ? '<span class="status-tag status-overdue">محظور</span>'
+        : '<span class="status-tag status-done">نشط</span>';
     return '<button type="button" class="owner-student-card' +
+      (topRank ? " osc-top-rank osc-rank-" + row.rank : "") +
       (student.uid === ownerUi.selectedUid ? " selected" : "") +
       '" data-owner-student="' + esc(student.uid) + '">' +
+      '<span class="osc-head">' +
+      '<span class="osc-avatar-wrap">' +
       (student.photo
         ? '<img class="owner-student-photo" src="' + esc(student.photo) + '" alt="">'
         : '<span class="student-avatar" aria-hidden="true">' +
           esc((student.fullName || "ط").charAt(0)) + "</span>") +
-      '<span class="owner-rank' +
-      (row.rank >= 1 && row.rank <= 3 ? " rank-" + row.rank : "") +
-      '" aria-label="المركز ' + row.rank + '">' +
-      row.rank + '</span>' +
-      '<span class="owner-student-main"><strong>' +
-      esc(student.fullName || "طالب من غير اسم") + "</strong>" +
-      '<span class="owner-student-meta"><span dir="ltr">' +
-      esc(student.studentCode || "لسه ما صدرش كود") + "</span> · " +
-      esc(student.gradeLabel || gradeLabel(student.grade)) +
-      " · المحطة الحالية " + (student.stationCurrent || 1) +
-      " · خلّص " + (student.stationDoneCount || 0) + "</span>" +
-      '<span class="owner-student-meta">الدرجة: <strong>' +
-      (row.hasScore
-        ? row.percent + "٪" + (row.total
-            ? " (" + row.score + " من " + row.total + ")" : "")
-        : "لسه ما امتحنش") +
-      "</strong>" +
-      (student.stationAttemptsCount
-        ? " · آخر محطة " + (student.stationLastPercent || 0) + "٪" : "") +
+      '<span class="owner-rank' + (topRank ? " rank-" + row.rank : "") +
+      '" aria-label="المركز ' + row.rank + '">' + row.rank + "</span>" +
       "</span>" +
-      '<span class="owner-student-meta ltr">' + esc(student.email || "") +
-      "</span></span>" +
-      (isOldOwner
-        ? '<span class="status-tag status-progress">ملف طالب قديم للمالك</span>'
-        : student.blocked
-          ? '<span class="status-tag status-overdue">محظور</span>'
-          : '<span class="status-tag status-done">نشط</span>') +
+      '<span class="osc-id"><strong class="osc-name">' +
+      esc(student.fullName || "طالب من غير اسم") + "</strong>" +
+      '<span class="osc-code" dir="ltr">' +
+      esc(student.studentCode || "لسه ما صدرش كود") + "</span></span>" +
+      '<span class="osc-side">' + status +
+      '<span class="osc-chevron" aria-hidden="true"></span></span>' +
+      "</span>" +
+      '<span class="osc-chips">' +
+      '<span class="osc-chip osc-chip-grade">' +
+      esc(student.gradeLabel || gradeLabel(student.grade)) + "</span>" +
+      '<span class="osc-chip">المحطة الحالية <strong>' +
+      (student.stationCurrent || 1) + "</strong></span>" +
+      '<span class="osc-chip">خلّص <strong>' +
+      (student.stationDoneCount || 0) + "</strong></span>" +
+      (student.stationAttemptsCount
+        ? '<span class="osc-chip">آخر محطة <strong>' +
+          (student.stationLastPercent || 0) + "٪</strong></span>" : "") +
+      "</span>" +
+      '<span class="osc-score"><span class="osc-score-row">' +
+      '<span class="osc-score-label">الدرجة</span>' +
+      (row.hasScore
+        ? '<strong class="osc-percent">' + row.percent + "٪" +
+          (row.total ? ' <small>(' + row.score + " من " + row.total +
+            ")</small>" : "") + "</strong>"
+        : '<strong class="osc-percent osc-no-score">لسه ما امتحنش</strong>') +
+      "</span>" +
+      '<span class="bar-track osc-bar" aria-hidden="true">' +
+      '<span class="bar-fill' + (pct >= 70 ? " green" : "") +
+      '" data-w="' + pct + '"></span></span></span>' +
+      (student.email
+        ? '<span class="osc-email" dir="ltr" title="' + esc(student.email) +
+          '">' + esc(student.email) + "</span>" : "") +
       "</button>";
   }
   function renderOwnerStudentList() {
@@ -3967,6 +3990,7 @@
       });
     });
     stagger(el);
+    animateBars(el);
   }
   function ownerDetailItem(label, value) {
     return '<div class="owner-detail-item"><span>' + esc(label) +
@@ -4007,7 +4031,8 @@
         : '<span class="student-avatar owner-detail-avatar" aria-hidden="true">' +
           esc((student.fullName || "ط").charAt(0)) + "</span>") +
       "<div><h2>" + esc(student.fullName || "طالب من غير اسم") + "</h2>" +
-      '<div class="muted-note ltr">' + esc(student.email || "") + "</div>" +
+      '<div class="owner-detail-email" dir="ltr" title="' +
+      esc(student.email || "") + '">' + esc(student.email || "") + "</div>" +
       '<span class="sidebar-code" dir="ltr">' +
       esc(student.studentCode || "لسه ما صدرش كود") + "</span> " +
       (student.blocked
@@ -5527,7 +5552,7 @@
   });
 
   // ---- التحديث داخل التطبيق (أندرويد عبر الجسر، آيفون PWA عبر Service Worker) ----
-  var CURRENT_VERSION_CODE = 12;
+  var CURRENT_VERSION_CODE = 14;
   var updateInfo = null;      // {version, versionCode, notes, sha256}
   var updateState = "none";   // none | available | downloading | ready | pwa
   function seenUpdateVc() {
