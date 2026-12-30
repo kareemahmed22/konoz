@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KONOZ | كنوز — تنزيل التطبيق للأندرويد والآيفون</title>
+<meta name="description" content="تطبيق كنوز لمستر خالد الباز: قاموس وقواعد ونطق بشري وفلاش كاردز وبنك أخطاء لطلاب الثانوي والإعدادي. مع مستر خالد الباز.. العلم كنز">
+<meta name="theme-color" content="#091426">
+<link rel="icon" type="image/png" sizes="192x192" href="iphone/icon-192.png">
+<style>
+  :root{--navy:#101C35;--navy-deep:#091426;--gold:#C9A44C;--gold-soft:#E7D3A1;
+    --ivory:#F5F3EE;--muted:#5C6577;--border:#E4DFD2;--ink:#1B2436}
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;font-family:"Segoe UI",Tahoma,"Noto Kufi Arabic","Noto Sans Arabic",system-ui,sans-serif;
+    background:var(--ivory);color:var(--ink);line-height:1.75;overflow-x:hidden}
+  .ltr{direction:ltr;unicode-bidi:isolate}
+  img{max-width:100%}
+  /* هيرو */
+  .hero{background:radial-gradient(900px 480px at 85% -10%,#22345C 0%,transparent 60%),
+    linear-gradient(165deg,var(--navy) 0%,var(--navy-deep) 100%);
+    color:var(--ivory);border-bottom:3px solid var(--gold);text-align:center;
+    padding:52px 20px 44px}
+  .mark{width:92px;height:92px;margin:0 auto 18px;border-radius:24px;background:var(--navy-deep);
+    border:2px solid var(--gold);color:var(--gold);display:flex;align-items:center;justify-content:center;
+    font-size:56px;font-weight:800;font-family:Georgia,serif;box-shadow:0 14px 34px rgba(0,0,0,.4)}
+  .hero h1{margin:0;font-size:42px;line-height:1.25}
+  .hero h1 .ar{color:var(--gold-soft)}
+  .teacher{margin:8px 0 0;font-size:20px;font-weight:800;color:var(--gold-soft)}
+  .slogan{margin:2px 0 0;color:#C7CEDD;font-size:16px}
+  .hero p.lead{max-width:620px;margin:18px auto 0;color:#D8DEEB;font-size:16.5px}
+  .badges{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:18px}
+  .badge{border:1px solid #33477A;color:#D8DEEB;border-radius:999px;padding:4px 14px;font-size:13.5px;font-weight:700}
+  .badge.sample{background:var(--gold);border-color:var(--gold);color:var(--navy-deep)}
+  /* أزرار التنزيل بدوسة واحدة */
+  .downloads{display:flex;flex-direction:column;gap:12px;max-width:460px;margin:28px auto 0}
+  .dl{display:flex;align-items:center;gap:14px;text-align:right;text-decoration:none;
+    border-radius:18px;padding:16px 20px;border:1.5px solid #33477A;background:rgba(245,243,238,.06);
+    color:var(--ivory);transition:transform .15s ease}
+  .dl:active{transform:scale(.985)}
+  .dl .dl-icon{flex:0 0 auto;width:46px;height:46px;border-radius:13px;display:flex;
+    align-items:center;justify-content:center;background:var(--navy-deep);border:1.5px solid var(--gold);color:var(--gold)}
+  .dl .dl-icon svg{width:26px;height:26px}
+  .dl .dl-main{font-size:19px;font-weight:800;line-height:1.4}
+  .dl .dl-sub{font-size:13.5px;color:#C7CEDD;line-height:1.5}
+  .dl.primary{background:var(--gold);border-color:var(--gold);color:var(--navy-deep);
+    box-shadow:0 14px 30px rgba(201,164,76,.35)}
+  .dl.primary .dl-sub{color:#4A3A12}
+  .dl.primary .dl-icon{background:var(--navy-deep)}
+  .dl .for-you{display:none;background:var(--navy-deep);color:var(--gold-soft);
+    border-radius:999px;font-size:12px;font-weight:800;padding:2px 10px;margin-inline-start:8px;vertical-align:middle}
+  .dl.primary .for-you{display:inline-block}
+  .hero .note{color:#A9B4CC;font-size:13.5px;margin:16px auto 0;max-width:560px}
+  main{max-width:980px;margin:0 auto;padding:34px 18px 10px}
+  section{margin-bottom:40px}
+  h2.sec{font-size:26px;color:var(--navy);text-align:center;margin:0 0 6px}
+  p.sec-sub{text-align:center;color:var(--muted);margin:0 auto 22px;max-width:620px}
+  /* المزايا */
+  .features{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+  .feature{background:#fff;border:1px solid var(--border);border-inline-start:4px solid var(--gold);
+    border-radius:16px;padding:18px;box-shadow:0 2px 6px rgba(16,28,53,.05)}
+  .feature h3{margin:0 0 6px;font-size:17.5px;color:var(--navy)}
+  .feature p{margin:0;color:var(--muted);font-size:14.5px}
+  /* لقطات في إطار موبايل */
+  .shots{display:flex;gap:18px;overflow-x:auto;padding:8px 4px 18px;scroll-snap-type:x mandatory}
+  .shot{flex:0 0 auto;scroll-snap-align:center;text-align:center}
+  .phone{width:230px;border:3px solid var(--navy-deep);border-radius:34px;overflow:hidden;
+    background:#fff;box-shadow:0 18px 38px rgba(9,20,38,.25);margin:0 auto}
+  .phone img{display:block;width:100%}
+  .shot figcaption{margin-top:10px;font-weight:800;color:var(--navy);font-size:14.5px}
+  /* خطوات التثبيت */
+  .steps-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+  .steps{background:#fff;border:1px solid var(--border);border-radius:16px;padding:20px}
+  .steps h3{margin:0 0 10px;font-size:18px;color:var(--navy)}
+  .steps ol{margin:0;padding-inline-start:22px}
+  .steps li{margin-bottom:8px}
+  .steps .honest{background:#FBF6E9;border:1px solid var(--gold-soft);border-radius:12px;
+    padding:10px 14px;font-size:14px;margin-top:12px}
+  /* أسئلة شائعة */
+  details.faq{background:#fff;border:1px solid var(--border);border-radius:14px;
+    padding:6px 18px;margin-bottom:10px}
+  details.faq summary{font-weight:800;color:var(--navy);cursor:pointer;padding:12px 0;min-height:48px}
+  details.faq p{margin:0 0 14px;color:var(--muted)}
+  .cta{background:linear-gradient(160deg,var(--navy),var(--navy-deep));color:var(--ivory);
+    border:1.5px solid var(--gold);border-radius:20px;text-align:center;padding:30px 20px}
+  .cta h2{margin:0 0 6px;color:var(--gold-soft);font-size:24px}
+  .cta p{margin:0 auto;color:#D8DEEB;max-width:560px}
+  footer{text-align:center;color:var(--muted);font-size:13.5px;padding:10px 18px 40px}
+  @media (max-width:420px){.hero h1{font-size:34px}.phone{width:205px}}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="mark" aria-hidden="true">K</div>
+  <h1><span class="ltr">KONOZ</span> <span class="ar">| كنوز</span></h1>
+  <p class="teacher">مستر خالد الباز</p>
+  <p class="slogan">مع مستر خالد الباز.. العلم كنز</p>
+  <p class="lead">قاموس المستر وقواعده ونطق بشري حقيقي وفلاش كاردز وبنك أخطاء وتدريب سريع،
+    في تطبيق واحد خفيف بيشتغل من غير نت بعد ما ينزّل.</p>
+  <div class="badges">
+    <span class="badge">النسخة <span id="version">0.2</span></span>
+    <span class="badge">للثانوي والإعدادي</span>
+    <span class="badge">بيشتغل دون اتصال</span>
+    <span class="badge sample">المحتوى الحالي عينة تجريبية</span>
+  </div>
+
+  <div class="downloads" id="downloads">
+    <a class="dl" id="dl-android" href="konoz.apk" download>
+      <span class="dl-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 21h16"/></svg></span>
+      <span>
+        <span class="dl-main">نزّل للأندرويد<span class="for-you">مناسب لجهازك</span></span>
+        <span class="dl-sub" style="display:block">تنزيل مباشر بدوسة واحدة، وبعدين ثبّت على طول</span>
+      </span>
+    </a>
+    <a class="dl" id="dl-iphone" href="iphone/">
+      <span class="dl-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg></span>
+      <span>
+        <span class="dl-main">افتح نسخة الآيفون<span class="for-you">مناسب لجهازك</span></span>
+        <span class="dl-sub" style="display:block">نفس التطبيق كامل في المتصفح، وثبّته على الشاشة الرئيسية</span>
+      </span>
+    </a>
+  </div>
+  <p class="note">اللينك ده ثابت دايمًا، وكل تحديث جديد هينزل عليه هو نفسه،
+    والتطبيق نفسه هيعرفك بالتحديث وينزّله من جواه. لو عندك نسخة قديمة،
+    الجديدة بتتثبت فوقها وبياناتك وتقدمك بيفضلوا زي ما هما.</p>
+</header>
+
+<main>
+  <section>
+    <h2 class="sec">مزايا كنوز</h2>
+    <p class="sec-sub">كل اللي الطالب محتاجه للمذاكرة والمراجعة في مكان واحد، بواجهة عربية كاملة.</p>
+    <div class="features">
+      <div class="feature"><h3>قاموس المستر</h3><p>كلمات كل صف ووحدة بمعناها ومثالها ومشتقاتها ومرادفها وعكسها، مع بحث بالعربي والإنجليزي ومفضلة تحفظ كلماتك المهمة.</p></div>
+      <div class="feature"><h3>نطق بشري حقيقي</h3><p>كل كلمة بتتنطق بتسجيل صوت بشري حقيقي مضمّن في التطبيق، مش صوت آلي، مع زرار «ببطء» عشان تسمع كل مقطع على مهلك.</p></div>
+      <div class="feature"><h3>قواعد بشرح عربي</h3><p>كل درس بشرح مبسط بالعربي وتكوين واضح وكلمات دالة وأمثلة مترجمة وخطأ شائع، وتدريب فوري بتصحيح وشرح بعد كل سؤال.</p></div>
+      <div class="feature"><h3>فلاش كاردز ذكية</h3><p>راجع كلمات صفّك بطاقة بطاقة: «أعرفها» أو «لسه بحفظها»، والكلمات الصعبة بترجع لك أكثر لحد ما تثبت.</p></div>
+      <div class="feature"><h3>بنك أخطائي</h3><p>أي سؤال تغلط فيه بيتحفظ بشرحه في بنك خاص بيك، وترجع تحله لحد ما تجيبه صح فيتشال من البنك.</p></div>
+      <div class="feature"><h3>تدريب سريع</h3><p>10 أسئلة مختلطة من القواعد والكلمات مع نتيجتك ومراجعة أخطائك، وتقدر تعيده بترتيب مختلف كل مرة.</p></div>
+      <div class="feature"><h3>بيشتغل دون اتصال</h3><p>بعد التنزيل التطبيق والصوت والتقدم كله على جهازك، ذاكر في أي وقت ومكان من غير ما تستنى النت.</p></div>
+      <div class="feature"><h3>للثانوي والإعدادي</h3><p>اختر صفّك مرة واحدة والقاموس والقواعد والمراجعة هيتفلتروا عليه، وتقدمك بيتحفظ على جهازك.</p></div>
+      <div class="feature"><h3>تحديث من جوه التطبيق</h3><p>لما تنزل نسخة جديدة التطبيق هيعرفك وينزّلها من جواه ويتحقق منها قبل التثبيت، من غير ما تدور على لينكات.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="sec">شوف التطبيق من جوه</h2>
+    <p class="sec-sub">لقطات حقيقية من واجهة النسخة الحالية.</p>
+    <div class="shots">
+      <figure class="shot"><div class="phone"><img src="shots/home.jpg" alt="الرئيسية وكلمة اليوم في تطبيق كنوز" loading="lazy"></div><figcaption>الرئيسية وكلمة اليوم</figcaption></figure>
+      <figure class="shot"><div class="phone"><img src="shots/dictionary.jpg" alt="القاموس والنطق البشري في تطبيق كنوز" loading="lazy"></div><figcaption>القاموس والنطق البشري</figcaption></figure>
+      <figure class="shot"><div class="phone"><img src="shots/flashcards.jpg" alt="الفلاش كاردز في تطبيق كنوز" loading="lazy"></div><figcaption>الفلاش كاردز</figcaption></figure>
+      <figure class="shot"><div class="phone"><img src="shots/mistakes.jpg" alt="بنك أخطائي في تطبيق كنوز" loading="lazy"></div><figcaption>بنك أخطائي</figcaption></figure>
+      <figure class="shot"><div class="phone"><img src="shots/lesson.jpg" alt="شرح القواعد في تطبيق كنوز" loading="lazy"></div><figcaption>شرح القواعد</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="sec">طريقة التثبيت</h2>
+    <p class="sec-sub">دقيقة واحدة وتبقى جاهز تذاكر.</p>
+    <div class="steps-grid">
+      <div class="steps">
+        <h3>أندرويد — تنزيل بدوسة واحدة</h3>
+        <ol>
+          <li>دوس «نزّل للأندرويد» فوق، والملف هينزّل مباشرة.</li>
+          <li>افتح الملف اللي نزّل ودوس «تثبيت».</li>
+          <li>لو الموبايل سألك عن السماح بالتثبيت من المتصفح، وافق مرة واحدة بس.</li>
+          <li>افتح كنوز واختار صفّك وابدأ.</li>
+        </ol>
+      </div>
+      <div class="steps">
+        <h3>آيفون — من Safari للشاشة الرئيسية</h3>
+        <ol>
+          <li>دوس «افتح نسخة الآيفون» فوق، وافتحها في متصفح <span class="ltr">Safari</span>.</li>
+          <li>دوس زرار المشاركة اللي تحت في <span class="ltr">Safari</span>.</li>
+          <li>اختار «إضافة إلى الشاشة الرئيسية» وبعدين «إضافة».</li>
+          <li>هتلاقي أيقونة كنوز على شاشتك، افتحها واختار صفّك.</li>
+        </ol>
+        <p class="honest">بصراحة: آبل ما بتسمحش بتثبيت تطبيق بدوسة واحدة من بره
+          <span class="ltr">App Store</span>، فدي الطريقة الرسمية الوحيدة على الآيفون.
+          بعد أول فتح التطبيق بيشتغل دون اتصال، وتقدمك بيتحفظ على جهازك.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="sec">أسئلة شائعة</h2>
+    <p class="sec-sub">إجابات سريعة قبل ما تنزّل.</p>
+    <details class="faq"><summary>التطبيق بفلوس؟</summary>
+      <p>لا، تنزيل التطبيق واستخدامه مجانًا. المحتوى الحالي عينة تجريبية لحد ما يوصل محتوى مستر خالد الباز الحقيقي.</p></details>
+    <details class="faq"><summary>المحتوى اللي جوه ده محتوى المستر؟</summary>
+      <p>لسه لا. النسخة دي فيها محتوى عينة موسوم بوضوح جوه التطبيق عشان تجرب كل المميزات، ومحتوى المستر الحقيقي جاي في مرحلة لاحقة.</p></details>
+    <details class="faq"><summary>بيشتغل من غير نت؟</summary>
+      <p>أيوه. على الأندرويد بعد التثبيت كل حاجة على جهازك بما فيها نطق الكلمات. وعلى الآيفون بعد أول فتح من Safari التطبيق والصوت بيتخزنوا على جهازك وبيشتغل دون اتصال.</p></details>
+    <details class="faq"><summary>لما ينزل تحديث، تقدمي هيضيع؟</summary>
+      <p>لا. التحديث بيتثبت فوق نسختك واسمك وصفّك ومفضلتك وتقدمك وبنك أخطائك بيفضلوا زي ما هما، والتطبيق نفسه هيعرفك بالتحديث وينزّله من جواه.</p></details>
+    <details class="faq"><summary>النطق ده صوت آلي؟</summary>
+      <p>لا، نطق كل كلمة تسجيل بشري حقيقي مضمّن في التطبيق من مصادر حرة الترخيص، وإسناد كل كلمة ظاهر جوه التطبيق في «حسابي».</p></details>
+    <details class="faq"><summary>أنا في إعدادي، التطبيق ينفعني؟</summary>
+      <p>أيوه، كنوز لطلاب الثانوي أساسًا والإعدادي كمان. اختر صفّك من الرئيسية وكل حاجة هتتفلتر عليه.</p></details>
+  </section>
+
+  <section class="cta">
+    <h2>جاهز تذاكر بكنوز؟</h2>
+    <p>نزّل التطبيق دلوقتي وابدأ بكلمة اليوم وفلاش كاردز صفّك.
+      مع مستر خالد الباز.. العلم كنز.</p>
+    <div class="downloads">
+      <a class="dl primary" href="konoz.apk" download>
+        <span class="dl-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 21h16"/></svg></span>
+        <span><span class="dl-main">نزّل للأندرويد</span>
+        <span class="dl-sub" style="display:block">بدوسة واحدة</span></span>
+      </a>
+      <a class="dl" href="iphone/">
+        <span class="dl-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg></span>
+        <span><span class="dl-main">افتح نسخة الآيفون</span>
+        <span class="dl-sub" style="display:block">وثبّتها على الشاشة الرئيسية من Safari</span></span>
+      </a>
+    </div>
+  </section>
+</main>
+
+<footer>
+  KONOZ | كنوز — النسخة <span id="version-foot">0.2</span> · محتوى عينة تجريبية ·
+  مع مستر خالد الباز.. العلم كنز
+</footer>
+
+<script>
+  // اكتشاف جهاز الزائر وإبراز الزرار المناسب له أولًا.
+  (function () {
+    var ua = navigator.userAgent || "";
+    var isAndroid = /Android/i.test(ua);
+    var isIos = /iPhone|iPad|iPod/i.test(ua) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    var androidBtn = document.getElementById("dl-android");
+    var iphoneBtn = document.getElementById("dl-iphone");
+    var box = document.getElementById("downloads");
+    if (isAndroid) {
+      androidBtn.classList.add("primary");
+    } else if (isIos) {
+      iphoneBtn.classList.add("primary");
+      box.insertBefore(iphoneBtn, androidBtn);
+    } else {
+      androidBtn.classList.add("primary");
+    }
+  })();
+  // رقم النسخة يتحدث من update.json مع كل إصدار، واللينك ثابت.
+  fetch("update.json").then(function (r) { return r.json(); }).then(function (u) {
+    if (u.version) {
+      document.getElementById("version").textContent = u.version;
+      document.getElementById("version-foot").textContent = u.version;
+    }
+  }).catch(function () { /* الرقم المكتوب في الصفحة يفضل ظاهر */ });
+</script>
+</body>
+</html>
