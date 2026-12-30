@@ -1,4 +1,4 @@
-// KONOZ v1.0 — امتحان المستر يتوجه لمراحل محددة (غير المستهدف ما
+// KONOZ v1.1 — اللوجو الرسمي في كل مكان + امتحان المستر يتوجه لمراحل محددة (غير المستهدف ما
 // يشوفوش وياخد الذكي)، وإشعارات مالك بإكمال مرحلة امتحانها عند فتح
 // التطبيق/التحقق (من غير دفع فوري والتطبيق مقفول)، وترتيب الطلاب
 // ونتائج كل امتحان من الأعلى للأقل بمراكز. فوق تعديل كلمات v0.9
@@ -1307,11 +1307,12 @@
       (o.photo ? '<img class="owner-home-photo" src="' + esc(o.photo) + '" alt="">'
                : '<div class="student-avatar owner-avatar" aria-hidden="true">' +
                  esc((o.displayName || "م").charAt(0)) + "</div>") +
-      "<div class=\"owner-home-main\"><h2>أهلًا بيك يا مالك كنوز" +
+      "<div class=\"owner-home-main owner-main-pad\"><h2>أهلًا بيك يا مالك كنوز" +
       (o.displayName ? "، " + esc(o.displayName) : "") + "</h2>" +
       "<p>داشبوردك جوه التطبيق: تابع كل طالب واسمه وكوده وامتحاناته اللي فاتت وتقدمه، " +
       "وافتح محطة أو حدد حد نجاح أو احظر أو انشر امتحان محطة. " +
       "وتصفحك هنا معاينة طالب منفصلة تمامًا.</p>" +
+      '<img class="owner-logo" src="logo-mark.jpg" alt="شعار كنوز الرسمي">' +
       '<div class="owner-home-actions">' +
       '<button class="btn-primary btn-gold" id="home-owner-dashboard">افتح داشبورد المالك</button>' +
       '<button class="btn-ghost" id="home-owner-preview">عاين كطالب</button>' +
@@ -4785,6 +4786,7 @@
       '<p><span class="ltr owner-email-line">' + esc(o.email) + "</span>" +
       "دي داشبوردك جوه التطبيق، " +
       "وتصفحك لباقي الأقسام معاينة طالب منفصلة.</p></div>" +
+      '<img class="owner-logo" src="logo-mark.jpg" alt="شعار كنوز الرسمي">' +
       '<button type="button" class="owner-bell" id="owner-bell" ' +
       'aria-label="مركز الإشعارات">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg><span class="owner-bell-badge" ' +
@@ -5128,7 +5130,7 @@
     if (gradeNote) gradeNote.textContent = STAGE_LOCK_NOTE;
     renderProgress($("#account-progress"));
     renderReviewSummary("account");
-    var v = "1.0";
+    var v = "1.1";
     if (window.KonozAndroid && typeof window.KonozAndroid.getVersionName === "function") {
       try { v = window.KonozAndroid.getVersionName() || v; } catch (e) { /* الافتراضي */ }
     }
@@ -5284,7 +5286,7 @@
   });
 
   // ---- التحديث داخل التطبيق (أندرويد عبر الجسر، آيفون PWA عبر Service Worker) ----
-  var CURRENT_VERSION_CODE = 11;
+  var CURRENT_VERSION_CODE = 12;
   var updateInfo = null;      // {version, versionCode, notes, sha256}
   var updateState = "none";   // none | available | downloading | ready | pwa
   function seenUpdateVc() {

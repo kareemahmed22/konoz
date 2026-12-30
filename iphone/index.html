@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>KONOZ | كنوز</title>
+<link rel="icon" type="image/jpeg" href="logo-mark.jpg">
 <link rel="stylesheet" href="style.css">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#091426">
@@ -13,6 +14,9 @@
 <meta name="apple-mobile-web-app-title" content="كنوز">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)" href="splash-1290x2796.jpg">
+<link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)" href="splash-1170x2532.jpg">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3)" href="splash-1125x2436.jpg">
 </head>
 <body>
 <header class="app-header">
@@ -20,7 +24,7 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
   </button>
   <div class="brand">
-    <div class="brand-mark" aria-hidden="true">K</div>
+    <div class="brand-mark"><img src="logo-mark.jpg" alt="شعار كنوز الرسمي" width="42" height="42"></div>
     <div class="brand-text">
       <div class="brand-name"><span class="ltr">KONOZ</span> <span class="brand-ar">| كنوز</span></div>
       <div class="brand-slogan">مع مستر خالد الباز.. العلم كنز</div>
@@ -38,7 +42,7 @@
 <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
 <aside id="sidebar" class="sidebar" aria-label="القائمة الجانبية" aria-hidden="true">
   <div class="sidebar-head">
-    <div class="brand-mark" aria-hidden="true">K</div>
+    <div class="brand-mark"><img src="logo-mark.jpg" alt="شعار كنوز الرسمي" width="42" height="42"></div>
     <div>
       <div class="brand-name"><span class="ltr">KONOZ</span> <span class="brand-ar">| كنوز</span></div>
       <div class="brand-slogan">مع مستر خالد الباز.. العلم كنز</div>
@@ -77,9 +81,8 @@
 <!-- بوابة تسجيل الطالب: أول فتح -->
 <div id="register-gate" class="register-gate" hidden>
   <div class="register-card">
-    <div class="modal-mark" aria-hidden="true">K</div>
-    <h1 class="register-title"><span class="ltr">KONOZ</span> | كنوز</h1>
-    <p class="register-slogan">مع مستر خالد الباز.. العلم كنز</p>
+    <img class="register-logo" src="logo-full.jpg" alt="KONOZ | كنوز — مع مستر خالد الباز.. العلم كنز">
+    <h1 class="register-title sr-only"><span class="ltr">KONOZ</span> | كنوز</h1>
     <p class="register-sub">سجّل بحساب Google عشان ملفك يتحفظ على المنصة. هتختار مرحلتك مرة واحدة عند التسجيل وبعدها هتتقفل، وتغييرها من المالك/المستر من الداشبورد بس. وحساب مالك كنوز بيدخل وضعه الخاص وداشبورده على طول، من غير تسجيل طالب.</p>
     <button class="btn-google" id="register-google" type="button">
       <span class="g-mark" aria-hidden="true">G</span> التسجيل بحساب Google
@@ -125,8 +128,13 @@
   <!-- الرئيسية -->
   <section id="view-home" class="view">
     <div class="hero card-navy">
+      <div class="hero-head">
+        <img class="hero-logo" src="logo-mark.jpg" alt="شعار كنوز الرسمي" width="64" height="64">
+        <div class="hero-head-text">
       <h1 id="home-greeting">أهلًا بيك في كنوز</h1>
       <p id="home-hero-sub">قاموس وقواعد وتدريب سريع لطلاب الثانوي والإعدادي، في مكان واحد.</p>
+        </div>
+      </div>
       <div class="hero-grade">
         <div class="hero-grade-label" id="home-grade-label">مرحلتك الدراسية</div>
         <div id="grade-picker" class="chip-row scroll-x" role="group" aria-label="اختيار المرحلة"></div>
@@ -395,7 +403,7 @@
 
 <div id="blocked-overlay" class="blocked-overlay" hidden>
   <div class="register-card blocked-card">
-    <div class="modal-mark" aria-hidden="true">K</div>
+    <div class="modal-mark"><img src="logo-mark.jpg" alt="" width="52" height="52"></div>
     <h1 class="register-title">حسابك موقوف مؤقتًا</h1>
     <p class="register-sub">إدارة كنوز وقفت حسابك، فمش هتقدر تستخدم التطبيق دلوقتي.
       لو شايف إن ده غلط، كلم مستر خالد الباز واديله كود الطالب بتاعك
@@ -406,7 +414,7 @@
 
 <div id="modal-backdrop" class="modal-backdrop" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-    <div class="modal-mark" aria-hidden="true">K</div>
+    <div class="modal-mark"><img src="logo-mark.jpg" alt="" width="52" height="52"></div>
     <h2 id="modal-title">تصفير التقدم؟</h2>
     <p id="modal-text">هيتمسح تقدمك المحلي: الكلمات المفضلة، والدروس المكتملة، ونتائج التدريب والامتحانات، وحالة الواجبات، وسلسلة المذاكرة، وتقدم الفلاش كاردز، وبنك أخطائي. ملف الطالب ومرحلتك هيفضلوا زي ما هما. الإجراء ده مش بيتراجع.</p>
     <div class="modal-actions">

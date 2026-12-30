@@ -1,4 +1,4 @@
-// KONOZ v1.0 — pure logic: stage-targeted teacher exams, owner
+// KONOZ v1.1 — pure logic: stage-targeted teacher exams, owner
 // completion notifications + ranked students/results, on top of v0.9
 // owner/teacher word edits + locked student stage + dictionary.
 var KonozCore = (function () {
