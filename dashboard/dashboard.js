@@ -97,6 +97,7 @@
     var weekAgo = base.getTime() - 7 * 86400000;
     var byGrade = {}, byGov = {}, blocked = 0, newToday = 0, newWeek = 0;
     var bestSum = 0, bestCount = 0, lastSum = 0, lastCount = 0, attempts = 0;
+    var stationAttempts = 0, stationDone = 0, byStation = {};
     list.forEach(function (s) {
       byGrade[s.grade || "?"] = (byGrade[s.grade || "?"] || 0) + 1;
       var gov = s.governorate || "غير محددة";
@@ -104,6 +105,10 @@
       if (s.blocked) blocked++;
       if (s.registeredAt >= startToday) newToday++;
       if (s.registeredAt >= weekAgo) newWeek++;
+      stationAttempts += s.stationAttemptsCount || 0;
+      stationDone += s.stationDoneCount || 0;
+      var cur = s.stationCurrent || 1;
+      byStation[cur] = (byStation[cur] || 0) + 1;
       if (s.examAttempts > 0) {
         attempts += s.examAttempts;
         bestSum += s.bestExamPercent || 0; bestCount++;
@@ -114,7 +119,9 @@
              newToday: newToday, newWeek: newWeek, byGrade: byGrade, byGov: byGov,
              examAttempts: attempts,
              avgBestPercent: bestCount ? Math.round(bestSum / bestCount) : 0,
-             avgLastPercent: lastCount ? Math.round(lastSum / lastCount) : 0 };
+             avgLastPercent: lastCount ? Math.round(lastSum / lastCount) : 0,
+             stationAttempts: stationAttempts, stationDone: stationDone,
+             byStation: byStation };
   }
   function csvCell(v) {
     var s = String(v == null ? "" : v);
@@ -124,7 +131,8 @@
     var head = ["كود الطالب", "الاسم ثلاثيًا", "البريد", "المرحلة",
       "المحافظة", "المدينة/المركز", "تاريخ التسجيل", "آخر دخول", "الحالة",
       "أفضل درجة ٪", "آخر درجة ٪", "محاولات الامتحان", "واجبات اتسلّمت",
-      "إتقان الكلمات ٪", "سلسلة المذاكرة (يوم)"];
+      "إتقان الكلمات ٪", "سلسلة المذاكرة (يوم)",
+      "المحطة الحالية", "محطات خلصت", "محاولات محطات", "آخر درجة محطة ٪"];
     function date(ms) { return ms ? new Date(ms).toISOString().slice(0, 10) : ""; }
     var lines = [head.map(csvCell).join(",")];
     (students || []).forEach(function (s) {
@@ -134,9 +142,97 @@
         s.blocked ? "محظور" : "نشط",
         s.bestExamPercent || 0, s.lastExamPercent || 0, s.examAttempts || 0,
         (s.homeworkSubmitted || 0) + "/" + (s.homeworkTotal || 0),
-        s.masteryPercent || 0, s.streakDays || 0].map(csvCell).join(","));
+        s.masteryPercent || 0, s.streakDays || 0,
+        s.stationCurrent || 1, s.stationDoneCount || 0,
+        s.stationAttemptsCount || 0, s.stationLastPercent || 0]
+        .map(csvCell).join(","));
     });
     return "﻿" + lines.join("\r\n");
+  }
+
+  // ---- v0.5: امتحانات محطات المستر ----
+  // صيغة الأسئلة اليدوية: سؤال، اختيارات (الصح قبلها *)، شرح اختياري،
+  // وفاصل --- بين الأسئلة.
+  function parseManualQuestions(text) {
+    var blocks = String(text || "").split(/^\s*---\s*$/m);
+    var out = [], errors = [];
+    blocks.forEach(function (block, bi) {
+      var lines = block.split(/\r?\n/).map(function (l) { return l.trim(); })
+        .filter(Boolean);
+      if (!lines.length) return;
+      var q = lines[0], options = [], answer = -1, why = "";
+      lines.slice(1).forEach(function (line) {
+        if (/^(شرح|why)\s*[:：]/.test(line)) {
+          why = line.replace(/^(شرح|why)\s*[:：]\s*/, "");
+          return;
+        }
+        var correct = /\*\s*$/.test(line) || /^\*\s*/.test(line);
+        var opt = line.replace(/^\*\s*/, "").replace(/\s*\*$/, "").trim();
+        if (!opt) return;
+        if (correct) answer = options.length;
+        options.push(opt);
+      });
+      if (options.length < 2) {
+        errors.push("سؤال " + (bi + 1) + ": محتاج اختيارين على الأقل.");
+        return;
+      }
+      if (answer < 0) {
+        errors.push("سؤال " + (bi + 1) + ": حط نجمة * قبل الإجابة الصحيحة.");
+        return;
+      }
+      out.push({ q: q, options: options.slice(0, 6), answer: answer, why: why });
+    });
+    return { questions: out, errors: errors };
+  }
+  function manualQuestionsToText(questions) {
+    return (questions || []).map(function (q) {
+      var lines = [q.q];
+      (q.options || []).forEach(function (o, i) {
+        lines.push(o + (i === q.answer ? " *" : ""));
+      });
+      if (q.why) lines.push("شرح: " + q.why);
+      return lines.join("\n");
+    }).join("\n---\n");
+  }
+  function fsValue(v) {
+    if (v === null || v === undefined) return { nullValue: null };
+    if (typeof v === "boolean") return { booleanValue: v };
+    if (typeof v === "number") return { integerValue: String(Math.floor(v)) };
+    if (Array.isArray(v)) {
+      return { arrayValue: { values: v.map(fsValue) } };
+    }
+    if (typeof v === "object") {
+      var fields = {};
+      Object.keys(v).forEach(function (k) { fields[k] = fsValue(v[k]); });
+      return { mapValue: { fields: fields } };
+    }
+    return { stringValue: String(v) };
+  }
+  // مستند امتحان محطة في Firestore stationExams/station-{n}.
+  function teacherExamFields(exam, adminEmail) {
+    var fields = {
+      station: fsValue(exam.station), title: fsValue(exam.title),
+      mode: fsValue(exam.mode), questionCount: fsValue(exam.questionCount),
+      durationMin: fsValue(exam.durationMin),
+      passPercent: fsValue(exam.passPercent),
+      published: fsValue(exam.published === true),
+      wordKeys: fsValue(exam.wordKeys || []),
+      questions: fsValue((exam.questions || []).map(function (q) {
+        return { q: q.q, options: q.options, answer: q.answer,
+                 why: q.why || "", word: q.word || "" };
+      })),
+      updatedBy: fsValue(adminEmail || ""),
+      updatedAt: { timestampValue: new Date().toISOString() }
+    };
+    return fields;
+  }
+  function parseTeacherExamDoc(doc) {
+    if (!doc || !doc.fields) return null;
+    var s = { id: String(doc.name || "").split("/").pop() || "" };
+    Object.keys(doc.fields).forEach(function (k) {
+      s[k] = parseValue(doc.fields[k]);
+    });
+    return s.station ? s : null;
   }
 
   var Pure = { STAGES: STAGES, GOVERNORATES: GOVERNORATES,
@@ -144,7 +240,11 @@
     adminEmails: adminEmails, isAdminEmail: isAdminEmail,
     parseValue: parseValue, parseStudentDoc: parseStudentDoc,
     filterStudents: filterStudents, computeStats: computeStats,
-    studentsToCsv: studentsToCsv };
+    studentsToCsv: studentsToCsv,
+    parseManualQuestions: parseManualQuestions,
+    manualQuestionsToText: manualQuestionsToText,
+    fsValue: fsValue, teacherExamFields: teacherExamFields,
+    parseTeacherExamDoc: parseTeacherExamDoc };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = Pure;
     return;
@@ -303,7 +403,9 @@
       ["جدد آخر أسبوع", st.newWeek], ["نشطين", st.active],
       ["محظورين", st.blocked], ["محاولات امتحان", st.examAttempts],
       ["متوسط أفضل درجة", st.avgBestPercent + "٪"],
-      ["متوسط آخر درجة", st.avgLastPercent + "٪"]
+      ["متوسط آخر درجة", st.avgLastPercent + "٪"],
+      ["محاولات محطات", st.stationAttempts],
+      ["محطات خلّصها الطلاب", st.stationDone]
     ];
     $("#stats").innerHTML = cards.map(function (c) {
       return '<div class="stat-card"><div class="stat-num">' + esc(c[1]) +
@@ -312,7 +414,9 @@
     stagger($("#stats"));
     $("#distributions").innerHTML =
       distributionHtml("توزيع المراحل", st.byGrade, stageLabel) +
-      distributionHtml("توزيع المحافظات", st.byGov, function (g) { return g; });
+      distributionHtml("توزيع المحافظات", st.byGov, function (g) { return g; }) +
+      distributionHtml("الطلاب على أي محطة دلوقتي", st.byStation,
+                       function (n) { return "المحطة " + n; });
     animateBars($("#distributions"));
   }
   function renderTable() {
@@ -321,7 +425,7 @@
       " من " + students.length + " طالب";
     var body = $("#students-body");
     if (!list.length) {
-      body.innerHTML = '<tr><td colspan="8" class="empty">مفيش طلاب مطابقين للبحث والفلاتر.</td></tr>';
+      body.innerHTML = '<tr><td colspan="9" class="empty">مفيش طلاب مطابقين للبحث والفلاتر.</td></tr>';
       return;
     }
     body.innerHTML = list.map(function (s) {
@@ -335,6 +439,12 @@
         '<td><span class="code-chip" dir="ltr">' + esc(s.studentCode || "—") + "</span></td>" +
         "<td>" + esc(s.gradeLabel || stageLabel(s.grade)) + "</td>" +
         "<td>" + esc([s.governorate, s.city].filter(Boolean).join(" · ") || "—") + "</td>" +
+        "<td>الحالية: <strong>" + (s.stationCurrent || 1) + "</strong> · خلّص " +
+        (s.stationDoneCount || 0) +
+        (s.stationAttemptsCount
+          ? " · آخر " + (s.stationLastPercent || 0) + "٪ (" +
+            s.stationAttemptsCount + " محاولة)"
+          : " · لسه ما امتحنش محطات") + "</td>" +
         "<td>" + (s.examAttempts
           ? "<strong>" + (s.bestExamPercent || 0) + "٪</strong> أفضل · آخر " +
             (s.lastExamPercent || 0) + "٪ (" + s.examAttempts + " محاولة)"
@@ -414,6 +524,31 @@
           }).join("") + "</tbody></table></div>"
         : "") +
 
+      "<h3>محطات كنوز</h3>" +
+      "<p>المحطة الحالية: <strong>" + (s.stationCurrent || 1) +
+      "</strong> · خلّص: <strong>" + (s.stationDoneCount || 0) +
+      " محطة</strong> · محاولات: <strong>" + (s.stationAttemptsCount || 0) +
+      "</strong>" +
+      (s.stationAttemptsCount
+        ? " · آخر محاولة: " + (s.stationLastPercent || 0) + "٪ · " +
+          esc(fmtDate(s.stationLastAt)) : "") +
+      (s.stationAdminUnlock
+        ? " · مفتوح له لحد المحطة " + s.stationAdminUnlock + " من المدير" : "") +
+      (s.stationPassPercent
+        ? " · حد نجاحه الخاص: " + s.stationPassPercent + "٪" : "") + "</p>" +
+      stationDoneHtml(s) + stationAttemptsHtml(s) +
+      '<div class="station-admin-grid">' +
+      '<div><label class="field-label" for="station-unlock">فتح محطة للطالب لحد رقم</label>' +
+      '<input id="station-unlock" type="number" min="0" max="100" value="' +
+      (s.stationAdminUnlock || 0) + '"></div>' +
+      '<div><label class="field-label" for="station-pass">حد نجاح خاص بالطالب ٪ (0 = الافتراضي 70)</label>' +
+      '<input id="station-pass" type="number" min="0" max="100" value="' +
+      (s.stationPassPercent || 0) + '"></div></div>' +
+      '<div class="actions">' +
+      '<button class="btn btn-gold" id="station-admin-save">حفظ تحكم المحطات</button>' +
+      '<button class="btn btn-danger" id="station-reset">تصفير تقدم المحطات</button>' +
+      "</div>" +
+
       "<h3>الواجبات</h3>" +
       "<p>اتسلّم: <strong>" + (s.homeworkSubmitted || 0) + " من " +
       (s.homeworkTotal || 0) + "</strong></p>" +
@@ -449,10 +584,81 @@
     animateBars(panel);
     panel.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth",
                            block: "start" });
+    $("#station-admin-save").addEventListener("click", function () {
+      saveStationAdmin(s);
+    });
+    $("#station-reset").addEventListener("click", function () {
+      resetStationProgress(s);
+    });
     $("#edit-save").addEventListener("click", function () { saveEdit(s); });
     $("#block-toggle").addEventListener("click", function () { toggleBlock(s); });
     $("#student-delete").addEventListener("click", function () { confirmDelete(s); });
   }
+  function stationDoneHtml(s) {
+    var done = Array.isArray(s.stationDone) ? s.stationDone : [];
+    if (!done.length) return "<p>لسه ما خلّصش أي محطة بنجاح.</p>";
+    return '<div class="table-wrap"><table class="mini-table"><thead><tr>' +
+      "<th>المحطة</th><th>أفضل درجة</th><th>المحاولات</th><th>تاريخ النجاح</th>" +
+      "</tr></thead><tbody>" + done.map(function (d) {
+        return "<tr><td>المحطة " + (d.station || "") + "</td><td>" +
+          (d.bestPercent || 0) + "٪</td><td>" + (d.attempts || 0) +
+          "</td><td>" + esc(fmtDate(d.passedAt)) + "</td></tr>";
+      }).join("") + "</tbody></table></div>";
+  }
+  function stationAttemptsHtml(s) {
+    var list = Array.isArray(s.stationAttempts)
+      ? s.stationAttempts.slice().reverse() : [];
+    if (!list.length) return "";
+    return '<div class="table-wrap"><table class="mini-table"><thead><tr>' +
+      "<th>المحطة</th><th>نوع الامتحان</th><th>الدرجة</th><th>النتيجة</th>" +
+      "<th>أخطاء الكلمات</th><th>التاريخ</th></tr></thead><tbody>" +
+      list.slice(0, 20).map(function (a) {
+        return "<tr><td>المحطة " + (a.station || "") + "</td><td>" +
+          (a.examType === "teacher" ? "امتحان المستر" : "امتحان ذكي") +
+          " · محاولة " + (a.attemptNo || 1) + "</td><td>" +
+          (a.score || 0) + " من " + (a.total || 0) + " (" +
+          (a.percent || 0) + "٪)</td><td>" +
+          (a.passed ? "ناجح ✓" : "راسب") + "</td><td>" +
+          esc((a.wrongWords || []).join("، ") || "—") + "</td><td>" +
+          esc(fmtDate(a.at)) + "</td></tr>";
+      }).join("") + "</tbody></table></div>";
+  }
+  function saveStationAdmin(s) {
+    var unlock = Math.max(0, Math.min(100,
+      Math.floor(+$("#station-unlock").value || 0)));
+    var pass = Math.max(0, Math.min(100,
+      Math.floor(+$("#station-pass").value || 0)));
+    patchStudent(s.uid, {
+      stationAdminUnlock: { integerValue: String(unlock) },
+      stationPassPercent: { integerValue: String(pass) }
+    }).then(function () {
+      toast("اتحفظ تحكم محطات " + (s.fullName || "الطالب") +
+            "، وهيتطبق أول ما يفتح التطبيق.");
+      return loadStudents();
+    }).then(function () { selectStudent(s.uid); })
+      .catch(function () { toast("معرفناش نحفظ تحكم المحطات. جرّب تاني."); });
+  }
+  function resetStationProgress(s) {
+    if (!window.confirm("تصفير تقدم محطات " + (s.fullName || "الطالب") +
+        "؟ هيمسح محاولاته ودرجات محطاته ويرجع للمحطة الأولى أول ما يفتح التطبيق.")) {
+      return;
+    }
+    patchStudent(s.uid, {
+      stationResetAt: { timestampValue: new Date().toISOString() },
+      stationAdminUnlock: { integerValue: "0" },
+      stationCurrent: { integerValue: "1" },
+      stationDoneCount: { integerValue: "0" },
+      stationAttemptsCount: { integerValue: "0" },
+      stationLastPercent: { integerValue: "0" },
+      stationDone: { arrayValue: { values: [] } },
+      stationAttempts: { arrayValue: { values: [] } }
+    }).then(function () {
+      toast("اتصفّر تقدم محطات " + (s.fullName || "الطالب") + ".");
+      return loadStudents();
+    }).then(function () { selectStudent(s.uid); })
+      .catch(function () { toast("معرفناش نصفّر تقدم المحطات. جرّب تاني."); });
+  }
+
   function detailItem(label, value) {
     return '<div class="detail-item"><span>' + esc(label) +
       "</span><strong>" + esc(value) + "</strong></div>";
@@ -544,6 +750,238 @@
       }).catch(function () { toast("معرفناش نبحث بالكود دلوقتي."); });
   }
 
+  // ---- v0.5: محرر امتحانات محطات المستر ----
+  var stationExams = [];
+  var sePickedWords = {};
+  function stationCatalog() {
+    return (typeof KONOZ_DATA !== "undefined" && KONOZ_DATA.stations)
+      ? KONOZ_DATA.stations : [];
+  }
+  function stationTitle(n) {
+    var found = null;
+    stationCatalog().forEach(function (st) { if (st.n === n) found = st; });
+    return found ? "المحطة " + n + " — " + found.titleAr : "المحطة " + n;
+  }
+  function loadStationExams() {
+    return fsFetch("/stationExams?pageSize=200").then(function (r) {
+      if (!r.ok) throw new Error("http " + r.status);
+      return r.json();
+    }).then(function (data) {
+      stationExams = (data.documents || []).map(parseTeacherExamDoc)
+        .filter(Boolean)
+        .sort(function (a, b) { return a.station - b.station; });
+      renderStationExams();
+    }).catch(function () {
+      $("#station-exams-list").innerHTML =
+        '<p class="muted">معرفناش نحمّل امتحانات المحطات. اتأكد إن قواعد ' +
+        "Firestore الجديدة اتنشرت (مجموعة stationExams) وجرّب تحديث البيانات.</p>";
+    });
+  }
+  function renderStationExams() {
+    var el = $("#station-exams-list");
+    if (!stationExams.length) {
+      el.innerHTML = '<p class="muted">لسه مفيش امتحانات مستر منشورة لأي محطة، ' +
+        "فكل الطلاب بيمتحنوا الامتحان الذكي التلقائي. انشر أول امتحان من تحت.</p>";
+      return;
+    }
+    el.innerHTML = stationExams.map(function (e) {
+      return '<div class="station-exam-row"><div><strong>' +
+        esc(stationTitle(e.station)) + "</strong> — " + esc(e.title || "") +
+        '<div class="muted small">' +
+        (e.mode === "manual"
+          ? "أسئلة يدوية: " + ((e.questions || []).length) + " سؤال"
+          : "من كلمات المحطة: " + (e.questionCount || 20) + " سؤال" +
+            ((e.wordKeys || []).length
+              ? " من " + e.wordKeys.length + " كلمة مختارة" : " عشوائي")) +
+        " · " + (e.durationMin || 15) + " دقيقة · النجاح من " +
+        (e.passPercent || 70) + "٪ · " +
+        (e.published ? "منشور للطلاب ✓" : "مسودة (مش منشور)") +
+        (e.updatedBy ? " · آخر تعديل: " + esc(e.updatedBy) : "") +
+        '</div></div><div class="actions">' +
+        '<button class="btn" data-se-edit="' + e.station + '">تعديل</button>' +
+        '<button class="btn btn-danger" data-se-delete="' + e.station +
+        '">حذف</button></div></div>';
+    }).join("");
+    el.querySelectorAll("[data-se-edit]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        editStationExam(+b.getAttribute("data-se-edit"));
+      });
+    });
+    el.querySelectorAll("[data-se-delete]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        deleteStationExam(+b.getAttribute("data-se-delete"));
+      });
+    });
+  }
+  function seStationWords() {
+    var n = +$("#se-station").value || 1;
+    var found = null;
+    stationCatalog().forEach(function (st) { if (st.n === n) found = st; });
+    if (!found || !Array.isArray(found.words)) return [];
+    return found.words.map(function (w) {
+      return Array.isArray(w) ? { word: w[0], meaning: w[1] }
+                              : { word: w.word, meaning: w.meaning };
+    });
+  }
+  function renderSeWords() {
+    var words = seStationWords();
+    var q = normalizeAr($("#se-word-search").value || "");
+    var shown = words.filter(function (w) {
+      return !q || normalizeAr(w.word).indexOf(q) !== -1 ||
+             normalizeAr(w.meaning).indexOf(q) !== -1;
+    }).slice(0, 160);
+    var pickedCount = Object.keys(sePickedWords).filter(function (k) {
+      return sePickedWords[k];
+    }).length;
+    $("#se-words-count").textContent = words.length
+      ? "كلمات المحطة: " + words.length + " · مختار: " + pickedCount +
+        (pickedCount ? " (الأسئلة هتيجي من المختار بس)"
+                     : " (من غير اختيار الأسئلة عشوائية من المحطة كلها)")
+      : "المحطة دي كلماتها لسه ما اتستوردتش، فالأسئلة اليدوية بس هي المتاحة لها دلوقتي.";
+    $("#se-words").innerHTML = shown.map(function (w) {
+      var key = w.word.toLowerCase();
+      return '<button type="button" class="word-pick' +
+        (sePickedWords[key] ? " picked" : "") + '" data-se-word="' +
+        esc(key) + '"><span class="ltr">' + esc(w.word) + "</span> · " +
+        esc(w.meaning) + "</button>";
+    }).join("") || '<span class="muted">مفيش كلمات مطابقة.</span>';
+    $("#se-words").querySelectorAll("[data-se-word]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var key = b.getAttribute("data-se-word");
+        sePickedWords[key] = !sePickedWords[key];
+        renderSeWords();
+      });
+    });
+  }
+  function renderSeMode() {
+    var manual = $("#se-mode").value === "manual";
+    $("#se-manual-box").hidden = !manual;
+    $("#se-words-box").hidden = manual;
+    if (manual) updateManualCount(); else renderSeWords();
+  }
+  function updateManualCount() {
+    var parsed = parseManualQuestions($("#se-manual").value);
+    $("#se-manual-count").textContent = parsed.questions.length
+      ? "أسئلة سليمة: " + parsed.questions.length +
+        (parsed.errors.length ? " · أخطاء: " + parsed.errors.join(" ") : "")
+      : (parsed.errors.join(" ") || "اكتب الأسئلة بالصيغة اللي فوق.");
+  }
+  function resetSeForm() {
+    sePickedWords = {};
+    $("#se-title").value = "";
+    $("#se-mode").value = "words";
+    $("#se-count").value = 20;
+    $("#se-duration").value = 15;
+    $("#se-pass").value = 70;
+    $("#se-manual").value = "";
+    $("#se-word-search").value = "";
+    $("#se-published").checked = true;
+    $("#se-error").hidden = true;
+    $("#station-exam-form-title").textContent = "امتحان محطة جديد";
+    renderSeMode();
+  }
+  function editStationExam(n) {
+    var exam = null;
+    stationExams.forEach(function (e) { if (e.station === n) exam = e; });
+    if (!exam) return;
+    $("#se-station").value = String(n);
+    $("#se-title").value = exam.title || "";
+    $("#se-mode").value = exam.mode === "manual" ? "manual" : "words";
+    $("#se-count").value = exam.questionCount || 20;
+    $("#se-duration").value = exam.durationMin || 15;
+    $("#se-pass").value = exam.passPercent || 70;
+    $("#se-published").checked = exam.published === true;
+    sePickedWords = {};
+    (exam.wordKeys || []).forEach(function (k) {
+      sePickedWords[String(k).toLowerCase()] = true;
+    });
+    $("#se-manual").value = manualQuestionsToText(exam.questions || []);
+    $("#station-exam-form-title").textContent =
+      "تعديل امتحان " + stationTitle(n);
+    renderSeMode();
+    $("#station-exams-card").scrollIntoView({ behavior: "smooth" });
+  }
+  function saveStationExam() {
+    var err = $("#se-error");
+    function fail(msg) { err.textContent = msg; err.hidden = false; }
+    err.hidden = true;
+    var station = +$("#se-station").value || 0;
+    if (station < 1 || station > 100) { fail("اختر المحطة الأول."); return; }
+    var mode = $("#se-mode").value === "manual" ? "manual" : "words";
+    var questions = [], wordKeys = [];
+    if (mode === "manual") {
+      var parsed = parseManualQuestions($("#se-manual").value);
+      if (parsed.errors.length) { fail(parsed.errors.join(" ")); return; }
+      if (!parsed.questions.length) {
+        fail("اكتب سؤالًا واحدًا على الأقل بالصيغة المطلوبة.");
+        return;
+      }
+      questions = parsed.questions;
+    } else {
+      if (!seStationWords().length) {
+        fail("المحطة دي كلماتها لسه ما اتستوردتش. اختر الأسئلة اليدوية أو محطة جاهزة.");
+        return;
+      }
+      wordKeys = Object.keys(sePickedWords).filter(function (k) {
+        return sePickedWords[k];
+      });
+    }
+    var exam = {
+      station: station,
+      title: $("#se-title").value.trim() ||
+        "امتحان " + stationTitle(station),
+      mode: mode,
+      questionCount: Math.max(1, Math.min(60, +$("#se-count").value || 20)),
+      durationMin: Math.max(1, Math.min(180, +$("#se-duration").value || 15)),
+      passPercent: Math.max(1, Math.min(100, +$("#se-pass").value || 70)),
+      published: $("#se-published").checked,
+      wordKeys: wordKeys, questions: questions
+    };
+    fsFetch("/stationExams/station-" + station, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: teacherExamFields(
+        exam, authUser ? authUser.email : "") })
+    }).then(function (r) {
+      if (!r.ok) throw new Error("http " + r.status);
+      toast((exam.published ? "اتنشر امتحان " : "اتحفظت مسودة امتحان ") +
+            stationTitle(station) + ".");
+      return loadStationExams();
+    }).catch(function () {
+      fail("معرفناش نحفظ الامتحان. اتأكد إن قواعد Firestore الجديدة اتنشرت وجرّب تاني.");
+    });
+  }
+  function deleteStationExam(n) {
+    if (!window.confirm("حذف امتحان " + stationTitle(n) +
+        "؟ الطلاب هيرجعوا للامتحان الذكي التلقائي في المحطة دي.")) return;
+    fsFetch("/stationExams/station-" + n, { method: "DELETE" })
+      .then(function (r) {
+        if (!r.ok) throw new Error("http " + r.status);
+        toast("اتحذف امتحان " + stationTitle(n) + ".");
+        return loadStationExams();
+      }).catch(function () { toast("معرفناش نحذف الامتحان. جرّب تاني."); });
+  }
+  function initStationExamEditor() {
+    var sel = $("#se-station");
+    if (!sel) return;
+    var catalog = stationCatalog();
+    sel.innerHTML = (catalog.length ? catalog : []).map(function (st) {
+      return '<option value="' + st.n + '">المحطة ' + st.n + " — " +
+        esc(st.titleAr) + (Array.isArray(st.words) && st.words.length
+          ? " (" + st.words.length + " كلمة)" : " (قريبًا)") + "</option>";
+    }).join("") || '<option value="1">المحطة 1</option>';
+    sel.addEventListener("change", function () {
+      sePickedWords = {};
+      renderSeWords();
+    });
+    $("#se-mode").addEventListener("change", renderSeMode);
+    $("#se-word-search").addEventListener("input", renderSeWords);
+    $("#se-manual").addEventListener("input", updateManualCount);
+    $("#se-save").addEventListener("click", saveStationExam);
+    $("#se-reset-form").addEventListener("click", resetSeForm);
+    renderSeMode();
+  }
+
   // فلاتر وبحث وتصدير
   ["search", "filter-grade", "filter-gov", "filter-status"].forEach(function (id) {
     $("#" + id).addEventListener("input", renderTable);
@@ -565,7 +1003,10 @@
     }, 400);
     toast("اتصدّر " + list.length + " طالب في ملف CSV.");
   });
-  $("#refresh").addEventListener("click", loadStudents);
+  $("#refresh").addEventListener("click", function () {
+    loadStudents(); loadStationExams();
+  });
+  initStationExamEditor();
 
   // تسجيل دخول المدير بجوجل
   function loadScript(src) {
@@ -615,6 +1056,7 @@
     $("#gate").hidden = true;
     $("#app").hidden = false;
     loadStudents();
+    loadStationExams();
   }
   function handleUser(user) {
     if (!user) return;

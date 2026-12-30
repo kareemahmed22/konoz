@@ -157,3 +157,23 @@ html[data-theme="dark"] .tag-blocked{background:#3D1B1B;color:#F3B8B5}
     animation-iteration-count:1 !important;transition-duration:.01ms !important}
   main,.anim-in,.gate-card,.modal,.toast{animation:none !important}
 }
+
+/* v0.5: محطات + امتحانات المستر */
+.exam-form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:6px 14px}
+#station-exams-card input,#station-exams-card select,#station-exams-card textarea{
+  width:100%;min-height:50px;padding:11px 14px;font-size:15.5px;
+  border:1.5px solid var(--border);border-radius:13px;
+  background:var(--input-bg);color:var(--ink);font-family:inherit}
+#station-exams-card textarea{line-height:1.7;resize:vertical}
+#station-exams-card input:focus,#station-exams-card select:focus,
+#station-exams-card textarea:focus{outline:2px solid var(--gold);border-color:var(--gold)}
+.word-picker{display:flex;flex-wrap:wrap;gap:7px;max-height:230px;overflow-y:auto;
+  border:1px solid var(--border);border-radius:13px;padding:11px;background:var(--soft)}
+.word-pick{min-height:40px;border-radius:999px;border:1.5px solid var(--border);
+  background:var(--card);color:var(--ink);font-weight:700;padding:7px 13px;font-size:14px}
+.word-pick.picked{background:var(--gold);border-color:var(--gold);color:var(--navy-deep)}
+.check-row{display:flex;align-items:center;gap:9px;min-height:46px;font-weight:700;cursor:pointer}
+.check-row input{width:21px;height:21px;accent-color:var(--gold)}
+.station-exam-row{display:flex;justify-content:space-between;align-items:center;gap:10px;
+  flex-wrap:wrap;border-top:1px solid var(--border);padding:11px 0}
+.station-admin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:6px 14px}

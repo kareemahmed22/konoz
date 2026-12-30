@@ -32,7 +32,7 @@
   <div class="gate-card">
     <div class="brand-mark big" aria-hidden="true">K</div>
     <h1>لوحة تحكم كنوز</h1>
-    <p class="muted">الدخول للمدير بس. سجّل بحساب Google المعتمد عشان تشوف كل طالب وكوده ودرجاته وواجباته وتتحكم في حسابه.</p>
+    <p class="muted">الدخول للمدير بس. سجّل بحساب Google المعتمد عشان تشوف كل طالب وكوده ودرجاته وواجباته وتقدمه في محطات القاموس، وتنشر امتحانات المحطات وتتحكم في حسابه.</p>
     <button class="btn-google" id="login-google" type="button">
       <span class="g-mark" aria-hidden="true">G</span> الدخول بحساب Google
     </button>
@@ -75,7 +75,7 @@
       <table class="students-table">
         <thead><tr>
           <th>الطالب</th><th>الكود</th><th>المرحلة</th><th>المكان</th>
-          <th>الامتحانات</th><th>الواجبات</th><th>آخر دخول</th><th>الحالة</th>
+          <th>المحطات</th><th>الامتحانات</th><th>الواجبات</th><th>آخر دخول</th><th>الحالة</th>
         </tr></thead>
         <tbody id="students-body"></tbody>
       </table>
@@ -84,6 +84,61 @@
   </section>
 
   <section id="student-detail" aria-label="تفاصيل الطالب"></section>
+
+  <section class="card" id="station-exams-card" aria-label="امتحانات المحطات">
+    <h2>امتحانات محطات كنوز (امتحان المستر)</h2>
+    <p class="muted">انشر امتحانًا رسميًا لأي محطة، وهيظهر للطالب كامتحان المحطة بدل الامتحان الذكي التلقائي. لو مفيش امتحان منشور، التطبيق بيولّد امتحانًا ذكيًا من كلمات المحطة ونتيجته بتوصلك برضه.</p>
+    <div id="station-exams-list"><p class="muted">جاري تحميل امتحانات المحطات…</p></div>
+    <h3 id="station-exam-form-title">امتحان محطة جديد</h3>
+    <div class="exam-form-grid">
+      <div>
+        <label class="field-label" for="se-station">المحطة</label>
+        <select id="se-station"></select>
+      </div>
+      <div>
+        <label class="field-label" for="se-title">عنوان الامتحان</label>
+        <input id="se-title" type="text" placeholder="مثال: امتحان المحطة الأولى — الأفعال الشاذة">
+      </div>
+      <div>
+        <label class="field-label" for="se-mode">نوع الأسئلة</label>
+        <select id="se-mode">
+          <option value="words">من كلمات المحطة (اختيار كلمات أو عشوائي)</option>
+          <option value="manual">أسئلة يدوية اختيار من متعدد</option>
+        </select>
+      </div>
+      <div>
+        <label class="field-label" for="se-count">عدد الأسئلة</label>
+        <input id="se-count" type="number" min="1" max="60" value="20">
+      </div>
+      <div>
+        <label class="field-label" for="se-duration">الزمن (دقيقة)</label>
+        <input id="se-duration" type="number" min="1" max="180" value="15">
+      </div>
+      <div>
+        <label class="field-label" for="se-pass">حد النجاح ٪</label>
+        <input id="se-pass" type="number" min="1" max="100" value="70">
+      </div>
+    </div>
+    <div id="se-words-box">
+      <label class="field-label" for="se-word-search">اختيار كلمات من المحطة (اختياري — من غير اختيار الأسئلة عشوائية من المحطة كلها)</label>
+      <input id="se-word-search" type="search" placeholder="ابحث في كلمات المحطة…">
+      <p class="muted small" id="se-words-count"></p>
+      <div id="se-words" class="word-picker"></div>
+    </div>
+    <div id="se-manual-box" hidden>
+      <label class="field-label" for="se-manual">الأسئلة اليدوية</label>
+      <p class="muted small">كل سؤال: سطر السؤال، وبعده الاختيارات كل اختيار في سطر، وحط نجمة * قبل الإجابة الصحيحة. وافصل بين الأسئلة بسطر فيه --- بس. سطر يبدأ بـ «شرح:» اختياري بعد الاختيارات.</p>
+      <textarea id="se-manual" rows="12" placeholder="ما معنى كلمة go؟&#10;يذهب *&#10;يأتي&#10;ينام&#10;يأكل&#10;شرح: go تعني يذهب.&#10;---&#10;إيه الكلمة اللي معناها «كتاب»؟&#10;pen&#10;book *&#10;door&#10;key"></textarea>
+      <p class="muted small" id="se-manual-count"></p>
+    </div>
+    <label class="check-row"><input type="checkbox" id="se-published" checked>
+      <span>منشور للطلاب (من غير نشر يفضل مسودة والطالب يمتحن الامتحان الذكي)</span></label>
+    <p class="form-error" id="se-error" role="alert" hidden></p>
+    <div class="actions">
+      <button class="btn btn-gold" id="se-save">حفظ الامتحان</button>
+      <button class="btn" id="se-reset-form">امتحان جديد / تفريغ</button>
+    </div>
+  </section>
 </main>
 
 <div id="delete-modal" class="modal-backdrop" hidden>
@@ -101,6 +156,7 @@
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="config.js"></script>
+<script src="../iphone/data.js"></script>
 <script src="dashboard.js"></script>
 </body>
 </html>
