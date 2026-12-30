@@ -400,3 +400,29 @@ main>section:nth-of-type(4){animation-delay:150ms}
   main>section,main>details,.modal-backdrop{animation:none}
   html{scroll-behavior:auto}
 }
+
+/* v1.3 — إصلاح كسر الاسم/الإيميل في قوائم الطلاب (نفس عيب التطبيق):
+   overflow-wrap:anywhere على td كان بيكسّر الإيميل والاسم العربي
+   حرف حرف لما العمود يضيق على الموبايل. الاسم يلف بالكلمات،
+   والإيميل سطر LTR واحد بيُقص بنقط، والجدول بيتمرر أفقيًا زي ما هو. */
+td{word-break:normal;overflow-wrap:break-word}
+.student-cell-main{flex:1 1 auto;min-width:150px}
+.student-cell-name{display:block;word-break:normal;overflow-wrap:break-word;
+  line-height:1.55}
+.student-cell-email{direction:ltr;text-align:right;unicode-bidi:isolate;
+  color:var(--muted);font-size:13px;line-height:1.6;max-width:240px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.detail-head > div{flex:1 1 auto;min-width:0}
+.detail-head h2{word-break:normal;overflow-wrap:break-word}
+.detail-email{direction:ltr;text-align:right;unicode-bidi:isolate;
+  color:var(--muted);line-height:1.65;max-width:100%;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.detail-item strong{word-break:normal;overflow-wrap:break-word}
+.notif-main{word-break:normal;overflow-wrap:break-word}
+.tag{white-space:normal;line-height:1.55;text-align:center}
+.score-bar{margin-top:7px;max-width:210px}
+.bar-fill.green{background:linear-gradient(90deg,var(--green),#57C79B)}
+@media (max-width:560px){
+  .student-cell-email{max-width:190px}
+  .detail-grid{grid-template-columns:1fr 1fr}
+}

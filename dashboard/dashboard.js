@@ -1378,8 +1378,11 @@
         '<td><div class="student-cell">' +
         (s.photo ? '<img src="' + esc(s.photo) + '" alt="">'
                  : '<span class="avatar">' + esc((s.fullName || "ط").charAt(0)) + "</span>") +
-        "<div><strong>" + esc(s.fullName || "—") + "</strong>" +
-        '<div class="muted ltr">' + esc(s.email || "") + "</div></div></div></td>" +
+        '<div class="student-cell-main"><strong class="student-cell-name">' +
+        esc(s.fullName || "—") + "</strong>" +
+        '<div class="student-cell-email" dir="ltr" title="' +
+        esc(s.email || "") + '">' + esc(s.email || "") +
+        "</div></div></div></td>" +
         '<td><span class="code-chip" dir="ltr">' + esc(s.studentCode || "—") + "</span></td>" +
         "<td>" + esc(s.gradeLabel || stageLabel(s.grade)) + "</td>" +
         "<td>" + esc([s.governorate, s.city].filter(Boolean).join(" · ") || "—") + "</td>" +
@@ -1394,7 +1397,12 @@
         (s.stationAttemptsCount
           ? " · آخر " + (s.stationLastPercent || 0) + "٪ (" +
             s.stationAttemptsCount + " محاولة)"
-          : " · لسه ما امتحنش محطات") + "</td>" +
+          : " · لسه ما امتحنش محطات") +
+        (row.hasScore
+          ? '<div class="bar-track score-bar"><div class="bar-fill' +
+            (row.percent >= 70 ? " green" : "") + '" data-w="' +
+            Math.max(0, Math.min(100, Math.round(row.percent || 0))) +
+            '"></div></div>' : "") + "</td>" +
         "<td>" + (s.examAttempts
           ? "<strong>" + (s.bestExamPercent || 0) + "٪</strong> أفضل · آخر " +
             (s.lastExamPercent || 0) + "٪ (" + s.examAttempts + " محاولة)"
@@ -1411,6 +1419,7 @@
       });
     });
     stagger(body);
+    animateBars(body);
   }
   function homeworkLabel(id) {
     var parts = String(id).split("-");
@@ -1435,7 +1444,8 @@
       (s.photo ? '<img class="detail-photo" src="' + esc(s.photo) + '" alt="">'
                : '<span class="avatar big">' + esc((s.fullName || "ط").charAt(0)) + "</span>") +
       "<div><h2>" + esc(s.fullName || "—") + "</h2>" +
-      '<div class="muted ltr">' + esc(s.email || "") + "</div>" +
+      '<div class="detail-email" dir="ltr" title="' + esc(s.email || "") +
+      '">' + esc(s.email || "") + "</div>" +
       '<span class="code-chip" dir="ltr">' + esc(s.studentCode || "لسه ما صدرش كود") + "</span> " +
       (s.blocked ? '<span class="tag tag-blocked">محظور</span>'
                  : '<span class="tag tag-active">نشط</span>') +
