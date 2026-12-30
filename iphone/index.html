@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KONOZ | كنوز</title>
+<link rel="stylesheet" href="style.css">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#091426">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="كنوز">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+</head>
+<body>
+<header class="app-header">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">K</div>
+    <div class="brand-text">
+      <div class="brand-name"><span class="ltr">KONOZ</span> <span class="brand-ar">| كنوز</span></div>
+      <div class="brand-slogan">مع مستر خالد الباز.. العلم كنز</div>
+    </div>
+  </div>
+  <span class="sample-badge">محتوى عينة</span>
+</header>
+
+<div id="update-banner" class="update-banner" hidden>
+  <div class="update-title" id="update-title">فيه تحديث جديد</div>
+  <div class="update-notes" id="update-notes"></div>
+  <div class="quiz-progress update-progress" id="update-progress-wrap" hidden><div id="update-progress" style="width:0%"></div></div>
+  <div class="update-status" id="update-status"></div>
+  <div class="update-actions">
+    <button class="btn-primary btn-gold" id="update-action">نزّل التحديث</button>
+    <button class="btn-ghost" id="update-dismiss">بعدين</button>
+  </div>
+</div>
+
+<main id="main">
+  <!-- الرئيسية -->
+  <section id="view-home" class="view">
+    <div class="hero card-navy">
+      <h1 id="home-greeting">أهلًا بيك في كنوز</h1>
+      <p>قاموس وقواعد وتدريب سريع لطلاب الثانوي والإعدادي، في مكان واحد.</p>
+      <div class="hero-grade">
+        <div class="hero-grade-label">اختر صفّك الدراسي</div>
+        <div id="grade-picker" class="chip-row" role="group" aria-label="اختيار الصف"></div>
+        <p class="hero-grade-note" id="grade-note">اختيارك بيتحفظ وبيفلتر القاموس والقواعد على صفّك.</p>
+      </div>
+    </div>
+
+    <h2 class="section-title">كلمة اليوم</h2>
+    <div id="word-of-day"></div>
+
+    <h2 class="section-title">وصول سريع</h2>
+    <div class="quick-grid">
+      <button class="quick-card" data-nav="grammar">
+        <span class="quick-icon" data-icon="grammar"></span>
+        <span class="quick-label">القواعد</span>
+        <span class="quick-sub">شرح وتدريب فوري</span>
+      </button>
+      <button class="quick-card" data-nav="dictionary">
+        <span class="quick-icon" data-icon="dictionary"></span>
+        <span class="quick-label">القاموس</span>
+        <span class="quick-sub">معاني ونطق ومفضلة</span>
+      </button>
+      <button class="quick-card" data-nav="exams">
+        <span class="quick-icon" data-icon="exams"></span>
+        <span class="quick-label">تدريب سريع</span>
+        <span class="quick-sub">10 أسئلة مختلطة</span>
+      </button>
+    </div>
+
+    <h2 class="section-title">المراجعة الذكية</h2>
+    <div class="review-grid">
+      <button class="review-card" id="home-flash">
+        <span class="review-label">فلاش كاردز</span>
+        <span class="review-sub" id="home-flash-sub">راجع كلمات صفّك: أعرفها / لسه بحفظها</span>
+      </button>
+      <button class="review-card" id="home-mistakes">
+        <span class="review-label">بنك أخطائي <span class="count-badge" id="home-mistakes-count" hidden>0</span></span>
+        <span class="review-sub" id="home-mistakes-sub">أسئلة غلطت فيها، راجعها لحد ما تحلها صح</span>
+      </button>
+    </div>
+
+    <h2 class="section-title">تقدّمك</h2>
+    <div class="progress-grid" id="home-progress"></div>
+    <p class="muted-note">الأرقام دي محسوبة من نشاطك الفعلي على الجهاز، وبتتحفظ محليًا.</p>
+  </section>
+
+  <!-- القواعد -->
+  <section id="view-grammar" class="view" hidden>
+    <h1 class="page-title">القواعد</h1>
+    <p class="page-sub">دروس عينة بشرح عربي مبسط وتدريب فوري بعد كل درس.</p>
+    <div id="grammar-grade-chips" class="chip-row scroll-x" role="group" aria-label="فلترة الدروس بالصف"></div>
+    <div id="lesson-list"></div>
+  </section>
+
+  <!-- درس قواعد -->
+  <section id="view-lesson" class="view" hidden>
+    <button class="back-btn" id="lesson-back">→ رجوع للقواعد</button>
+    <div id="lesson-detail"></div>
+  </section>
+
+  <!-- القاموس -->
+  <section id="view-dictionary" class="view" hidden>
+    <h1 class="page-title">القاموس</h1>
+    <p class="page-sub">كلمات عينة: ابحث بالإنجليزي أو العربي، واسمع النطق بصوت بشري حقيقي، واحفظ مفضلتك.</p>
+    <button class="btn-primary btn-gold" id="dict-flash" style="margin-bottom:14px">راجع كلمات صفّك بالفلاش كاردز</button>
+    <div class="search-box">
+      <input id="dict-search" type="search" placeholder="ابحث عن كلمة… مثال: journey أو رحلة"
+             autocomplete="off" aria-label="بحث في القاموس">
+    </div>
+    <div id="dict-grade-chips" class="chip-row scroll-x" role="group" aria-label="فلترة القاموس بالصف"></div>
+    <div id="dict-unit-chips" class="chip-row scroll-x" role="group" aria-label="فلترة القاموس بالوحدة"></div>
+    <label class="fav-toggle">
+      <input type="checkbox" id="dict-fav-only">
+      <span>المفضلة فقط</span>
+    </label>
+    <p class="result-count" id="dict-count"></p>
+    <div id="word-list"></div>
+  </section>
+
+  <!-- الامتحانات -->
+  <section id="view-exams" class="view" hidden>
+    <h1 class="page-title">الامتحانات والتدريب</h1>
+    <div class="card">
+      <h2 class="card-title">تدريب سريع</h2>
+      <p>10 أسئلة مختلطة من قواعد وكلمات العينة، مع النتيجة ومراجعة الأخطاء. تقدر تعيد التدريب بأسئلة مختلفة الترتيب كل مرة.</p>
+      <p class="exam-stats" id="exam-stats"></p>
+      <button class="btn-primary" id="exam-start">ابدأ التدريب السريع</button>
+    </div>
+    <div class="card">
+      <h2 class="card-title">بنك أخطائي <span class="count-badge" id="exam-mistakes-count" hidden>0</span></h2>
+      <p id="exam-mistakes-note">أي سؤال تغلط فيه في تدريبات القواعد أو التدريب السريع بيتحفظ هنا بشرحه، وبيتشال لما تحله صح.</p>
+      <button class="btn-primary" id="exam-mistakes-open">راجع أخطائي</button>
+    </div>
+    <div class="card card-soft">
+      <h2 class="card-title">امتحانات المستر الكاملة</h2>
+      <p>الامتحانات الكاملة والواجبات من مستر خالد الباز هتيجي في مرحلة لاحقة، مع حسابات الطلاب ولوحة تحكم المستر. النسخة دي بروتوتايب بمحتوى عينة وبدون حسابات.</p>
+    </div>
+  </section>
+
+  <!-- تشغيل التدريب -->
+  <section id="view-quiz" class="view" hidden>
+    <div id="quiz-body"></div>
+  </section>
+
+  <!-- فلاش كاردز -->
+  <section id="view-flashcards" class="view" hidden>
+    <button class="back-btn" id="flash-back">→ رجوع</button>
+    <h1 class="page-title">فلاش كاردز</h1>
+    <p class="page-sub" id="flash-sub">راجع كلمات صفّك. الكلمات اللي لسه بتحفظها هترجع لك أكثر.</p>
+    <div id="flash-body"></div>
+  </section>
+
+  <!-- بنك أخطائي -->
+  <section id="view-mistakes" class="view" hidden>
+    <button class="back-btn" id="mistakes-back">→ رجوع</button>
+    <h1 class="page-title">بنك أخطائي</h1>
+    <p class="page-sub">حلّ كل سؤال صح عشان يتشال من البنك. الشرح بيظهر بعد إجابتك.</p>
+    <div id="mistakes-body"></div>
+  </section>
+
+  <!-- حسابي -->
+  <section id="view-account" class="view" hidden>
+    <h1 class="page-title">حسابي</h1>
+    <p class="page-sub">بياناتك بتتحفظ على جهازك فقط في النسخة دي، من غير حسابات أو سيرفر.</p>
+    <div class="card">
+      <label class="field-label" for="account-name">اسم الطالب</label>
+      <input id="account-name" type="text" placeholder="اكتب اسمك" autocomplete="name">
+      <label class="field-label" for="account-grade">الصف الدراسي</label>
+      <select id="account-grade"></select>
+      <button class="btn-primary" id="account-save">حفظ</button>
+      <p class="save-note" id="account-save-note" hidden>اتحفظت بياناتك على الجهاز.</p>
+    </div>
+    <div class="progress-grid" id="account-progress"></div>
+    <div class="review-grid">
+      <button class="review-card" id="account-flash">
+        <span class="review-label">فلاش كاردز</span>
+        <span class="review-sub" id="account-flash-sub">راجع كلمات صفّك</span>
+      </button>
+      <button class="review-card" id="account-mistakes">
+        <span class="review-label">بنك أخطائي <span class="count-badge" id="account-mistakes-count" hidden>0</span></span>
+        <span class="review-sub">راجع أسئلتك الخاطئة</span>
+      </button>
+    </div>
+    <div class="card">
+      <h2 class="card-title">عن مستر خالد الباز</h2>
+      <p>مدرس اللغة الإنجليزية لطلاب الثانوي والإعدادي. تطبيق «كنوز» بيجمع القاموس والقواعد والتدريب في مكان واحد: مع مستر خالد الباز.. العلم كنز.</p>
+      <p class="muted-note">المحتوى الحالي محتوى عينة للتجربة، ولسه مش محتوى المستر الحقيقي.</p>
+      <p class="version-line">KONOZ | كنوز — النسخة <span id="app-version">0.2</span></p>
+    </div>
+    <div class="card">
+      <h2 class="card-title">مصادر النطق البشري</h2>
+      <p>نطق كلمات القاموس تسجيلات بشرية حقيقية مضمّنة في التطبيق وتعمل دون اتصال، من Wikimedia Commons وWiktionary وLingua Libre بتراخيص حرة (CC BY-SA 3.0 وCC BY-SA 4.0 وملك عام). اتعالجت فقط بقص الصمت وتوحيد مستوى الصوت.</p>
+      <details class="attribution">
+        <summary>إسناد كل كلمة (المتحدث والترخيص)</summary>
+        <div id="audio-attribution"></div>
+      </details>
+    </div>
+    <div class="card">
+      <h2 class="card-title">تحديث التطبيق</h2>
+      <p class="muted-note" id="update-check-note">التطبيق بيفحص التحديثات بهدوء عند الفتح، وتقدر تفحص بنفسك أي وقت. التحديث بيتثبت فوق نسختك وبياناتك وتقدمك بيفضلوا زي ما هما.</p>
+      <button class="btn-primary" id="update-check">افحص عن تحديث</button>
+    </div>
+    <button class="btn-danger-outline" id="reset-progress">تصفير التقدم</button>
+  </section>
+</main>
+
+<nav class="bottom-nav" aria-label="التنقل الرئيسي">
+  <button class="nav-btn" data-nav="home"><span class="nav-icon" data-icon="home"></span><span>الرئيسية</span></button>
+  <button class="nav-btn" data-nav="grammar"><span class="nav-icon" data-icon="grammar"></span><span>القواعد</span></button>
+  <button class="nav-btn" data-nav="dictionary"><span class="nav-icon" data-icon="dictionary"></span><span>القاموس</span></button>
+  <button class="nav-btn" data-nav="exams"><span class="nav-icon" data-icon="exams"></span><span>الامتحانات</span></button>
+  <button class="nav-btn" data-nav="account"><span class="nav-icon" data-icon="account"></span><span>حسابي</span></button>
+</nav>
+
+<div id="modal-backdrop" class="modal-backdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-mark" aria-hidden="true">K</div>
+    <h2 id="modal-title">تصفير التقدم؟</h2>
+    <p id="modal-text">هيتمسح تقدمك المحلي: الكلمات المفضلة، والدروس المكتملة، ونتائج التدريب، وتقدم الفلاش كاردز، وبنك أخطائي. اسمك وصفّك هيفضلوا زي ما هما. الإجراء ده مش بيتراجع.</p>
+    <div class="modal-actions">
+      <button class="btn-ghost" id="modal-cancel">إلغاء</button>
+      <button class="btn-danger" id="modal-confirm">أيوه، صفّر التقدم</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<audio id="word-audio" preload="none"></audio>
+
+<script src="data.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
+<script>
+// KONOZ iPhone PWA: service worker + update banner (no reload loop).
+(function () {
+  if (!("serviceWorker" in navigator)) return;
+  var reloading = false;
+  function notifyUpdate() {
+    if (window.onKonozPwaUpdateAvailable) window.onKonozPwaUpdateAvailable("");
+  }
+  navigator.serviceWorker.addEventListener("controllerchange", function () {
+    if (reloading) return;
+    try {
+      if (sessionStorage.getItem("konoz_pwa_reloaded")) return;
+      sessionStorage.setItem("konoz_pwa_reloaded", "1");
+    } catch (e) { /* تجاهل */ }
+    reloading = true;
+    location.reload();
+  });
+  navigator.serviceWorker.register("sw.js").then(function (reg) {
+    window.__konozSwReg = reg;
+    if (reg.waiting && navigator.serviceWorker.controller) notifyUpdate();
+    reg.addEventListener("updatefound", function () {
+      var worker = reg.installing;
+      if (!worker) return;
+      worker.addEventListener("statechange", function () {
+        if (worker.state === "installed" && navigator.serviceWorker.controller) {
+          notifyUpdate();
+        }
+      });
+    });
+    window.KonozPwaCheckForUpdate = function () { reg.update(); };
+    window.KonozPwaApplyUpdate = function () {
+      if (reg.waiting) {
+        reg.waiting.postMessage({ type: "SKIP_WAITING" });
+        setTimeout(function () { if (!reloading) location.reload(); }, 1500);
+      } else {
+        location.reload();
+      }
+    };
+  }).catch(function () { /* التطبيق يشتغل عادي من غير تثبيت */ });
+})();
+</script>
+</body>
+</html>

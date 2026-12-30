@@ -1,0 +1,33 @@
+{
+ "name": "KONOZ | كنوز — مستر خالد الباز",
+ "short_name": "كنوز",
+ "description": "قاموس وقواعد وتدريب لطلاب الثانوي والإعدادي. مع مستر خالد الباز.. العلم كنز",
+ "lang": "ar",
+ "dir": "rtl",
+ "start_url": "./index.html",
+ "scope": "./",
+ "display": "standalone",
+ "orientation": "portrait",
+ "background_color": "#091426",
+ "theme_color": "#091426",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}
