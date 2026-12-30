@@ -1,18 +1,42 @@
-// KONOZ v0.8 — قفل مرحلة الطالب (يختارها مرة عند التسجيل وتغييرها
-// من المالك/المستر من الداشبورد بس) + قسم قاموس بكلمات متنوعة من
-// محطات كتاب المستر المستوردة (بحث/فلترة محطة ومجموعة/كلمة يوم/
-// فلاش كاردز/تدريب/نطق بشري عند الطلب) فوق وضع المالك والمحطات.
+// KONOZ v0.9 — تعديل كلمات للمالك/المستر بس من داشبورد التطبيق
+// (بحث أي كلمة وتعديلها/التراجع عنها، بتتحفظ في Firestore wordEdits
+// وتوصل لكل الطلاب عند الفتح/المزامنة مع كاش محلي أوفلاين، وتظهر في
+// المحطة والقاموس والفلاش كاردز والامتحانات الذكية وكلمة اليوم،
+// والنطق عند الطلب بالصيغة المعدّلة) فوق قفل مرحلة الطالب وقاموس
+// محطات الكتاب ووضع المالك. الطالب ما يشوفش أي زرار تعديل.
 // نطق كلمات المحطات تسجيل بشري حر بيتنزّل عند الطلب، لا نطق جهاز.
 (function () {
   "use strict";
   var DATA = KONOZ_DATA, Core = KonozCore;
   var CONFIG = (typeof KONOZ_CONFIG !== "undefined") ? KONOZ_CONFIG : {};
   var LS_KEY = "konoz_state_v1";
-  // كلمات قسم القاموس مولّدة مرة واحدة من محطات الكتاب المستوردة
-  // (مصدر واحد في data.js، من غير تكرار بيانات).
-  var DICT_WORDS = Core.dictionaryWords(DATA);
+  // تعديلات كلمات المالك/المستر (wordEdits): كاش محلي يشتغل أوفلاين
+  // بعد أول جلب، وبيتحدّث من Firestore عند الفتح/المزامنة.
+  var WORD_EDITS_KEY = "konoz_word_edits_v1";
+  function loadWordEditsCache() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(WORD_EDITS_KEY) || "null");
+      if (raw && Array.isArray(raw.edits)) {
+        return { edits: Core.sanitizeWordEdits(raw.edits),
+                 fetchedAt: +raw.fetchedAt || 0 };
+      }
+    } catch (e) { /* كاش تالف: نبدأ من غير تعديلات */ }
+    return { edits: {}, fetchedAt: 0 };
+  }
+  var wordEditsCache = loadWordEditsCache();
+  var wordEdits = wordEditsCache.edits;
+  var wordEditsFetchedAt = wordEditsCache.fetchedAt;
+  // كلمات قسم القاموس مولّدة من محطات الكتاب المستوردة + تعديلات
+  // المالك (مصدر واحد في data.js، من غير تكرار بيانات)، وبتتبني
+  // من جديد كل ما التعديلات تتحدّث.
+  var DICT_WORDS = Core.dictionaryWords(DATA, wordEdits);
   var DICT_BY_ID = {};
-  DICT_WORDS.forEach(function (w) { DICT_BY_ID[w.id] = w; });
+  function rebuildDictionary() {
+    DICT_WORDS = Core.dictionaryWords(DATA, wordEdits);
+    DICT_BY_ID = {};
+    DICT_WORDS.forEach(function (w) { DICT_BY_ID[w.id] = w; });
+  }
+  rebuildDictionary();
   var STAGE_LOCK_NOTE = "مرحلتك مقفولة بعد التسجيل، وتغييرها من المالك/المستر من الداشبورد بس.";
 
   var ICONS = {
@@ -497,6 +521,7 @@
     applyTheme();
     renderStudentCards();
     ownerUi.loaded = false;
+    fetchWordEdits(true);
     nav("home");
     renderHome();
     toast("أهلًا بيك يا مالك كنوز" +
@@ -525,6 +550,7 @@
     renderStudentCards();
     if (profile.blocked) showBlockedOverlay();
     syncProfileToCloud();
+    fetchWordEdits(true);
     nav("home");
     renderHome();
     toast("أهلًا بيك يا " + profile.fullName.split(" ")[0] + " في كنوز، مرحلتك: " +
@@ -792,6 +818,79 @@
       encodeURIComponent(CONFIG.firebase.projectId) +
       "/databases/(default)/documents/students/" + encodeURIComponent(uid);
   }
+  function firestoreCollectionUrl(name) {
+    return "https://firestore.googleapis.com/v1/projects/" +
+      encodeURIComponent(CONFIG.firebase.projectId) +
+      "/databases/(default)/documents/" + name;
+  }
+  // تطبيق تعديلات كلمات جديدة: كاش محلي + إعادة بناء القاموس +
+  // تحديث الشاشة الحالية لو هي من أسطح الكلمات (امتحان شغال ما
+  // يتلمسش: أسئلته اتبنت خلاص ونتيجته ما تتغيرش بتعديل بعده).
+  function applyWordEdits(editsMap, fetchedAt) {
+    wordEdits = Core.sanitizeWordEdits(editsMap);
+    wordEditsFetchedAt = fetchedAt || Date.now();
+    try {
+      localStorage.setItem(WORD_EDITS_KEY, JSON.stringify({
+        fetchedAt: wordEditsFetchedAt,
+        edits: Object.keys(wordEdits).map(function (k) { return wordEdits[k]; })
+      }));
+    } catch (e) { /* التعديلات شغالة في الجلسة حتى لو الكاش فشل */ }
+    rebuildDictionary();
+    if (typeof currentView !== "undefined") {
+      if (currentView === "home") renderHome();
+      else if (currentView === "dictionary") renderDictionary();
+      else if (currentView === "station") renderStation();
+      else if (currentView === "owner" && isOwnerMode()) {
+        renderOwnerWordPanel();
+      }
+    }
+  }
+  var wordEditsFetchAt = 0, wordEditsFetching = null;
+  // جلب تعديلات الكلمات من Firestore (الطالب المسجل يقرأها بس،
+  // والمدير يقرأ ويكتب — القواعد هي الحماية). نجاح الجلب حتى لو
+  // القائمة فاضية بيبدّل الكاش، فالتراجع عن تعديل يوصل للكل.
+  // الفشل (نت/قواعد لسه ما اتنشرتش) يسيب الكاش المحلي شغال.
+  function fetchWordEdits(force) {
+    if (!googleConfigured()) return Promise.resolve("unavailable");
+    if (wordEditsFetching) return wordEditsFetching;
+    if (!force && Date.now() - wordEditsFetchAt < 60000) {
+      return Promise.resolve("cached");
+    }
+    wordEditsFetching = new Promise(function (resolve) {
+      freshIdToken(function (uid, idToken) {
+        if (!uid || !idToken) { resolve("no-token"); return; }
+        var all = [];
+        function page(token) {
+          var url = firestoreCollectionUrl("wordEdits") + "?pageSize=1000" +
+            (token ? "&pageToken=" + encodeURIComponent(token) : "");
+          return fetch(url, {
+            headers: { "Authorization": "Bearer " + idToken }
+          }).then(function (r) {
+            if (!r.ok) throw new Error("http " + r.status);
+            return r.json();
+          }).then(function (data) {
+            (data.documents || []).forEach(function (doc) {
+              var edit = Core.wordEditFromDoc(doc);
+              if (edit) all.push(edit);
+            });
+            if (data.nextPageToken) return page(data.nextPageToken);
+            return all;
+          });
+        }
+        page("").then(function (list) {
+          wordEditsFetchAt = Date.now();
+          applyWordEdits(list, wordEditsFetchAt);
+          resolve("ok");
+        }).catch(function (err) {
+          resolve(err && /http 403/.test(err.message) ? "forbidden" : "error");
+        });
+      });
+    }).then(function (status) {
+      wordEditsFetching = null;
+      return status;
+    });
+    return wordEditsFetching;
+  }
   // ملف الطالب الموجود على المنصة (لو سجل قبل كده) — قراءة بس، وأي
   // فشل يتجاهل والتسجيل يكمل عادي.
   function fetchExistingProfile(uid, done) {
@@ -874,6 +973,8 @@
   // قبل الرفع: نقرأ الملاف الحالي عشان الكود وتاريخ التسجيل والحظر
   // ما يتصفّروش، ولو مفيش كود نحجز واحد فريد (طالب قديم أو جديد).
   function syncProfileToCloud() {
+    // كل مزامنة تجيب أحدث تعديلات كلمات المستر (بحد أقصى مرة/دقيقة).
+    fetchWordEdits(false);
     // المالك لا يرفع ملف طالب أبدًا، حتى لو كان له ملف قديم على المنصة.
     if (isOwnerMode() || !googleConfigured() || !state.profile ||
         state.profile.provider !== "google" ||
@@ -964,6 +1065,11 @@
     });
   }
   function logoutStudent() {
+    wordEditsFetchAt = 0; // جلسة جديدة تجيب أحدث التعديلات فورًا
+    // داشبورد المالك (ومنه أزرار تعديل الكلمات) يتمسح من الصفحة خالص
+    // عند الخروج، فالطالب ما يشوفش أي أثر له.
+    var ownerBody = $("#owner-body");
+    if (ownerBody) ownerBody.innerHTML = "";
     if (isOwnerMode()) {
       saveOwnerPreviewOnly();
       var previewTheme = state.theme;
@@ -1261,7 +1367,7 @@
       : state.profile
         ? "مرحلتك: " + gradeLabel(state.profile.grade) + ". " + STAGE_LOCK_NOTE
         : "هتختار مرحلتك مرة واحدة عند التسجيل، وبعدها هتتقفل وتغييرها من المالك/المستر بس.";
-    var wod = Core.dictionaryWordOfDay(DATA, new Date());
+    var wod = Core.dictionaryWordOfDay(DATA, new Date(), wordEdits);
     var wodEl = $("#word-of-day");
     wodEl.innerHTML = wod ? wordCard(wod) : "";
     bindWordCards(wodEl);
@@ -2089,7 +2195,7 @@
 
   var exam = null; // {questions, answers, idx}
   function startExam() {
-    exam = { questions: Core.buildExam(DATA), answers: [], idx: 0 };
+    exam = { questions: Core.buildExam(DATA, null, wordEdits), answers: [], idx: 0 };
     show("quiz");
     renderExamQuestion();
   }
@@ -3012,7 +3118,7 @@
         '<button class="btn-primary btn-gold" id="station-train-start">ابدأ التدريب</button></div>';
       $("#station-train-start").addEventListener("click", function () {
         stationUi.train = { questions: Core.buildStationExam(DATA, stationUi.n,
-                              { count: 10 }),
+                              { count: 10, edits: wordEdits }),
                             idx: 0, picked: null, correct: 0 };
         renderStationTrain(words);
       });
@@ -3181,8 +3287,8 @@
   function startStationExam() {
     var n = stationUi.n, meta = stationMeta(n);
     var exam = stationUi.teacherExamState === "teacher" ? stationUi.teacherExam : null;
-    var questions = exam ? Core.buildTeacherExamQuestions(DATA, exam)
-                         : Core.buildStationExam(DATA, n, {});
+    var questions = exam ? Core.buildTeacherExamQuestions(DATA, exam, null, wordEdits)
+                         : Core.buildStationExam(DATA, n, { edits: wordEdits });
     if (!questions.length) {
       toast("معرفناش نجهز أسئلة الامتحان. جرّب تاني.");
       return;
@@ -3406,7 +3512,9 @@
   var ownerUi = { tab: "students", students: [], exams: [], loaded: false,
     loading: false, error: "", examsError: "", query: "", grade: "all",
     station: "all", status: "all", selectedUid: "", pickedWords: {},
-    examStation: 1, examMode: "words", examWordQuery: "" };
+    examStation: 1, examMode: "words", examWordQuery: "",
+    wordQuery: "", wordStation: "all", selectedWordId: "",
+    wordEditsError: "", wordEditorNonce: 0 };
   function ownerFsBase() {
     return "https://firestore.googleapis.com/v1/projects/" +
       encodeURIComponent(CONFIG.firebase.projectId) +
@@ -3485,12 +3593,20 @@
     ownerUi.loading = true;
     ownerUi.error = "";
     renderOwnerStatus();
-    Promise.all([loadOwnerStudents(), loadOwnerExams()]).then(function () {
+    Promise.all([loadOwnerStudents(), loadOwnerExams(),
+      fetchWordEdits(true).then(function (status) {
+        ownerUi.wordEditsError = status === "forbidden"
+          ? "تعديلات الكلمات مش متاحة لسه: انشر قواعد Firestore الجديدة (مجموعة wordEdits) الأول، وبعدها حدّث البيانات."
+          : status === "error"
+            ? "معرفناش نحمّل تعديلات الكلمات من المنصة، والكاش المحلي شغال زي ما هو. جرّب تحديث البيانات."
+            : "";
+      })]).then(function () {
       ownerUi.loaded = true;
       ownerUi.loading = false;
       renderOwnerStats();
       renderOwnerStudentList();
       renderOwnerExamList();
+      renderOwnerWordPanel();
       renderOwnerStatus();
       if (ownerUi.selectedUid) renderOwnerStudentDetail(ownerUi.selectedUid, false);
     }).catch(function (err) {
@@ -3943,7 +4059,7 @@
     });
   }
   function ownerExamWords() {
-    return Core.stationWords(DATA, ownerUi.examStation);
+    return Core.stationWords(DATA, ownerUi.examStation, wordEdits);
   }
   function renderOwnerExamWords() {
     var box = $("#owner-se-words");
@@ -4098,6 +4214,228 @@
       }).then(renderOwnerExamList)
       .catch(function () { toast("معرفناش نحذف الامتحان. جرّب تاني."); });
   }
+  // ---- v0.9: تعديل كلمات القاموس للمالك/المستر بس ----
+  // بحث أي كلمة (إنجليزي/عربي/محطة) وتعديلها أو التراجع عنها.
+  // التعديل بيتحفظ في Firestore wordEdits/{st{n}-{i}} ويوصل لكل
+  // الطلاب عند الفتح/المزامنة، وحذفه = رجوع لنص الكتاب. كل عملية
+  // بتتسجل في wordEditHistory. الطالب ما يشوفش القسم ده أصلًا.
+  function ownerWordById(id) { return DICT_BY_ID[id] || null; }
+  function ownerEditedWords() {
+    return Object.keys(wordEdits).map(function (k) { return wordEdits[k]; })
+      .sort(function (a, b) {
+        return a.station - b.station || a.index - b.index;
+      });
+  }
+  function ownerWordRowHtml(w) {
+    return '<button type="button" class="owner-word-row' +
+      (ownerUi.selectedWordId === w.id ? " selected" : "") +
+      '" data-owner-word-edit="' + esc(w.id) + '">' +
+      '<span class="owner-word-main"><span class="ltr"><strong>' +
+      esc(w.word) + "</strong></span> · " + esc(w.meaning) +
+      (w.extra ? ' <span class="muted-note">(' + esc(w.extra) + ")</span>" : "") +
+      '</span><span class="owner-word-meta">المحطة ' + w.station + " — " +
+      esc(w.stationTitleAr) +
+      (w.edited ? ' · <span class="owner-edited-tag">معدّلة</span>' : "") +
+      "</span></button>";
+  }
+  function bindOwnerWordRows(container) {
+    if (!container) return;
+    container.querySelectorAll("[data-owner-word-edit]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        ownerUi.selectedWordId = b.getAttribute("data-owner-word-edit");
+        ownerUi.wordEditorNonce++;
+        renderOwnerWordPanel();
+        var ed = $("#owner-word-editor");
+        if (ed && ed.scrollIntoView) {
+          ed.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      });
+    });
+    container.querySelectorAll("[data-owner-word-revert]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        ownerRevertWord(b.getAttribute("data-owner-word-revert"));
+      });
+    });
+  }
+  function renderOwnerWordPanel() {
+    var results = $("#owner-word-results");
+    if (!results) return;
+    var count = $("#owner-word-count");
+    var query = ownerUi.wordQuery.trim();
+    if (!query && ownerUi.wordStation === "all") {
+      if (count) count.textContent = "ابحث بكلمة إنجليزية أو معنى عربي أو " +
+        "اختر محطة، من " + DICT_WORDS.length + " كلمة في 100 محطة.";
+      results.innerHTML = "";
+    } else {
+      var found = Core.searchEditableWords(DICT_WORDS, query,
+        ownerUi.wordStation === "all" ? 0 : +ownerUi.wordStation, 60);
+      if (count) count.textContent = found.total
+        ? "لقينا " + found.total + " كلمة مطابقة" +
+          (found.total > found.words.length
+            ? " — باين أول " + found.words.length + "، ضيّق البحث أو المحطة."
+            : ". دوس على الكلمة عشان تعدّلها.")
+        : "مفيش كلمات مطابقة. جرّب كلمة تانية أو محطة تانية.";
+      results.innerHTML = found.words.map(ownerWordRowHtml).join("");
+      bindOwnerWordRows(results);
+    }
+    var list = $("#owner-word-edited-list");
+    if (list) {
+      var edits = ownerEditedWords();
+      list.innerHTML = (ownerUi.wordEditsError
+        ? '<div class="feedback no">' + esc(ownerUi.wordEditsError) + "</div>"
+        : "") + (edits.length ? edits.map(function (e) {
+          var w = ownerWordById(e.id);
+          return '<div class="owner-exam-row owner-edited-row"><div>' +
+            '<span class="ltr"><strong>' + esc(e.word) + "</strong></span> · " +
+            esc(e.meaning) +
+            (e.extra ? ' <span class="muted-note">(' + esc(e.extra) + ")</span>" : "") +
+            '<div class="muted-note">المحطة ' + e.station +
+            (w ? " — " + esc(w.stationTitleAr) : "") +
+            " · الأصل: " + '<span class="ltr">' + esc(e.originalWord) +
+            "</span> · " + esc(e.originalMeaning) +
+            (e.editedBy ? " · عدّلها " + esc(e.editedBy) : "") +
+            (e.updatedAt ? " · " + esc(fmtDateTime(e.updatedAt)) : "") +
+            '</div></div><div class="owner-actions">' +
+            '<button class="btn-ghost" data-owner-word-edit="' + esc(e.id) +
+            '">تعديل</button>' +
+            '<button class="btn-danger-outline" data-owner-word-revert="' +
+            esc(e.id) + '">رجوع للأصل</button></div></div>';
+        }).join("")
+        : '<p class="muted-note">لسه مفيش كلمات معدّلة. أي تعديل تحفظه هيظهر هنا وتقدر ترجع عنه.</p>');
+      bindOwnerWordRows(list);
+    }
+    renderOwnerWordEditor();
+  }
+  function renderOwnerWordEditor() {
+    var box = $("#owner-word-editor");
+    if (!box) return;
+    var w = ownerUi.selectedWordId ? ownerWordById(ownerUi.selectedWordId) : null;
+    if (!w) { box.innerHTML = ""; box.removeAttribute("data-editor-key"); return; }
+    var key = w.id + ":" + ownerUi.wordEditorNonce;
+    if (box.getAttribute("data-editor-key") === key) return; // ما نمسحش كتابة شغالة
+    box.setAttribute("data-editor-key", key);
+    var original = w.original || { word: w.word, meaning: w.meaning, extra: w.extra || "" };
+    box.innerHTML =
+      '<div class="card owner-word-editor-card" id="owner-word-editor-card">' +
+      '<h3 class="owner-h">تعديل كلمة من المحطة ' + w.station + " — " +
+      esc(w.stationTitleAr) + "</h3>" +
+      '<p class="muted-note">نص الكتاب الأصلي: <span class="ltr"><strong>' +
+      esc(original.word) + "</strong></span> · " + esc(original.meaning) +
+      (original.extra ? " (" + esc(original.extra) + ")" : "") + "</p>" +
+      (w.edited
+        ? '<p class="muted-note">الكلمة دي معدّلة حاليًا' +
+          (w.editedBy ? " بواسطة " + esc(w.editedBy) : "") +
+          (w.editedAt ? " · " + esc(fmtDateTime(w.editedAt)) : "") +
+          ". الحفظ هيحدّث التعديل، و«رجوع للأصل» هيحذفه ويرجع نص الكتاب.</p>"
+        : "") +
+      '<label class="field-label" for="owner-word-en">الكلمة الإنجليزية</label>' +
+      '<input id="owner-word-en" type="text" dir="ltr" value="' + esc(w.word) + '">' +
+      '<label class="field-label" for="owner-word-ar">المعنى العربي</label>' +
+      '<input id="owner-word-ar" type="text" value="' + esc(w.meaning) + '">' +
+      '<label class="field-label" for="owner-word-extra">السياق / ملحوظة (extra)</label>' +
+      '<input id="owner-word-extra" type="text" dir="auto" value="' + esc(w.extra || "") + '">' +
+      '<p class="form-error" id="owner-word-error" role="alert" hidden></p>' +
+      '<div class="owner-actions">' +
+      '<button class="btn-primary btn-gold" id="owner-word-save">حفظ التعديل لكل الطلاب</button>' +
+      (w.edited
+        ? '<button class="btn-danger-outline" id="owner-word-revert">رجوع للأصل</button>'
+        : "") +
+      '<button class="btn-ghost" id="owner-word-close">إغلاق</button></div>' +
+      '<p class="muted-note">التعديل يوصل للطلاب عند فتح التطبيق/المزامنة ' +
+      "ويظهر في المحطة والقاموس والفلاش كاردز والامتحانات الذكية وكلمة اليوم، " +
+      "والنطق عند الطلب هيستخدم الصيغة الجديدة. تعديل كلمة في محطة طالب " +
+      "امتحنها خلاص ما يغيّرش نتيجته القديمة.</p></div>";
+    $("#owner-word-save").addEventListener("click", ownerSaveWord);
+    var revert = $("#owner-word-revert");
+    if (revert) revert.addEventListener("click", function () {
+      ownerRevertWord(w.id);
+    });
+    $("#owner-word-close").addEventListener("click", function () {
+      ownerUi.selectedWordId = "";
+      renderOwnerWordPanel();
+    });
+  }
+  function ownerWordHistory(entry) {
+    return ownerFetch("/wordEditHistory", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: Core.wordEditHistoryFields(
+        entry, state.owner ? state.owner.email : "") })
+    });
+  }
+  function ownerSaveWord() {
+    var w = ownerWordById(ownerUi.selectedWordId);
+    var error = $("#owner-word-error");
+    if (!w || !error) return;
+    var original = w.original || { word: w.word, meaning: w.meaning, extra: w.extra || "" };
+    var v = Core.validateWordEdit({
+      id: w.id, word: $("#owner-word-en").value,
+      meaning: $("#owner-word-ar").value,
+      extra: $("#owner-word-extra").value, original: original });
+    if (!v.ok) { error.textContent = v.error; error.hidden = false; return; }
+    error.hidden = true;
+    var before = { word: w.word, meaning: w.meaning, extra: w.extra || "" };
+    var existing = wordEdits[w.id];
+    var now = Date.now();
+    var edit = Object.assign({}, v.edit, {
+      editedBy: state.owner ? state.owner.email : "",
+      createdAt: existing && existing.createdAt ? existing.createdAt : now,
+      updatedAt: now });
+    ownerFetch("/wordEdits/" + encodeURIComponent(w.id), {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: Core.wordEditFields(
+        edit, edit.editedBy, now) })
+    }).then(function () {
+      return ownerWordHistory({ wordId: w.id, station: w.station,
+        action: existing ? "update" : "create", before: before,
+        after: { word: edit.word, meaning: edit.meaning, extra: edit.extra } })
+        .then(function () { return true; })
+        .catch(function () { return false; });
+    }).then(function (historyOk) {
+      var next = Object.assign({}, wordEdits);
+      next[w.id] = edit;
+      ownerUi.wordEditsError = "";
+      ownerUi.wordEditorNonce++;
+      applyWordEdits(next, Date.now());
+      toast(historyOk
+        ? "اتحفظ تعديل «" + edit.word + "» وهيوصل لكل الطلاب عند الفتح/المزامنة."
+        : "اتحفظ التعديل، بس سجل التعديلات ما اتكتبش. جرّب تحديث البيانات.");
+    }).catch(function () {
+      error.textContent = "معرفناش نحفظ التعديل. اتأكد إن قواعد Firestore " +
+        "الجديدة (wordEdits) اتنشرت وإن النت شغال، وجرّب تاني.";
+      error.hidden = false;
+    });
+  }
+  function ownerRevertWord(id) {
+    var w = ownerWordById(id);
+    var existing = wordEdits[id];
+    if (!w || !existing) return;
+    var original = w.original || { word: existing.originalWord,
+      meaning: existing.originalMeaning, extra: existing.originalExtra };
+    if (!window.confirm("رجوع كلمة «" + existing.word + "» لنص الكتاب الأصلي «" +
+        original.word + "»؟ التعديل هيتحذف ويوصل التراجع لكل الطلاب عند الفتح/المزامنة.")) {
+      return;
+    }
+    var before = { word: existing.word, meaning: existing.meaning,
+                   extra: existing.extra || "" };
+    ownerFetch("/wordEdits/" + encodeURIComponent(id), { method: "DELETE" })
+      .then(function () {
+        return ownerWordHistory({ wordId: id, station: existing.station,
+          action: "revert", before: before, after: original })
+          .then(function () { return true; })
+          .catch(function () { return false; });
+      }).then(function (historyOk) {
+        var next = Object.assign({}, wordEdits);
+        delete next[id];
+        ownerUi.wordEditorNonce++;
+        applyWordEdits(next, Date.now());
+        toast(historyOk
+          ? "رجعت الكلمة لنص الكتاب الأصلي «" + original.word + "»."
+          : "رجعت الكلمة للأصل، بس سجل التراجع ما اتكتبش.");
+      }).catch(function () {
+        toast("معرفناش نرجع بالكلمة للأصل. اتأكد من النت وقواعد wordEdits وجرّب تاني.");
+      });
+  }
+
   function renderOwnerDashboard() {
     if (!isOwnerMode()) { nav("home"); return; }
     renderOwnerChrome();
@@ -4118,6 +4456,8 @@
       '" data-owner-tab="students">الطلاب</button>' +
       '<button class="chip' + (ownerUi.tab === "exams" ? " active" : "") +
       '" data-owner-tab="exams">امتحانات المحطات</button>' +
+      '<button class="chip' + (ownerUi.tab === "words" ? " active" : "") +
+      '" data-owner-tab="words">تعديل الكلمات</button>' +
       '<button class="chip" id="owner-refresh">تحديث البيانات</button></div>' +
 
       '<div id="owner-students-panel"' +
@@ -4202,7 +4542,38 @@
       '<div class="owner-actions">' +
       '<button class="btn-primary btn-gold" id="owner-se-save">حفظ الامتحان</button>' +
       '<button class="btn-ghost" id="owner-se-reset">امتحان جديد / تفريغ</button>' +
-      "</div></div></div>";
+      "</div></div></div>" +
+
+      '<div id="owner-words-panel"' +
+      (ownerUi.tab === "words" ? "" : " hidden") + ">" +
+      '<div class="card" id="owner-words-card">' +
+      '<h2 class="card-title">تعديل كلمات القاموس (للمالك/المستر بس)</h2>' +
+      "<p>لو كلمة مكتوبة غلط في الكتاب، ابحث عنها وعدّل الكلمة الإنجليزية " +
+      "ومعناها العربي والسياق. التعديل بيتحفظ على المنصة ويوصل لكل الطلاب " +
+      "عند فتح التطبيق/المزامنة من غير تحديث التطبيق، ويظهر في المحطة " +
+      "والقاموس والفلاش كاردز والامتحانات الذكية وكلمة اليوم، والنطق عند " +
+      "الطلب بيستخدم الصيغة الجديدة.</p>" +
+      '<p class="muted-note">تنبيه: تعديل كلمة في محطة طالب امتحنها خلاص ' +
+      "ما يغيّرش نتيجته القديمة — التعديل بيبان في مذاكرته وامتحاناته الجاية بس.</p>" +
+      '<label class="field-label" for="owner-word-search">ابحث عن كلمة</label>' +
+      '<div class="search-box"><input id="owner-word-search" type="search" ' +
+      'placeholder="كلمة إنجليزية أو معنى عربي أو رقم محطة…" value="' +
+      esc(ownerUi.wordQuery) + '" aria-label="بحث عن كلمة لتعديلها"></div>' +
+      '<label class="field-label" for="owner-word-station">المحطة</label>' +
+      '<select id="owner-word-station" aria-label="فلترة كلمات التعديل بالمحطة">' +
+      '<option value="all"' + (ownerUi.wordStation === "all" ? " selected" : "") +
+      ">كل المحطات</option>" +
+      DATA.stations.map(function (st) {
+        return '<option value="' + st.n + '"' +
+          (String(ownerUi.wordStation) === String(st.n) ? " selected" : "") +
+          ">المحطة " + st.n + " — " + esc(st.titleAr) + "</option>";
+      }).join("") + "</select>" +
+      '<p class="muted-note" id="owner-word-count"></p>' +
+      '<div id="owner-word-results" class="owner-word-results"></div>' +
+      '<div id="owner-word-editor"></div>' +
+      '<h3 class="owner-h">كلمات معدلة</h3>' +
+      '<div id="owner-word-edited-list"></div>' +
+      "</div></div>";
     body.querySelectorAll("[data-owner-tab]").forEach(function (b) {
       b.addEventListener("click", function () {
         ownerUi.tab = b.getAttribute("data-owner-tab");
@@ -4242,11 +4613,20 @@
     $("#owner-se-manual").addEventListener("input", ownerUpdateManualCount);
     $("#owner-se-save").addEventListener("click", ownerSaveExam);
     $("#owner-se-reset").addEventListener("click", ownerResetExamForm);
+    $("#owner-word-search").addEventListener("input", function () {
+      ownerUi.wordQuery = this.value;
+      renderOwnerWordPanel();
+    });
+    $("#owner-word-station").addEventListener("change", function () {
+      ownerUi.wordStation = this.value;
+      renderOwnerWordPanel();
+    });
     renderOwnerStatus();
     renderOwnerStats();
     renderOwnerStudentList();
     renderOwnerExamList();
     renderOwnerExamMode();
+    renderOwnerWordPanel();
     if (ownerUi.selectedUid) renderOwnerStudentDetail(ownerUi.selectedUid, false);
     if (!ownerUi.loaded && !ownerUi.loading) loadOwnerData();
   }
@@ -4262,7 +4642,7 @@
         ? '<div class="card owner-account-card">' +
           '<h2 class="card-title">داشبورد مالك كنوز</h2>' +
           "<p>تابع كل طالب واسمه وكوده وامتحاناته اللي فاتت وتقدمه، وتحكم في " +
-          "محطاته وحسابه، وانشر امتحانات المحطات من جوه التطبيق.</p>" +
+          "محطاته وحسابه، وانشر امتحانات المحطات وعدّل كلمات القاموس من جوه التطبيق.</p>" +
           '<button class="btn-primary btn-gold" id="account-owner-dashboard">' +
           "افتح داشبورد المالك</button>" +
           '<p class="muted-note">إنت مش مسجل كطالب: مفيش كود طالب ولا ملف طالب ' +
@@ -4323,7 +4703,7 @@
     if (gradeNote) gradeNote.textContent = STAGE_LOCK_NOTE;
     renderProgress($("#account-progress"));
     renderReviewSummary("account");
-    var v = "0.8";
+    var v = "0.9";
     if (window.KonozAndroid && typeof window.KonozAndroid.getVersionName === "function") {
       try { v = window.KonozAndroid.getVersionName() || v; } catch (e) { /* الافتراضي */ }
     }
@@ -4479,7 +4859,7 @@
   });
 
   // ---- التحديث داخل التطبيق (أندرويد عبر الجسر، آيفون PWA عبر Service Worker) ----
-  var CURRENT_VERSION_CODE = 9;
+  var CURRENT_VERSION_CODE = 10;
   var updateInfo = null;      // {version, versionCode, notes, sha256}
   var updateState = "none";   // none | available | downloading | ready | pwa
   function seenUpdateVc() {
@@ -4666,6 +5046,7 @@
   if (isOwnerMode()) {
     state.owner.lastLoginAt = Date.now();
     saveState();
+    fetchWordEdits(true);
   }
   if (!isOwnerMode() && state.profile) {
     // جدولة التذكير تفضل متزامنة مع اختيار الطالب، وتنبيه داخل التطبيق
