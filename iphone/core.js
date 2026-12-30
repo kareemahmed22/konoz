@@ -1,4 +1,4 @@
-// KONOZ v0.4 — pure logic, shared by the app UI and the Node test suite.
+// KONOZ v0.5 — pure logic, shared by the app UI and the Node test suite.
 var KonozCore = (function () {
   "use strict";
 
@@ -257,6 +257,39 @@ var KonozCore = (function () {
         } } };
       }) } };
       fields.progressUpdatedAt = { timestampValue: new Date().toISOString() };
+      // v0.5: تقدم محطات القاموس في نفس مستند الطالب.
+      var st = summary.stations || {};
+      fields.stationCurrent = num(st.current);
+      fields.stationDoneCount = num(st.doneCount);
+      fields.stationAttemptsCount = num(st.attempts);
+      fields.stationLastPercent = num(st.lastPercent);
+      if (st.lastAt) fields.stationLastAt = ts(st.lastAt);
+      fields.stationDone = { arrayValue: { values: (st.done || []).slice(0, 100).map(function (d) {
+        return { mapValue: { fields: {
+          station: num(d.station), bestPercent: num(d.bestPercent),
+          attempts: num(d.attempts), passedAt: ts(d.passedAt)
+        } } };
+      }) } };
+      var sattempts = Array.isArray(summary.stationAttempts)
+        ? summary.stationAttempts.slice(-50) : [];
+      fields.stationAttempts = { arrayValue: { values: sattempts.map(function (a) {
+        return { mapValue: { fields: {
+          station: num(a.station), title: str(a.title),
+          score: num(a.score), total: num(a.total), percent: num(a.percent),
+          passed: { booleanValue: a.passed === true },
+          passPercent: num(a.passPercent),
+          examType: str(a.examType), examId: str(a.examId),
+          attemptNo: num(a.attemptNo), at: ts(a.at),
+          durationSec: num(a.durationSec),
+          wrongWords: { arrayValue: { values: (a.wrongWords || []).slice(0, 40).map(str) } }
+        } } };
+      }) } };
+      // حقول تحكم المدير: التطبيق يعيد كتابتها زي ما قرأها من المنصة بس،
+      // وقواعد Firestore بتمنع الطالب يغيّرها بنفسه.
+      var adm = summary.stationAdmin || {};
+      fields.stationAdminUnlock = num(adm.unlockThrough);
+      fields.stationPassPercent = num(adm.passPercent);
+      if (adm.resetAt) fields.stationResetAt = ts(adm.resetAt);
     }
     return { fields: fields };
   }
@@ -278,7 +311,12 @@ var KonozCore = (function () {
       studentCode: normalizeStudentCode(str("studentCode")),
       governorate: isGovernorate(str("governorate")) ? str("governorate") : "",
       city: str("city"),
-      blocked: !!(f.blocked && f.blocked.booleanValue === true)
+      blocked: !!(f.blocked && f.blocked.booleanValue === true),
+      stationAdminUnlock: Math.max(0, Math.min(100,
+        parseInt(f.stationAdminUnlock && f.stationAdminUnlock.integerValue, 10) || 0)),
+      stationPassPercent: Math.max(0, Math.min(100,
+        parseInt(f.stationPassPercent && f.stationPassPercent.integerValue, 10) || 0)),
+      stationResetAt: ms("stationResetAt")
     };
     if (!profile.fullName && !profile.email && !profile.grade) return null;
     return profile;
@@ -337,7 +375,8 @@ var KonozCore = (function () {
              profile: null, theme: "system",
              examResults: [], homework: {}, activityDays: [],
              dailyCounts: {}, dailyGoal: 10,
-             reminder: { enabled: false, hour: 19, minute: 0 } };
+             reminder: { enabled: false, hour: 19, minute: 0 },
+             stations: defaultStationProgress() };
   }
 
   function sanitizeFlashcards(raw) {
@@ -405,6 +444,7 @@ var KonozCore = (function () {
     s.dailyCounts = sanitizeDailyCounts(raw.dailyCounts);
     s.dailyGoal = sanitizeDailyGoal(raw.dailyGoal);
     s.reminder = sanitizeReminder(raw.reminder);
+    s.stations = sanitizeStationProgress(raw.stations);
     return s;
   }
 
@@ -415,6 +455,7 @@ var KonozCore = (function () {
     s.flashcards = {}; s.mistakes = [];
     s.examResults = []; s.homework = {};
     s.activityDays = []; s.dailyCounts = {};
+    s.stations = defaultStationProgress();
     return s;
   }
 
@@ -795,7 +836,12 @@ var KonozCore = (function () {
     var report = progressReport(data, s, new Date());
     return { exams: examSummary(s.examResults),
              homework: homeworkSummary(data, s.grade, s.homework),
-             progress: report, examResults: s.examResults.slice(-20) };
+             progress: report, examResults: s.examResults.slice(-20),
+             stations: stationSummary(data, s.stations),
+             stationAttempts: s.stations.attempts.slice(-50),
+             stationAdmin: { unlockThrough: s.stations.adminUnlockThrough,
+                             passPercent: s.stations.adminPassPercent,
+                             resetAt: s.stations.adminResetAt } };
   }
   // ---- تذكير مذاكرة يومي ----
   function sanitizeReminder(raw) {
@@ -823,6 +869,384 @@ var KonozCore = (function () {
     var s = sanitizeState(state);
     return s.activityDays.indexOf(dayKey(now)) === -1;
   }
+
+  // ---- v0.5: محطات كنوز (قاموس مستر خالد، 100 محطة متسلسلة) ----
+  // المحطة تفتح اللي بعدها بنجاح امتحانها (حد نجاح افتراضي 70٪،
+  // والمدير يقدر يغيّره لطالب أو يفتح له محطة أو يصفّر تقدمه من
+  // الداشبورد؛ الحقول دي بتتقرأ من ملف الطالب على المنصة).
+  var STATION_PASS_DEFAULT = 70;
+  var STATION_EXAM_QUESTIONS = 20;
+  var STATION_EXAM_MINUTES = 15;
+  function sanitizePassPercent(raw, fallback) {
+    var n = Math.floor(+raw || 0);
+    if (n >= 1 && n <= 100) return n;
+    return (fallback >= 1 && fallback <= 100) ? fallback : STATION_PASS_DEFAULT;
+  }
+  function defaultStationProgress() {
+    return { attempts: [], adminUnlockThrough: 0, adminPassPercent: 0,
+             adminResetAt: 0, resetAppliedAt: 0 };
+  }
+  function sanitizeStationAttempt(a) {
+    if (!a || typeof a !== "object") return null;
+    var station = Math.floor(+a.station || 0);
+    var total = Math.floor(+a.total || 0), score = Math.floor(+a.score || 0);
+    if (station < 1 || station > 100 || total <= 0 || score < 0 || score > total) return null;
+    var passPercent = sanitizePassPercent(a.passPercent, STATION_PASS_DEFAULT);
+    var percent = percentOf(score, total);
+    return { station: station,
+      title: typeof a.title === "string" ? a.title.slice(0, 120) : "",
+      score: score, total: total, percent: percent,
+      passed: percent >= passPercent, passPercent: passPercent,
+      examType: a.examType === "teacher" ? "teacher" : "smart",
+      examId: typeof a.examId === "string" ? a.examId.slice(0, 80) : "",
+      attemptNo: Math.max(1, Math.floor(+a.attemptNo || 1)),
+      at: (typeof a.at === "number" && a.at > 0) ? a.at : 0,
+      durationSec: Math.max(0, Math.floor(+a.durationSec || 0)),
+      wrongWords: Array.isArray(a.wrongWords)
+        ? a.wrongWords.filter(function (w) { return typeof w === "string"; })
+            .slice(0, 40).map(function (w) { return w.slice(0, 80); }) : [] };
+  }
+  function sanitizeStationProgress(raw) {
+    var out = defaultStationProgress();
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+    if (Array.isArray(raw.attempts)) {
+      raw.attempts.forEach(function (a) {
+        var clean = sanitizeStationAttempt(a);
+        if (clean) out.attempts.push(clean);
+      });
+      out.attempts = out.attempts.slice(-200);
+    }
+    out.adminUnlockThrough = Math.max(0, Math.min(100,
+      Math.floor(+raw.adminUnlockThrough || 0)));
+    out.adminPassPercent = Math.max(0, Math.min(100,
+      Math.floor(+raw.adminPassPercent || 0)));
+    out.adminResetAt = (typeof raw.adminResetAt === "number" && raw.adminResetAt > 0)
+      ? raw.adminResetAt : 0;
+    out.resetAppliedAt = (typeof raw.resetAppliedAt === "number" && raw.resetAppliedAt > 0)
+      ? raw.resetAppliedAt : 0;
+    return out;
+  }
+  // حد النجاح الفعّال: قيمة المدير للطالب لو موجودة، وإلا 70٪.
+  function stationPassPercent(progress, examPassPercent) {
+    if (examPassPercent) return sanitizePassPercent(examPassPercent, STATION_PASS_DEFAULT);
+    var p = sanitizeStationProgress(progress);
+    return p.adminPassPercent ? sanitizePassPercent(p.adminPassPercent, STATION_PASS_DEFAULT)
+                              : STATION_PASS_DEFAULT;
+  }
+  function stationAttemptsFor(progress, station) {
+    return sanitizeStationProgress(progress).attempts.filter(function (a) {
+      return a.station === station;
+    });
+  }
+  function stationBest(progress, station) {
+    var list = stationAttemptsFor(progress, station), best = null;
+    list.forEach(function (a) { if (!best || a.percent > best.percent) best = a; });
+    return best;
+  }
+  function stationPassed(progress, station) {
+    return stationAttemptsFor(progress, station).some(function (a) { return a.passed; });
+  }
+  // المحطة متاحة لو هي الأولى، أو اللي قبلها ناجحة، أو المدير فتح لحدها.
+  function stationAccessible(progress, station) {
+    var p = sanitizeStationProgress(progress);
+    if (station <= 1) return true;
+    if (p.adminUnlockThrough >= station) return true;
+    return stationPassed(p, station - 1);
+  }
+  // حالة كل محطة في الخريطة: done / current / locked / soon.
+  // soon = لسه ما اتستوردتش كلماتها (تظهر في الخريطة «قريبًا»).
+  function stationStates(data, progress) {
+    var p = sanitizeStationProgress(progress);
+    var stations = (data && data.stations) || [];
+    var currentAssigned = false;
+    return stations.map(function (st) {
+      var imported = Array.isArray(st.words) && st.words.length > 0;
+      var best = stationBest(p, st.n);
+      var passed = stationPassed(p, st.n);
+      var accessible = stationAccessible(p, st.n);
+      var status;
+      if (passed) status = "done";
+      else if (!imported) status = accessible && !currentAssigned ? "soon-current" : "soon";
+      else if (accessible && !currentAssigned) status = "current";
+      else if (accessible) status = "open";
+      else status = "locked";
+      if (status === "current" || status === "soon-current") currentAssigned = true;
+      return { n: st.n, titleEn: st.titleEn, titleAr: st.titleAr,
+               group: st.group || "", imported: imported,
+               wordCount: imported ? st.words.length : 0,
+               status: status, accessible: accessible, passed: passed,
+               bestPercent: best ? best.percent : 0,
+               attempts: stationAttemptsFor(p, st.n).length,
+               adminUnlocked: p.adminUnlockThrough >= st.n && st.n > 1 &&
+                              !stationPassed(p, st.n - 1) };
+    });
+  }
+  function currentStation(data, progress) {
+    var states = stationStates(data, progress);
+    for (var i = 0; i < states.length; i++) {
+      if (states[i].status === "current" || states[i].status === "soon-current") {
+        return states[i].n;
+      }
+    }
+    return states.length ? states[states.length - 1].n : 1;
+  }
+  function recordStationAttempt(progress, attempt) {
+    var p = sanitizeStationProgress(progress);
+    var clean = sanitizeStationAttempt(attempt);
+    if (!clean) return p;
+    clean.attemptNo = stationAttemptsFor(p, clean.station).length + 1;
+    p.attempts.push(clean);
+    p.attempts = p.attempts.slice(-200);
+    return p;
+  }
+  // دمج تحكم المدير القادم من المنصة: فتح محطة / حد نجاح / تصفير.
+  // التصفير يمسح المحاولات مرة واحدة لكل طلب تصفير جديد.
+  function applyStationAdmin(progress, admin) {
+    var p = sanitizeStationProgress(progress);
+    if (!admin || typeof admin !== "object") return p;
+    var unlock = Math.max(0, Math.min(100, Math.floor(+admin.unlockThrough || 0)));
+    var pass = Math.max(0, Math.min(100, Math.floor(+admin.passPercent || 0)));
+    var resetAt = (typeof admin.resetAt === "number" && admin.resetAt > 0)
+      ? admin.resetAt : 0;
+    p.adminUnlockThrough = unlock;
+    p.adminPassPercent = pass;
+    if (resetAt > p.resetAppliedAt) {
+      p.attempts = [];
+      p.adminResetAt = resetAt;
+      p.resetAppliedAt = resetAt;
+    } else if (resetAt) {
+      p.adminResetAt = Math.max(p.adminResetAt, resetAt);
+    }
+    return p;
+  }
+  function stationSummary(data, progress) {
+    var p = sanitizeStationProgress(progress);
+    var states = stationStates(data, p);
+    var done = states.filter(function (s) { return s.passed; }).map(function (s) {
+      var passedAttempt = null;
+      stationAttemptsFor(p, s.n).forEach(function (a) {
+        if (a.passed && !passedAttempt) passedAttempt = a;
+      });
+      return { station: s.n, bestPercent: s.bestPercent,
+               attempts: s.attempts,
+               passedAt: passedAttempt ? passedAttempt.at : 0 };
+    });
+    var last = p.attempts.length ? p.attempts[p.attempts.length - 1] : null;
+    return { current: currentStation(data, p), doneCount: done.length,
+             done: done, attempts: p.attempts.length,
+             lastPercent: last ? last.percent : 0,
+             lastStation: last ? last.station : 0,
+             lastAt: last ? last.at : 0,
+             lastPassed: last ? last.passed : false,
+             passPercent: stationPassPercent(p) };
+  }
+  // كلمات محطة بصيغة موحدة {word, meaning, extra} من التخزين المضغوط.
+  function stationWords(data, station) {
+    var st = null;
+    ((data && data.stations) || []).forEach(function (s) {
+      if (s.n === station) st = s;
+    });
+    if (!st || !Array.isArray(st.words)) return [];
+    return st.words.map(function (w) {
+      if (Array.isArray(w)) {
+        return { word: w[0] || "", meaning: w[1] || "", extra: w[2] || "" };
+      }
+      return { word: w.word || "", meaning: w.meaning || "", extra: w.extra || "" };
+    }).filter(function (w) { return w.word && w.meaning; });
+  }
+  function stationByNumber(data, station) {
+    var found = null;
+    ((data && data.stations) || []).forEach(function (s) {
+      if (s.n === station) found = s;
+    });
+    return found;
+  }
+  // سؤال كلمة من محطة: معنى الكلمة أو العكس، مشتتات من نفس المحطة
+  // من غير تكرار ومن غير معنى/كلمة بديلة صحيحة لنفس المدخل.
+  function stationQuestion(words, word, mode, rand, station) {
+    var r = rand || Math.random;
+    var pool = words.filter(function (x) {
+      return normalizeAr(x.word) !== normalizeAr(word.word) &&
+             normalizeAr(x.meaning) !== normalizeAr(word.meaning);
+    });
+    var distractors = [], seen = {};
+    shuffle(pool, r).forEach(function (x) {
+      var key = normalizeAr(mode === "word" ? x.word : x.meaning);
+      if (distractors.length < 3 && !seen[key]) {
+        seen[key] = true; distractors.push(x);
+      }
+    });
+    if (distractors.length < 3) return null;
+    if (mode === "word") {
+      var wopts = shuffle([word.word].concat(distractors.map(function (x) {
+        return x.word;
+      })), r);
+      return { kind: "vocab", source: "محطة " + station, station: station,
+        word: word.word, meaning: word.meaning,
+        key: "station:" + station + ":word:" + normalizeAr(word.word),
+        q: "إيه الكلمة الإنجليزية اللي معناها «" + word.meaning + "»؟",
+        options: wopts, answer: wopts.indexOf(word.word), optionsEn: true,
+        why: word.word + " تعني: " + word.meaning +
+             (word.extra ? " (" + word.extra + ")" : "") };
+    }
+    var mopts = shuffle([word.meaning].concat(distractors.map(function (x) {
+      return x.meaning;
+    })), r);
+    return { kind: "vocab", source: "محطة " + station, station: station,
+      word: word.word, meaning: word.meaning,
+      key: "station:" + station + ":meaning:" + normalizeAr(word.word),
+      q: "ما معنى كلمة «" + word.word + "»؟",
+      options: mopts, answer: mopts.indexOf(word.meaning), optionsEn: false,
+      why: word.word + " تعني: " + word.meaning +
+           (word.extra ? " (" + word.extra + ")" : "") };
+  }
+  // الامتحان الذكي: كلمات عشوائية من المحطة من غير تكرار، نصها معنى
+  // ونصها عكس، ولو المحطة صغيرة يمتحن على كلماتها كلها.
+  function buildStationExam(data, station, opts) {
+    opts = opts || {};
+    var r = opts.rand || Math.random;
+    var words = stationWords(data, station);
+    var seen = {}, unique = [];
+    words.forEach(function (w) {
+      var key = normalizeAr(w.word) + "|" + normalizeAr(w.meaning);
+      if (!seen[key]) { seen[key] = true; unique.push(w); }
+    });
+    var count = Math.max(1, Math.min(
+      Math.floor(+opts.count || STATION_EXAM_QUESTIONS), unique.length));
+    var picked = shuffle(unique, r).slice(0, count);
+    var questions = [];
+    picked.forEach(function (w, i) {
+      var q = stationQuestion(unique, w, i % 2 === 0 ? "meaning" : "word", r, station);
+      if (q) questions.push(q);
+    });
+    return shuffle(questions, r);
+  }
+  // امتحان المستر المنشور في Firestore (مجموعة stationExams).
+  function sanitizeTeacherExam(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    var station = Math.floor(+raw.station || 0);
+    if (station < 1 || station > 100) return null;
+    var questions = [];
+    if (Array.isArray(raw.questions)) {
+      raw.questions.slice(0, 60).forEach(function (q) {
+        if (!q || typeof q.q !== "string" || !q.q.trim()) return;
+        if (!Array.isArray(q.options)) return;
+        var options = q.options.filter(function (o) {
+          return typeof o === "string" && o.trim();
+        }).slice(0, 6);
+        var answer = Math.floor(+q.answer);
+        if (options.length < 2 || !(answer >= 0 && answer < options.length)) return;
+        questions.push({ q: q.q.trim().slice(0, 500), options: options,
+          answer: answer,
+          why: typeof q.why === "string" ? q.why.slice(0, 500) : "",
+          word: typeof q.word === "string" ? q.word.slice(0, 80) : "" });
+      });
+    }
+    var wordKeys = Array.isArray(raw.wordKeys)
+      ? raw.wordKeys.filter(function (w) { return typeof w === "string" && w.trim(); })
+          .slice(0, 200).map(function (w) { return w.trim().toLowerCase(); }) : [];
+    var mode = raw.mode === "manual" ? "manual" : "words";
+    if (mode === "manual" && !questions.length) return null;
+    return { id: typeof raw.id === "string" ? raw.id.slice(0, 80) : "",
+      station: station,
+      title: typeof raw.title === "string" && raw.title.trim()
+        ? raw.title.trim().slice(0, 120) : "امتحان المحطة " + station,
+      mode: mode, wordKeys: wordKeys, questions: questions,
+      questionCount: Math.max(1, Math.min(60,
+        Math.floor(+raw.questionCount || STATION_EXAM_QUESTIONS))),
+      durationMin: Math.max(1, Math.min(180,
+        Math.floor(+raw.durationMin || STATION_EXAM_MINUTES))),
+      passPercent: sanitizePassPercent(raw.passPercent, STATION_PASS_DEFAULT),
+      published: raw.published === true,
+      updatedAt: (typeof raw.updatedAt === "number" && raw.updatedAt > 0)
+        ? raw.updatedAt : 0,
+      updatedBy: typeof raw.updatedBy === "string" ? raw.updatedBy.slice(0, 120) : "" };
+  }
+  // أسئلة امتحان المستر: يدوية زي ما كتبها (خيارات مخلوطة)، أو من
+  // كلمات اختارها من المحطة، أو عدد أسئلة عشوائي من المحطة.
+  function buildTeacherExamQuestions(data, exam, rand) {
+    var r = rand || Math.random;
+    var clean = sanitizeTeacherExam(exam);
+    if (!clean) return [];
+    if (clean.mode === "manual") {
+      return shuffle(clean.questions.map(function (q) {
+        var order = shuffle(q.options.map(function (o, i) { return i; }), r);
+        return { kind: "vocab", source: clean.title, station: clean.station,
+          word: q.word || "", meaning: "",
+          key: "teacher:" + clean.id + ":" + q.q,
+          q: q.q, options: order.map(function (i) { return q.options[i]; }),
+          answer: order.indexOf(q.answer),
+          optionsEn: /[A-Za-z]/.test(q.options[0] || ""),
+          why: q.why || ("الإجابة الصحيحة: " + q.options[q.answer]) };
+      }), r);
+    }
+    var words = stationWords(data, clean.station);
+    if (clean.wordKeys.length) {
+      var wanted = {};
+      clean.wordKeys.forEach(function (k) { wanted[normalizeAr(k)] = true; });
+      var chosen = words.filter(function (w) {
+        return wanted[normalizeAr(w.word)];
+      });
+      if (chosen.length) {
+        var qs = [];
+        shuffle(chosen, r).slice(0, clean.questionCount).forEach(function (w, i) {
+          var q = stationQuestion(words, w, i % 2 === 0 ? "meaning" : "word",
+                                  r, clean.station);
+          if (q) qs.push(q);
+        });
+        return shuffle(qs, r);
+      }
+    }
+    return buildStationExam(data, clean.station,
+                            { count: clean.questionCount, rand: r });
+  }
+  // فك مستند امتحان محطة راجع من Firestore REST.
+  function teacherExamFromDoc(doc) {
+    if (!doc || !doc.fields) return null;
+    var f = doc.fields;
+    function str(k) { return (f[k] && typeof f[k].stringValue === "string") ? f[k].stringValue : ""; }
+    function num(k) { return parseInt(f[k] && f[k].integerValue, 10) || 0; }
+    function arr(k) {
+      return ((f[k] && f[k].arrayValue && f[k].arrayValue.values) || []);
+    }
+    var exam = {
+      id: String(doc.name || "").split("/").pop() || str("id"),
+      station: num("station"), title: str("title"), mode: str("mode"),
+      questionCount: num("questionCount"), durationMin: num("durationMin"),
+      passPercent: num("passPercent"),
+      published: !!(f.published && f.published.booleanValue === true),
+      updatedBy: str("updatedBy"),
+      updatedAt: f.updatedAt && f.updatedAt.timestampValue
+        ? Date.parse(f.updatedAt.timestampValue) || 0 : 0,
+      wordKeys: arr("wordKeys").map(function (v) { return v.stringValue || ""; }),
+      questions: arr("questions").map(function (v) {
+        var qf = (v.mapValue && v.mapValue.fields) || {};
+        return { q: (qf.q && qf.q.stringValue) || "",
+          options: ((qf.options && qf.options.arrayValue &&
+                     qf.options.arrayValue.values) || [])
+            .map(function (o) { return o.stringValue || ""; }),
+          answer: parseInt(qf.answer && qf.answer.integerValue, 10) || 0,
+          why: (qf.why && qf.why.stringValue) || "",
+          word: (qf.word && qf.word.stringValue) || "" };
+      })
+    };
+    return sanitizeTeacherExam(exam);
+  }
+  // نطق كلمات المحطات عند الطلب: تسجيل بشري حر من Wikimedia Commons /
+  // Wiktionary (En-us-*.ogg) بيتنزّل وقت الدوس بس، فحجم التطبيق ما
+  // يكبرش. الكلمة اللي ملهاش تسجيل يظهر لها «لسه من غير صوت».
+  function stationAudioUrls(word) {
+    var w = String(word || "").trim().toLowerCase()
+      .replace(/[^a-z' -]/g, "").replace(/\s+/g, "-");
+    if (!w || w.indexOf("-") !== -1) return [];
+    var cap = w.charAt(0).toUpperCase() + w.slice(1);
+    var base = "https://commons.wikimedia.org/wiki/Special:FilePath/";
+    return [base + "En-us-" + w + ".ogg",
+            base + "en-us-" + w + ".ogg",
+            base + "En-uk-" + w + ".ogg",
+            base + "En-us-" + cap + ".ogg"];
+  }
+
 
   return {
     normalizeAr: normalizeAr, searchWords: searchWords, filterWords: filterWords,
@@ -861,7 +1285,26 @@ var KonozCore = (function () {
     sanitizeProfile: sanitizeProfile, resolveTheme: resolveTheme,
     sanitizeTheme: sanitizeTheme, firebaseConfigured: firebaseConfigured,
     firestoreProfileFields: firestoreProfileFields,
-    firestoreProfileFromDoc: firestoreProfileFromDoc
+    firestoreProfileFromDoc: firestoreProfileFromDoc,
+    STATION_PASS_DEFAULT: STATION_PASS_DEFAULT,
+    STATION_EXAM_QUESTIONS: STATION_EXAM_QUESTIONS,
+    STATION_EXAM_MINUTES: STATION_EXAM_MINUTES,
+    sanitizePassPercent: sanitizePassPercent,
+    defaultStationProgress: defaultStationProgress,
+    sanitizeStationProgress: sanitizeStationProgress,
+    sanitizeStationAttempt: sanitizeStationAttempt,
+    stationPassPercent: stationPassPercent,
+    stationAttemptsFor: stationAttemptsFor, stationBest: stationBest,
+    stationPassed: stationPassed, stationAccessible: stationAccessible,
+    stationStates: stationStates, currentStation: currentStation,
+    recordStationAttempt: recordStationAttempt,
+    applyStationAdmin: applyStationAdmin, stationSummary: stationSummary,
+    stationWords: stationWords, stationByNumber: stationByNumber,
+    stationQuestion: stationQuestion, buildStationExam: buildStationExam,
+    sanitizeTeacherExam: sanitizeTeacherExam,
+    buildTeacherExamQuestions: buildTeacherExamQuestions,
+    teacherExamFromDoc: teacherExamFromDoc,
+    stationAudioUrls: stationAudioUrls
   };
 })();
 if (typeof module !== "undefined" && module.exports) { module.exports = KonozCore; }

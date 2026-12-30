@@ -26,7 +26,7 @@
       <div class="brand-slogan">مع مستر خالد الباز.. العلم كنز</div>
     </div>
   </div>
-  <span class="sample-badge">محتوى عينة</span>
+  <span class="sample-badge">محطات كنوز</span>
 </header>
 
 <!-- القائمة الجانبية -->
@@ -43,6 +43,7 @@
   <div class="student-card" id="sidebar-student"></div>
   <nav class="sidebar-nav" aria-label="روابط القائمة">
     <button class="sidebar-link" data-side-nav="home">الرئيسية</button>
+    <button class="sidebar-link" data-side-nav="stations">محطات كنوز</button>
     <button class="sidebar-link" data-side-nav="grammar">القواعد</button>
     <button class="sidebar-link" data-side-nav="dictionary">القاموس</button>
     <button class="sidebar-link" data-side-nav="flashcards">الفلاش كاردز</button>
@@ -64,7 +65,7 @@
     <button class="sidebar-link" id="sidebar-update">فحص التحديث</button>
     <button class="sidebar-link" id="sidebar-about">عن التطبيق ومصادر النطق</button>
   </div>
-  <p class="sidebar-foot">المحتوى الحالي محتوى عينة للتجربة.</p>
+  <p class="sidebar-foot">محطات القاموس من كتاب مستر خالد الباز، والقواعد وكلمات القاموس العام محتوى عينة.</p>
 </aside>
 
 <!-- بوابة تسجيل الطالب: أول فتح -->
@@ -97,7 +98,7 @@
       <p class="register-note">المحافظة والمدينة بتكتبهم بنفسك عشان المستر يعرف طلابه منين، ومفيش تتبع موقع ولا إذن GPS.</p>
       <button class="btn-primary btn-gold" id="register-submit" type="button">إتمام التسجيل</button>
     </div>
-    <p class="register-note">المحتوى الحالي محتوى عينة للتجربة، ولسه مش محتوى مستر خالد الباز الحقيقي.</p>
+    <p class="register-note">محطات القاموس من كتاب مستر خالد الباز وبتنزل دفعات، والقواعد محتوى عينة لسه.</p>
   </div>
 </div>
 
@@ -108,6 +109,7 @@
   <div class="update-status" id="update-status"></div>
   <div class="update-actions">
     <button class="btn-primary btn-gold" id="update-action">نزّل التحديث</button>
+    <button class="btn-ghost" id="update-browser" hidden>نزّل من المتصفح بدل كده</button>
     <button class="btn-ghost" id="update-dismiss">بعدين</button>
   </div>
 </div>
@@ -125,6 +127,9 @@
       </div>
     </div>
 
+    <h2 class="section-title">محطات كنوز</h2>
+    <div id="home-stations"></div>
+
     <h2 class="section-title">كلمة اليوم</h2>
     <div id="word-of-day"></div>
 
@@ -135,10 +140,10 @@
         <span class="quick-label">القواعد</span>
         <span class="quick-sub">شرح وتدريب فوري</span>
       </button>
-      <button class="quick-card" data-nav="dictionary">
+      <button class="quick-card" data-nav="stations">
         <span class="quick-icon" data-icon="dictionary"></span>
-        <span class="quick-label">القاموس</span>
-        <span class="quick-sub">معاني ونطق ومفضلة</span>
+        <span class="quick-label">المحطات</span>
+        <span class="quick-sub">قاموس المستر محطة محطة</span>
       </button>
       <button class="quick-card" data-nav="exams">
         <span class="quick-icon" data-icon="exams"></span>
@@ -188,7 +193,8 @@
   <section id="view-dictionary" class="view" hidden>
     <h1 class="page-title">القاموس</h1>
     <p class="page-sub">كلمات عينة: ابحث بالإنجليزي أو العربي، واسمع النطق بصوت بشري حقيقي، واحفظ مفضلتك.</p>
-    <button class="btn-primary btn-gold" id="dict-flash" style="margin-bottom:14px">راجع كلمات مرحلتك بالفلاش كاردز</button>
+    <button class="btn-primary btn-gold" id="dict-stations" style="margin-bottom:10px">محطات كنوز: قاموس المستر محطة محطة</button>
+    <button class="btn-primary" id="dict-flash" style="margin-bottom:14px">راجع كلمات العينة بالفلاش كاردز</button>
     <div class="search-box">
       <input id="dict-search" type="search" placeholder="ابحث عن كلمة… مثال: journey أو رحلة"
              autocomplete="off" aria-label="بحث في القاموس">
@@ -201,6 +207,24 @@
     </label>
     <p class="result-count" id="dict-count"></p>
     <div id="word-list"></div>
+  </section>
+
+  <!-- محطات كنوز -->
+  <section id="view-stations" class="view" hidden>
+    <h1 class="page-title">محطات كنوز</h1>
+    <p class="page-sub" id="stations-sub">مسار قاموس مستر خالد الباز محطة محطة.</p>
+    <div id="stations-list"></div>
+  </section>
+
+  <!-- محطة واحدة -->
+  <section id="view-station" class="view" hidden>
+    <button class="back-btn" id="station-back">→ رجوع لخريطة المحطات</button>
+    <div id="station-detail"></div>
+  </section>
+
+  <!-- امتحان محطة -->
+  <section id="view-station-exam" class="view" hidden>
+    <div id="station-exam-body"></div>
   </section>
 
   <!-- الامتحانات -->
@@ -325,12 +349,12 @@
     <div class="card">
       <h2 class="card-title">عن مستر خالد الباز</h2>
       <p>مدرس اللغة الإنجليزية لطلاب الثانوي والإعدادي. تطبيق «كنوز» بيجمع القاموس والقواعد والتدريب في مكان واحد: مع مستر خالد الباز.. العلم كنز.</p>
-      <p class="muted-note">المحتوى الحالي محتوى عينة للتجربة، ولسه مش محتوى المستر الحقيقي.</p>
-      <p class="version-line">KONOZ | كنوز — النسخة <span id="app-version">0.4</span></p>
+      <p class="muted-note">محطات القاموس من كتاب مستر خالد الباز وبتنزل دفعات (أول 20 محطة جاهزة)، والقواعد وكلمات القاموس العام لسه محتوى عينة.</p>
+      <p class="version-line">KONOZ | كنوز — النسخة <span id="app-version">0.5</span></p>
     </div>
     <div class="card">
       <h2 class="card-title">مصادر النطق البشري</h2>
-      <p>نطق كلمات القاموس تسجيلات بشرية حقيقية مضمّنة في التطبيق وتعمل دون اتصال، من Wikimedia Commons وWiktionary وLingua Libre بتراخيص حرة (CC BY-SA 3.0 وCC BY-SA 4.0 وملك عام). اتعالجت فقط بقص الصمت وتوحيد مستوى الصوت.</p>
+      <p>نطق كلمات القاموس العام تسجيلات بشرية حقيقية مضمّنة في التطبيق وتعمل دون اتصال، من Wikimedia Commons وWiktionary وLingua Libre بتراخيص حرة (CC BY-SA 3.0 وCC BY-SA 4.0 وملك عام). ونطق كلمات المحطات تسجيلات بشرية حرة من Wikimedia Commons وWiktionary بتتنزّل عند الطلب وقت ما تدوس السماعة، عشان حجم التطبيق ما يكبرش؛ والكلمة اللي ملهاش تسجيل متاح بيظهر لك إنها لسه من غير صوت.</p>
       <details class="attribution">
         <summary>إسناد كل كلمة (المتحدث والترخيص)</summary>
         <div id="audio-attribution"></div>
@@ -347,8 +371,8 @@
 
 <nav class="bottom-nav" aria-label="التنقل الرئيسي">
   <button class="nav-btn" data-nav="home"><span class="nav-icon" data-icon="home"></span><span>الرئيسية</span></button>
-  <button class="nav-btn" data-nav="grammar"><span class="nav-icon" data-icon="grammar"></span><span>القواعد</span></button>
-  <button class="nav-btn" data-nav="dictionary"><span class="nav-icon" data-icon="dictionary"></span><span>القاموس</span></button>
+  <button class="nav-btn" data-nav="stations"><span class="nav-icon" data-icon="dictionary"></span><span>المحطات</span></button>
+  <button class="nav-btn" data-nav="dictionary"><span class="nav-icon" data-icon="grammar"></span><span>القاموس</span></button>
   <button class="nav-btn" data-nav="exams"><span class="nav-icon" data-icon="exams"></span><span>الامتحانات</span></button>
   <button class="nav-btn" data-nav="account"><span class="nav-icon" data-icon="account"></span><span>حسابي</span></button>
 </nav>

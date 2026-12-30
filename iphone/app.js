@@ -1,4 +1,4 @@
-// KONOZ v0.4 — واجهة التطبيق: امتحانات وواجبات وتقدم وتذكير + تسجيل طالب ودارك مود وسايدبار وأنيميشن ناعم. محتوى عينة.
+// KONOZ v0.5 — واجهة التطبيق: محطات كنوز (قاموس المستر متسلسل) + امتحانات وواجبات وتقدم وتذكير + تسجيل طالب ودارك مود وسايدبار وأنيميشن ناعم.
 // نطق الكلمات تسجيلات بشرية مضمّنة (audio/)، لا نطق جهاز ولا صوت مولّد.
 (function () {
   "use strict";
@@ -700,6 +700,12 @@
               state.profile.city = existing.city;
             }
             state.profile.blocked = existing.blocked === true;
+            // تحكم المدير في المحطات (فتح محطة/حد نجاح/تصفير) من الداشبورد.
+            state.stations = Core.applyStationAdmin(state.stations, {
+              unlockThrough: existing.stationAdminUnlock || 0,
+              passPercent: existing.stationPassPercent || 0,
+              resetAt: existing.stationResetAt || 0
+            });
             saveState();
             renderStudentCards();
             if (state.profile.blocked) { showBlockedOverlay(); return null; }
@@ -763,11 +769,14 @@
 
   // ---- التنقل ----
   var VIEWS = ["home", "grammar", "lesson", "dictionary", "exams", "quiz", "account",
-               "flashcards", "mistakes", "homework", "homework-run", "progress"];
-  var NAV_OF = { home: "home", grammar: "grammar", lesson: "grammar",
+               "flashcards", "mistakes", "homework", "homework-run", "progress",
+               "stations", "station", "station-exam"];
+  var NAV_OF = { home: "home", grammar: "dictionary", lesson: "dictionary",
                  dictionary: "dictionary", exams: "exams", quiz: "exams", account: "account",
                  flashcards: "dictionary", mistakes: "exams",
-                 homework: "exams", "homework-run": "exams", progress: "account" };
+                 homework: "exams", "homework-run": "exams", progress: "account",
+                 stations: "stations", station: "stations",
+                 "station-exam": "stations" };
   var currentView = "home";
 
   function show(view) {
@@ -787,14 +796,20 @@
   }
   function route() {
     var h = (location.hash || "#home").slice(1);
+    if (h.indexOf("station/") === 0) {
+      var sn = parseInt(h.slice(8), 10);
+      if (openStation(sn)) { show("station"); return; }
+      h = "stations";
+    }
     if (h.indexOf("lesson/") === 0) {
       var id = h.slice(7);
       if (openLesson(id, true)) { show("lesson"); return; }
       h = "grammar";
     }
     if (VIEWS.indexOf(h) === -1 || h === "lesson" || h === "quiz" ||
-        h === "homework-run") h = "home";
+        h === "homework-run" || h === "station" || h === "station-exam") h = "home";
     if (h !== "quiz" && typeof stopExamTimer === "function") stopExamTimer();
+    if (h !== "station-exam" && typeof stopStationExamTimer === "function") stopStationExamTimer();
     show(h);
     if (h === "home") renderHome();
     if (h === "grammar") renderGrammar();
@@ -803,6 +818,7 @@
     if (h === "homework") renderHomework();
     if (h === "progress") renderProgressView();
     if (h === "account") renderAccount();
+    if (h === "stations") renderStations();
     if (h === "flashcards") startFlashcards();
     if (h === "mistakes") renderMistakes();
   }
@@ -865,6 +881,10 @@
     if (!audioEl) return;
     audioEl.addEventListener("ended", function () { playingId = null; markPlaying(); });
     audioEl.addEventListener("error", function () {
+      if (typeof stationAudio !== "undefined" && stationAudio.word) {
+        nextStationAudio();
+        return;
+      }
       if (playingId) {
         playingId = null; markPlaying();
         toast("معرفناش نشغّل تسجيل النطق. جرّب تاني.");
@@ -1005,6 +1025,7 @@
     wodEl.innerHTML = wod ? wordCard(wod) : "";
     bindWordCards(wodEl);
     renderReviewSummary("home");
+    renderHomeStations();
     renderHomeHomework();
     renderHomeProgressCard();
     renderProgress($("#home-progress"));
@@ -2057,6 +2078,712 @@
     body.insertBefore(note, body.children[1] || null);
   }
 
+  // ---- v0.5: محطات كنوز ----
+  var stationUi = { n: 1, tab: "words", query: "", teacherExam: null,
+                    teacherExamState: "idle", flashIdx: 0, flashFlipped: false,
+                    train: null };
+  function stationMeta(n) { return Core.stationByNumber(DATA, n); }
+  function stationStateOf(n) {
+    var found = null;
+    Core.stationStates(DATA, state.stations).forEach(function (st) {
+      if (st.n === n) found = st;
+    });
+    return found;
+  }
+  function renderHomeStations() {
+    var el = $("#home-stations");
+    if (!el) return;
+    var sum = Core.stationSummary(DATA, state.stations);
+    var cur = stationMeta(sum.current);
+    var curState = stationStateOf(sum.current);
+    el.innerHTML =
+      '<div class="progress-hero"><div class="card-head-row"><div>' +
+      '<div class="big-num">المحطة ' + sum.current + '</div>' +
+      "<div>" + esc(cur ? cur.titleAr : "") +
+      (cur ? ' · <span class="ltr">' + esc(cur.titleEn) + "</span>" : "") +
+      "</div></div>" +
+      '<div class="streak-flame" style="color:var(--gold-soft)">خلّصت ' +
+      sum.doneCount + " من 100 محطة</div></div>" +
+      '<div class="bar-track"><div class="bar-fill" data-w="' +
+      Math.min(100, sum.doneCount) + '"></div></div>' +
+      '<p class="muted-note">' +
+      (curState && !curState.imported
+        ? "المحطة دي كلماتها لسه بتتجهز وهتنزل قريبًا. راجع محطاتك اللي خلّصتها لحد ما تنزل."
+        : "ذاكر كلمات المحطة وبعدين امتحن عليها. النجاح من " +
+          sum.passPercent + "٪ بيفتح لك المحطة اللي بعدها.") +
+      (sum.attempts ? " آخر محاولة: المحطة " + sum.lastStation + " — " +
+        sum.lastPercent + "٪ (" + (sum.lastPassed ? "ناجح" : "لسه") + ")." : "") +
+      "</p>" +
+      '<button class="btn-primary btn-gold" id="home-stations-open">' +
+      (curState && curState.imported ? "كمّل محطتك الحالية" : "افتح خريطة المحطات") +
+      "</button></div>";
+    animateBars(el);
+    $("#home-stations-open").addEventListener("click", function () {
+      if (curState && curState.imported) location.hash = "station/" + sum.current;
+      else nav("stations");
+    });
+  }
+  function stationStatusTag(st) {
+    if (st.status === "done") return '<span class="status-tag status-done">خلصت ✓ ' + st.bestPercent + "٪</span>";
+    if (st.status === "current") return '<span class="status-tag status-progress">محطتك الحالية</span>';
+    if (st.status === "open") return '<span class="status-tag status-new">مفتوحة لك</span>';
+    if (st.status === "soon-current") return '<span class="status-tag status-progress">الحالية — قريبًا</span>';
+    if (st.status === "soon") return '<span class="status-tag status-new">قريبًا</span>';
+    return '<span class="status-tag status-overdue">مقفولة</span>';
+  }
+  function renderStations() {
+    var sum = Core.stationSummary(DATA, state.stations);
+    var states = Core.stationStates(DATA, state.stations);
+    var imported = states.filter(function (st) { return st.imported; }).length;
+    $("#stations-sub").textContent =
+      "مسار قاموس مستر خالد الباز: 100 محطة متسلسلة. ابدأ بمحطتك الحالية، " +
+      "والنجاح في امتحانها من " + sum.passPercent +
+      "٪ يفتح اللي بعدها. جاهز دلوقتي أول " + imported +
+      " محطة بكلماتها، وباقي المحطات بتنزل دفعات.";
+    var groups = [], byGroup = {};
+    states.forEach(function (st) {
+      if (!byGroup[st.group]) { byGroup[st.group] = []; groups.push(st.group); }
+      byGroup[st.group].push(st);
+    });
+    var html = '<div class="progress-hero"><div class="card-head-row"><div>' +
+      '<div class="big-num">' + sum.doneCount + '<span class="of" style="font-size:18px"> / 100</span></div>' +
+      "<div>محطات خلّصتها بنجاح</div></div>" +
+      '<div class="streak-flame" style="color:var(--gold-soft)">الحالية: المحطة ' +
+      sum.current + "</div></div>" +
+      '<div class="bar-track"><div class="bar-fill" data-w="' +
+      Math.min(100, sum.doneCount) + '"></div></div>' +
+      '<p class="muted-note">حد النجاح: ' + sum.passPercent +
+      "٪ · محاولاتك: " + sum.attempts +
+      (sum.attempts ? " · آخر محاولة محطة " + sum.lastStation + ": " +
+        sum.lastPercent + "٪" : "") + "</p></div>";
+    groups.forEach(function (g) {
+      html += '<h2 class="section-title">' + esc(g) + "</h2>";
+      html += byGroup[g].map(function (st) {
+        var clickable = st.imported && st.accessible;
+        return '<button class="station-card status-' + st.status + '"' +
+          (clickable ? ' data-station-open="' + st.n + '"' : " disabled") + ">" +
+          '<span class="station-num">' + st.n + "</span>" +
+          '<span class="station-main"><span class="station-title-ar">' +
+          esc(st.titleAr) + '</span><span class="station-title-en ltr">' +
+          esc(st.titleEn) + "</span>" +
+          '<span class="station-meta">' +
+          (st.imported ? st.wordCount + " كلمة" : "كلماتها لسه بتتجهز") +
+          (st.attempts ? " · محاولات: " + st.attempts : "") +
+          (st.adminUnlocked ? " · فتحها لك المستر" : "") +
+          "</span></span>" + stationStatusTag(st) + "</button>";
+      }).join("");
+    });
+    var list = $("#stations-list");
+    list.innerHTML = html;
+    animateBars(list);
+    list.querySelectorAll("[data-station-open]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        location.hash = "station/" + b.getAttribute("data-station-open");
+      });
+    });
+    var currentEl = list.querySelector(".status-current, .status-soon-current");
+    if (currentEl && currentEl.scrollIntoView) {
+      setTimeout(function () {
+        try { currentEl.scrollIntoView({ block: "center" }); } catch (e) { /* تجاهل */ }
+      }, 60);
+    }
+  }
+  function openStation(n) {
+    var meta = stationMeta(n);
+    var st = stationStateOf(n);
+    if (!meta || !st || !st.imported || !st.accessible) return false;
+    if (stationUi.n !== n) {
+      stationUi = { n: n, tab: "words", query: "", teacherExam: null,
+                    teacherExamState: "idle", flashIdx: 0,
+                    flashFlipped: false, train: null };
+    }
+    renderStation();
+    fetchTeacherExam(n);
+    return true;
+  }
+  // امتحان المستر المنشور للمحطة من Firestore (stationExams/station-N).
+  // أي فشل (نت/قواعد لسه ما اتنشرتش/مفيش امتحان) يخلي الامتحان الذكي هو البديل.
+  function fetchTeacherExam(n) {
+    if (!googleConfigured() || !state.profile ||
+        state.profile.provider !== "google") {
+      stationUi.teacherExamState = "none";
+      renderStationExamCard();
+      return;
+    }
+    stationUi.teacherExamState = "loading";
+    freshIdToken(function (uid, idToken) {
+      if (!uid || !idToken) {
+        stationUi.teacherExamState = "none";
+        renderStationExamCard();
+        return;
+      }
+      var url = "https://firestore.googleapis.com/v1/projects/" +
+        encodeURIComponent(CONFIG.firebase.projectId) +
+        "/databases/(default)/documents/stationExams/station-" + n;
+      fetch(url, { headers: { "Authorization": "Bearer " + idToken } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (doc) {
+          var exam = Core.teacherExamFromDoc(doc);
+          if (stationUi.n !== n) return;
+          stationUi.teacherExam = (exam && exam.published) ? exam : null;
+          stationUi.teacherExamState = stationUi.teacherExam ? "teacher" : "none";
+          renderStationExamCard();
+        })
+        .catch(function () {
+          if (stationUi.n !== n) return;
+          stationUi.teacherExam = null;
+          stationUi.teacherExamState = "none";
+          renderStationExamCard();
+        });
+    });
+  }
+  function stationWordCard(w, n) {
+    return '<article class="word-card station-word">' +
+      '<div class="word-head"><div class="word-main">' +
+      '<div class="word-en">' + esc(w.word) + "</div>" +
+      '<div class="word-meaning">' + esc(w.meaning) + "</div>" +
+      (w.extra ? '<div class="word-extra"><span class="ltr">' + esc(w.extra) +
+        "</span></div>" : "") +
+      '</div><div class="word-actions">' +
+      '<button class="icon-btn speak-btn" data-station-speak="' + esc(w.word) +
+      '" aria-label="اسمع نطق ' + esc(w.word) + ' بصوت بشري">' + ICONS.speaker +
+      "</button></div></div></article>";
+  }
+  // نطق كلمة محطة عند الطلب: تسجيل بشري حر من Wikimedia/Wiktionary.
+  var stationAudio = { word: null, urls: [], idx: 0 };
+  function playStationWord(word) {
+    var urls = Core.stationAudioUrls(word);
+    if (!urls.length) {
+      toast("الكلمة دي عبارة، ولسه ملهاش تسجيل نطق بشري. اقرأها بصوت عالي وكمّل.");
+      return;
+    }
+    if (!audioEl) audioEl = $("#word-audio");
+    stationAudio = { word: word, urls: urls, idx: 0 };
+    tryStationAudio();
+  }
+  function tryStationAudio() {
+    if (!audioEl) audioEl = $("#word-audio");
+    try { audioEl.pause(); } catch (e) { /* تجاهل */ }
+    audioEl.src = stationAudio.urls[stationAudio.idx];
+    audioEl.playbackRate = 1;
+    $all("[data-station-speak]").forEach(function (b) {
+      b.classList.toggle("playing",
+        b.getAttribute("data-station-speak") === stationAudio.word);
+    });
+    var p = audioEl.play();
+    if (p && typeof p.catch === "function") {
+      p.catch(function () { nextStationAudio(); });
+    }
+  }
+  function nextStationAudio() {
+    if (!stationAudio.word) return;
+    stationAudio.idx++;
+    if (stationAudio.idx < stationAudio.urls.length) { tryStationAudio(); return; }
+    var word = stationAudio.word;
+    stationAudio = { word: null, urls: [], idx: 0 };
+    $all("[data-station-speak]").forEach(function (b) {
+      b.classList.remove("playing");
+    });
+    toast("كلمة «" + word + "» لسه من غير تسجيل نطق بشري متاح، أو النت مش شغال. " +
+          "النطق بيتنزّل عند الطلب ومش بياخد مساحة من التطبيق.");
+  }
+  function bindStationSpeak(container) {
+    container.querySelectorAll("[data-station-speak]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        playStationWord(b.getAttribute("data-station-speak"));
+      });
+    });
+  }
+  function renderStation() {
+    var n = stationUi.n, meta = stationMeta(n), st = stationStateOf(n);
+    var words = Core.stationWords(DATA, n);
+    var attempts = Core.stationAttemptsFor(state.stations, n);
+    var last = attempts.length ? attempts[attempts.length - 1] : null;
+    var html =
+      '<div class="lesson-title-en" style="font-size:23px">Station ' + n +
+      " · " + esc(meta.titleEn) + "</div>" +
+      '<div class="lesson-title-ar" style="font-size:17px">المحطة ' + n +
+      " — " + esc(meta.titleAr) + "</div>" +
+      '<div class="word-meta"><span class="meta-tag">' + esc(meta.group) +
+      '</span><span class="meta-tag">' + words.length + " كلمة من كتاب المستر</span>" +
+      (st.passed ? '<span class="meta-tag">خلصت ✓ أفضل: ' + st.bestPercent + "٪</span>" : "") +
+      (attempts.length ? '<span class="meta-tag">محاولات: ' + attempts.length +
+        " · آخر: " + last.percent + "٪</span>" : "") +
+      "</div>" +
+      '<div class="station-tabs" role="group" aria-label="أقسام المحطة">' +
+      [["words", "الكلمات"], ["flash", "فلاش كاردز"], ["train", "تدريب"],
+       ["exam", "امتحان المحطة"]].map(function (t) {
+        return '<button class="chip' + (stationUi.tab === t[0] ? " active" : "") +
+          '" data-station-tab="' + t[0] + '">' + t[1] + "</button>";
+      }).join("") + "</div>" +
+      '<div id="station-tab-body"></div>';
+    $("#station-detail").innerHTML = html;
+    $("#station-detail").querySelectorAll("[data-station-tab]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        stationUi.tab = b.getAttribute("data-station-tab");
+        renderStation();
+      });
+    });
+    if (stationUi.tab === "words") renderStationWords(words);
+    else if (stationUi.tab === "flash") renderStationFlash(words);
+    else if (stationUi.tab === "train") renderStationTrain(words);
+    else renderStationExamCard();
+  }
+  function renderStationWords(words) {
+    var body = $("#station-tab-body");
+    var q = Core.normalizeAr(stationUi.query);
+    var shown = q ? words.filter(function (w) {
+      return Core.normalizeAr(w.word).indexOf(q) !== -1 ||
+             Core.normalizeAr(w.meaning).indexOf(q) !== -1;
+    }) : words;
+    body.innerHTML =
+      '<div class="search-box"><input id="station-search" type="search" ' +
+      'placeholder="ابحث في كلمات المحطة… بالإنجليزي أو العربي" value="' +
+      esc(stationUi.query) + '" aria-label="بحث في كلمات المحطة"></div>' +
+      '<p class="result-count">الظاهر: ' + shown.length + " من " + words.length +
+      " كلمة · دوس السماعة عشان تسمع النطق البشري (بيتنزّل عند الطلب)</p>" +
+      (shown.length ? shown.map(function (w) {
+        return stationWordCard(w, stationUi.n);
+      }).join("")
+      : '<div class="empty-state"><div class="big">مفيش كلمات مطابقة</div>جرّب كلمة تانية.</div>');
+    var input = $("#station-search");
+    input.addEventListener("input", function () {
+      stationUi.query = input.value;
+      var pos = input.selectionStart;
+      renderStationWords(words);
+      var again = $("#station-search");
+      again.focus();
+      try { again.setSelectionRange(pos, pos); } catch (e) { /* تجاهل */ }
+    });
+    bindStationSpeak(body);
+  }
+  function renderStationFlash(words) {
+    var body = $("#station-tab-body");
+    if (!words.length) { body.innerHTML = ""; return; }
+    var idx = ((stationUi.flashIdx % words.length) + words.length) % words.length;
+    var w = words[idx];
+    body.innerHTML =
+      '<div class="quiz-meta"><span>فلاش كاردز المحطة ' + stationUi.n +
+      "</span><span>بطاقة " + (idx + 1) + " من " + words.length + "</span></div>" +
+      '<div class="quiz-progress"><div style="width:' +
+      Math.round(idx / words.length * 100) + '%"></div></div>' +
+      '<div class="flash-scene"><div class="flash-card' +
+      (stationUi.flashFlipped ? " flipped" : "") +
+      '" id="station-flash-card" role="button" tabindex="0" aria-label="بطاقة ' +
+      esc(w.word) + '، دوس لقلبها">' +
+      '<div class="flash-face front"><div class="flash-word">' + esc(w.word) +
+      '</div><div class="flash-hint">افتكر معناها واسمع نطقها، وبعدين دوس لقلب البطاقة</div></div>' +
+      '<div class="flash-face back"><div class="flash-word" style="font-size:30px">' +
+      esc(w.word) + '</div><div class="flash-meaning">' + esc(w.meaning) + "</div>" +
+      (w.extra ? '<div class="flash-hint"><span class="ltr">' + esc(w.extra) +
+        "</span></div>" : "") + "</div></div></div>" +
+      '<div class="flash-audio-row"><button class="icon-btn speak-btn" ' +
+      'data-station-speak="' + esc(w.word) + '" aria-label="اسمع نطق ' +
+      esc(w.word) + '">' + ICONS.speaker + "</button></div>" +
+      '<div class="exam-nav"><button class="btn-ghost" id="station-flash-prev">السابقة</button>' +
+      '<button class="btn-primary" id="station-flash-next">التالي</button></div>';
+    bindStationSpeak(body);
+    var card = $("#station-flash-card");
+    function flip() {
+      stationUi.flashFlipped = !stationUi.flashFlipped;
+      card.classList.toggle("flipped", stationUi.flashFlipped);
+    }
+    card.addEventListener("click", flip);
+    card.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); }
+    });
+    $("#station-flash-prev").addEventListener("click", function () {
+      stationUi.flashIdx = idx - 1; stationUi.flashFlipped = false;
+      renderStationFlash(words);
+    });
+    $("#station-flash-next").addEventListener("click", function () {
+      stationUi.flashIdx = idx + 1; stationUi.flashFlipped = false;
+      touchActivity(1);
+      renderStationFlash(words);
+    });
+  }
+  function renderStationTrain(words) {
+    var body = $("#station-tab-body");
+    if (!stationUi.train) {
+      body.innerHTML = '<div class="card"><h2 class="card-title">تدريب سريع على المحطة</h2>' +
+        "<p>10 أسئلة من كلمات المحطة بتصحيح فوري وشرح، من غير ما تتسجل محاولة امتحان. " +
+        "أخطاؤك هتدخل بنك «أخطائي».</p>" +
+        '<button class="btn-primary btn-gold" id="station-train-start">ابدأ التدريب</button></div>';
+      $("#station-train-start").addEventListener("click", function () {
+        stationUi.train = { questions: Core.buildStationExam(DATA, stationUi.n,
+                              { count: 10 }),
+                            idx: 0, picked: null, correct: 0 };
+        renderStationTrain(words);
+      });
+      return;
+    }
+    var train = stationUi.train;
+    if (train.idx >= train.questions.length) {
+      body.innerHTML = '<div class="card score-hero"><div class="score-num" ' +
+        'style="font-size:36px">' + train.correct + '<span class="of"> / ' +
+        train.questions.length + '</span></div><p>خلّصت التدريب. ' +
+        (train.correct >= train.questions.length * 0.7
+          ? "مستواك جاهز لامتحان المحطة."
+          : "راجع الكلمات تاني قبل الامتحان.") + "</p></div>" +
+        '<button class="btn-primary btn-gold" id="station-train-again">تدريب تاني</button>' +
+        '<button class="btn-primary" id="station-train-exam" style="margin-top:10px">روح لامتحان المحطة</button>';
+      $("#station-train-again").addEventListener("click", function () {
+        stationUi.train = null; renderStationTrain(words);
+      });
+      $("#station-train-exam").addEventListener("click", function () {
+        stationUi.tab = "exam"; renderStation();
+      });
+      return;
+    }
+    var q = train.questions[train.idx];
+    var opts = q.options.map(function (opt, oi) {
+      var cls = "opt-btn" + (q.optionsEn ? " opt-en" : "");
+      if (train.picked != null) {
+        if (oi === q.answer) cls += " correct";
+        else if (train.picked === oi) cls += " wrong";
+      }
+      return '<button class="' + cls + '" data-train-o="' + oi + '"' +
+        (train.picked != null ? " disabled" : "") + ">" +
+        (q.optionsEn ? '<span class="en">' + esc(opt) + "</span>" : esc(opt)) +
+        "</button>";
+    }).join("");
+    var fb = "";
+    if (train.picked != null) {
+      var ok = train.picked === q.answer;
+      fb = '<div class="feedback ' + (ok ? "ok" : "no") + '">' +
+        (ok ? "إجابة صحيحة. " : "إجابة غير صحيحة. ") + esc(q.why) + "</div>" +
+        '<button class="btn-primary btn-gold" id="station-train-next">' +
+        (train.idx === train.questions.length - 1 ? "شوف النتيجة" : "السؤال اللي بعده") +
+        "</button>";
+    }
+    body.innerHTML =
+      '<div class="quiz-meta"><span>تدريب المحطة ' + stationUi.n +
+      "</span><span>سؤال " + (train.idx + 1) + " من " + train.questions.length +
+      "</span></div>" +
+      '<div class="quiz-progress"><div style="width:' +
+      Math.round(train.idx / train.questions.length * 100) + '%"></div></div>' +
+      '<div class="card anim-in"><p class="quiz-q">' + esc(q.q) + "</p>" +
+      opts + fb + "</div>";
+    body.querySelectorAll("[data-train-o]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var oi = +b.getAttribute("data-train-o");
+        train.picked = oi;
+        if (oi === q.answer) {
+          train.correct++;
+          state.mistakes = Core.removeMistake(state.mistakes, q);
+        } else {
+          state.mistakes = Core.addMistake(state.mistakes, q, oi);
+        }
+        touchActivity(1);
+        renderStationTrain(words);
+      });
+    });
+    var next = $("#station-train-next");
+    if (next) next.addEventListener("click", function () {
+      train.idx++; train.picked = null; renderStationTrain(words);
+    });
+  }
+  function renderStationExamCard() {
+    var body = $("#station-tab-body");
+    if (!body || stationUi.tab !== "exam") return;
+    var n = stationUi.n, meta = stationMeta(n), st = stationStateOf(n);
+    var words = Core.stationWords(DATA, n);
+    var attempts = Core.stationAttemptsFor(state.stations, n);
+    var exam = stationUi.teacherExam;
+    var isTeacher = stationUi.teacherExamState === "teacher" && exam;
+    var loading = stationUi.teacherExamState === "loading";
+    var passPercent = isTeacher ? exam.passPercent
+                                : Core.stationPassPercent(state.stations);
+    var qCount = isTeacher
+      ? (exam.mode === "manual" ? exam.questions.length : exam.questionCount)
+      : Math.min(Core.STATION_EXAM_QUESTIONS, words.length);
+    var minutes = isTeacher ? exam.durationMin : Core.STATION_EXAM_MINUTES;
+    body.innerHTML =
+      '<div class="card exam-card"><div class="card-head-row">' +
+      '<h3 class="card-title" style="margin:0">' +
+      esc(isTeacher ? exam.title : "امتحان المحطة " + n + " — " + meta.titleAr) +
+      "</h3>" +
+      (st.passed ? '<span class="status-tag status-done">ناجح ✓ ' + st.bestPercent + "٪</span>"
+                 : '<span class="status-tag status-new">لسه ما نجحتش</span>') +
+      "</div>" +
+      '<div class="word-meta"><span class="meta-tag">' +
+      (loading ? "بنشوف امتحان المستر…"
+               : isTeacher ? "امتحان المستر الرسمي"
+                           : "امتحان ذكي تلقائي من كلمات المحطة") +
+      '</span><span class="meta-tag">' + qCount + " أسئلة</span>" +
+      '<span class="meta-tag">المدة: ' + minutes + " دقيقة</span>" +
+      '<span class="meta-tag">النجاح من ' + passPercent + "٪</span></div>" +
+      "<p>" + (isTeacher
+        ? "ده الامتحان اللي المستر نشره للمحطة دي، ونتيجتك هتوصله بتفاصيلها."
+        : "المستر لسه ما نشرش امتحان للمحطة دي، فالتطبيق هيولّد امتحانًا ذكيًا " +
+          "من كلمات عشوائية من المحطة (معنى الكلمة والعكس). نتيجتك هتوصل للمستر برضه.") +
+      "</p>" +
+      (attempts.length
+        ? '<p class="due-line">محاولاتك: ' + attempts.length + " · آخر نتيجة: " +
+          attempts[attempts.length - 1].score + " من " +
+          attempts[attempts.length - 1].total + " (" +
+          attempts[attempts.length - 1].percent + "٪) · " +
+          esc(fmtDateTime(attempts[attempts.length - 1].at)) + "</p>"
+        : '<p class="due-line">لسه ما امتحنتش على المحطة دي.</p>') +
+      '<button class="btn-primary btn-gold" id="station-exam-start"' +
+      (loading ? " disabled" : "") + ">" +
+      (attempts.length ? "إعادة المحاولة" : "ابدأ امتحان المحطة") + "</button>" +
+      (st.passed && n < 100
+        ? '<button class="btn-primary" id="station-next-open" style="margin-top:10px">' +
+          "روح للمحطة اللي بعدها (" + (n + 1) + ")</button>" : "") +
+      "</div>" +
+      (attempts.length
+        ? '<h2 class="section-title">محاولاتي في المحطة</h2><div class="card">' +
+          attempts.slice().reverse().map(function (a) {
+            return '<div class="history-row"><span>' +
+              (a.examType === "teacher" ? "امتحان المستر" : "امتحان ذكي") +
+              " · محاولة " + a.attemptNo + "</span><span><strong>" + a.score +
+              " من " + a.total + " (" + a.percent + "٪)</strong> " +
+              (a.passed ? "ناجح ✓" : "راسب") + " · " +
+              esc(fmtDateTime(a.at)) + "</span></div>";
+          }).join("") + "</div>"
+        : "");
+    var start = $("#station-exam-start");
+    if (start) start.addEventListener("click", startStationExam);
+    var nextBtn = $("#station-next-open");
+    if (nextBtn) nextBtn.addEventListener("click", function () {
+      var nextState = stationStateOf(n + 1);
+      if (nextState && nextState.imported && nextState.accessible) {
+        location.hash = "station/" + (n + 1);
+      } else {
+        nav("stations");
+        toast("المحطة اللي بعدها كلماتها لسه بتتجهز وهتنزل قريبًا.");
+      }
+    });
+  }
+  var stationExamRun = null;
+  function stopStationExamTimer() {
+    if (stationExamRun && stationExamRun.timerId) {
+      clearInterval(stationExamRun.timerId);
+      stationExamRun.timerId = null;
+    }
+  }
+  function startStationExam() {
+    var n = stationUi.n, meta = stationMeta(n);
+    var exam = stationUi.teacherExamState === "teacher" ? stationUi.teacherExam : null;
+    var questions = exam ? Core.buildTeacherExamQuestions(DATA, exam)
+                         : Core.buildStationExam(DATA, n, {});
+    if (!questions.length) {
+      toast("معرفناش نجهز أسئلة الامتحان. جرّب تاني.");
+      return;
+    }
+    var now = Date.now();
+    var minutes = exam ? exam.durationMin : Core.STATION_EXAM_MINUTES;
+    stationExamRun = {
+      n: n, title: exam ? exam.title : "امتحان المحطة " + n + " — " + meta.titleAr,
+      examType: exam ? "teacher" : "smart", examId: exam ? exam.id : "",
+      passPercent: exam ? exam.passPercent
+                        : Core.stationPassPercent(state.stations),
+      questions: questions, answers: [], idx: 0, startedAt: now,
+      deadline: now + minutes * 60000, timerId: null,
+      reviewing: false, submitted: false
+    };
+    show("station-exam");
+    renderStationExamQuestion();
+    stationExamRun.timerId = setInterval(tickStationExam, 500);
+    tickStationExam();
+  }
+  function tickStationExam() {
+    var run = stationExamRun;
+    if (!run || run.submitted) return;
+    var remain = Math.max(0, Math.round((run.deadline - Date.now()) / 1000));
+    var label = $("#station-exam-timer");
+    if (label) {
+      label.textContent = "الوقت المتبقي: " + fmtClock(remain);
+      label.classList.toggle("low", remain <= 60);
+    }
+    var fill = $("#station-exam-timer-fill");
+    if (fill) {
+      var total = Math.max(1, (run.deadline - run.startedAt) / 1000);
+      fill.style.width = Math.max(0, Math.min(100, remain / total * 100)) + "%";
+      fill.classList.toggle("low", remain <= 60);
+    }
+    if (remain <= 0) {
+      toast("خلص وقت امتحان المحطة، هنسلّم إجاباتك زي ما هي.");
+      finishStationExam(true);
+    }
+  }
+  function stationPaletteHtml(run) {
+    return '<div class="q-palette" role="group" aria-label="التنقل بين الأسئلة">' +
+      run.questions.map(function (q, i) {
+        return '<button class="q-dot' + (run.answers[i] != null ? " answered" : "") +
+          (i === run.idx && !run.reviewing ? " current" : "") +
+          '" data-sqdot="' + i + '" aria-label="سؤال ' + (i + 1) + '">' +
+          (i + 1) + "</button>";
+      }).join("") + "</div>";
+  }
+  function bindStationPalette(body) {
+    body.querySelectorAll("[data-sqdot]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        stationExamRun.idx = +b.getAttribute("data-sqdot");
+        stationExamRun.reviewing = false;
+        renderStationExamQuestion();
+      });
+    });
+  }
+  function renderStationExamQuestion() {
+    var run = stationExamRun, body = $("#station-exam-body");
+    if (!run || !body) return;
+    if (run.reviewing) { renderStationExamReview(); return; }
+    var q = run.questions[run.idx];
+    var answered = run.answers.filter(function (a) { return a != null; }).length;
+    body.innerHTML =
+      '<div class="quiz-meta"><span>' + esc(run.title) + " (" +
+      (run.examType === "teacher" ? "امتحان المستر" : "امتحان ذكي") +
+      ')</span><span class="exam-timer" id="station-exam-timer">الوقت المتبقي: ' +
+      fmtClock((run.deadline - Date.now()) / 1000) + "</span></div>" +
+      '<div class="timer-track"><div class="timer-fill" id="station-exam-timer-fill" style="width:100%"></div></div>' +
+      '<div class="quiz-meta"><span>سؤال ' + (run.idx + 1) + " من " +
+      run.questions.length + "</span><span>اتجاوب: " + answered + " من " +
+      run.questions.length + "</span></div>" +
+      '<div class="card anim-in">' + questionHtml(q, run.answers[run.idx]) +
+      stationPaletteHtml(run) +
+      '<div class="exam-nav"><button class="btn-ghost" id="station-exam-prev"' +
+      (run.idx === 0 ? " disabled" : "") + ">السابق</button>" +
+      '<button class="btn-primary" id="station-exam-next">' +
+      (run.idx === run.questions.length - 1 ? "مراجعة قبل التسليم" : "التالي") +
+      "</button></div>" +
+      '<button class="btn-primary btn-gold" id="station-exam-review" style="margin-top:10px">مراجعة وتسليم</button>' +
+      '<button class="btn-ghost" id="station-exam-quit" style="width:100%;margin-top:10px">إنهاء الامتحان من غير تسليم</button></div>';
+    body.querySelectorAll(".opt-btn").forEach(function (b) {
+      b.addEventListener("click", function () {
+        run.answers[run.idx] = +b.getAttribute("data-o");
+        renderStationExamQuestion();
+      });
+    });
+    bindStationPalette(body);
+    $("#station-exam-prev").addEventListener("click", function () {
+      if (run.idx > 0) { run.idx--; renderStationExamQuestion(); }
+    });
+    $("#station-exam-next").addEventListener("click", function () {
+      if (run.idx < run.questions.length - 1) {
+        run.idx++; renderStationExamQuestion();
+      } else { run.reviewing = true; renderStationExamQuestion(); }
+    });
+    $("#station-exam-review").addEventListener("click", function () {
+      run.reviewing = true; renderStationExamQuestion();
+    });
+    $("#station-exam-quit").addEventListener("click", function () {
+      stopStationExamTimer();
+      var n = run.n;
+      stationExamRun = null;
+      stationUi.tab = "exam";
+      location.hash = "station/" + n;
+      if (currentView === "station-exam") { show("station"); renderStation(); }
+      toast("خرجت من امتحان المحطة من غير تسليم، ومفيش نتيجة اتسجلت.");
+    });
+    tickStationExam();
+  }
+  function renderStationExamReview() {
+    var run = stationExamRun, body = $("#station-exam-body");
+    var unanswered = [];
+    run.questions.forEach(function (q, i) {
+      if (run.answers[i] == null) unanswered.push(i + 1);
+    });
+    body.innerHTML =
+      '<div class="quiz-meta"><span>مراجعة قبل التسليم</span>' +
+      '<span class="exam-timer" id="station-exam-timer">الوقت المتبقي: ' +
+      fmtClock((run.deadline - Date.now()) / 1000) + "</span></div>" +
+      '<div class="timer-track"><div class="timer-fill" id="station-exam-timer-fill" style="width:100%"></div></div>' +
+      '<div class="card anim-in"><h2 class="card-title">' + esc(run.title) + "</h2>" +
+      "<p>جاوبت " + (run.questions.length - unanswered.length) + " من " +
+      run.questions.length + " سؤال." +
+      (unanswered.length
+        ? " لسه من غير إجابة: سؤال " + unanswered.join("، سؤال ") +
+          ". دوس على رقمه عشان ترجع له، أو سلّم زي ما هو."
+        : " كل الأسئلة متجاوبة، جاهز للتسليم.") + "</p>" +
+      stationPaletteHtml(run) +
+      '<button class="btn-primary btn-gold" id="station-exam-submit">تسليم امتحان المحطة</button>' +
+      '<button class="btn-ghost" id="station-exam-back-q" style="width:100%;margin-top:10px">رجوع للأسئلة</button></div>';
+    bindStationPalette(body);
+    $("#station-exam-submit").addEventListener("click", function () {
+      finishStationExam(false);
+    });
+    $("#station-exam-back-q").addEventListener("click", function () {
+      run.reviewing = false; renderStationExamQuestion();
+    });
+    tickStationExam();
+  }
+  function finishStationExam(timedOut) {
+    var run = stationExamRun;
+    if (!run || run.submitted) return;
+    run.submitted = true;
+    stopStationExamTimer();
+    var res = Core.scoreExam(run.questions, run.answers);
+    var wrongWords = [];
+    run.questions.forEach(function (q, i) {
+      if (run.answers[i] === q.answer) {
+        state.mistakes = Core.removeMistake(state.mistakes, q);
+      } else {
+        state.mistakes = Core.addMistake(state.mistakes, q, run.answers[i]);
+        if (q.word) wrongWords.push(q.word);
+      }
+    });
+    var percent = Core.percentOf(res.correct, res.total);
+    var passed = percent >= run.passPercent;
+    state.stations = Core.recordStationAttempt(state.stations, {
+      station: run.n, title: run.title, score: res.correct,
+      total: res.total, passPercent: run.passPercent,
+      examType: run.examType, examId: run.examId, at: Date.now(),
+      durationSec: Math.round((Date.now() - run.startedAt) / 1000),
+      wrongWords: wrongWords
+    });
+    touchActivity(res.total);
+    renderStudentCards();
+    syncProfileToCloud();
+    var attempts = Core.stationAttemptsFor(state.stations, run.n);
+    var nextState = run.n < 100 ? stationStateOf(run.n + 1) : null;
+    var nextOpen = passed && nextState && nextState.imported && nextState.accessible;
+    $("#station-exam-body").innerHTML =
+      '<div class="card score-hero anim-in" id="station-score-hero">' +
+      '<div class="score-num"><span id="station-score-num">0</span>' +
+      '<span class="of"> / ' + res.total + "</span></div>" +
+      '<div class="score-percent">' + percent + "٪ — " +
+      (passed ? "ناجح ✓" : "لسه ما نجحتش") + "</div><p>" +
+      (passed
+        ? (nextOpen
+            ? "أحسنت! فتحت لك المحطة " + (run.n + 1) + "."
+            : "أحسنت! خلّصت المحطة دي، والمحطة اللي بعدها كلماتها بتنزل قريبًا.")
+        : "النجاح من " + run.passPercent + "٪. راجع أخطاءك تحت وذاكر كلمات المحطة وجرّب تاني.") +
+      "</p>" +
+      '<p class="exam-stats">' + (timedOut ? "اتسلّم لما الوقت خلص. " : "") +
+      (run.examType === "teacher" ? "امتحان المستر الرسمي" : "امتحان ذكي تلقائي") +
+      " · محاولة " + attempts.length + " · نتيجتك اتحفظت عندك" +
+      (state.profile && state.profile.provider === "google"
+        ? " واتبعتت للمستر في ملفك" : "") + ".</p></div>" +
+      reviewAnswersHtml(run.questions, run.answers) +
+      (nextOpen
+        ? '<button class="btn-primary btn-gold" id="station-result-next">روح للمحطة ' +
+          (run.n + 1) + "</button>"
+        : '<button class="btn-primary btn-gold" id="station-result-retry">' +
+          (passed ? "إعادة المحاولة لتحسين درجتك" : "ذاكر وجرّب تاني") + "</button>") +
+      '<button class="btn-ghost" id="station-result-map" style="width:100%;margin-top:10px">رجوع لخريطة المحطات</button>';
+    countUp($("#station-score-num"), res.correct);
+    if (passed) celebrate($("#station-score-hero"));
+    window.scrollTo(0, 0);
+    var n = run.n;
+    stationExamRun = null;
+    var nextBtn = $("#station-result-next");
+    if (nextBtn) nextBtn.addEventListener("click", function () {
+      location.hash = "station/" + (n + 1);
+    });
+    var retryBtn = $("#station-result-retry");
+    if (retryBtn) retryBtn.addEventListener("click", function () {
+      stationUi.tab = passed ? "exam" : "words";
+      location.hash = "station/" + n;
+      show("station"); renderStation();
+    });
+    $("#station-result-map").addEventListener("click", function () {
+      nav("stations");
+    });
+  }
+
+
   // ---- حسابي ----
   function renderAccount() {
     renderStudentCards();
@@ -2099,7 +2826,7 @@
       return '<div class="attribution-row"><span class="en">' + esc(w.word) + "</span>" +
         '<span class="by">' + esc(w.audioBy || "") + " · " + esc(w.audioLicense || "") + "</span></div>";
     }).join("");
-    var v = "0.4";
+    var v = "0.5";
     if (window.KonozAndroid && typeof window.KonozAndroid.getVersionName === "function") {
       try { v = window.KonozAndroid.getVersionName() || v; } catch (e) { /* الافتراضي */ }
     }
@@ -2114,6 +2841,10 @@
     b.addEventListener("click", function () { nav(b.getAttribute("data-nav")); });
   });
   $("#lesson-back").addEventListener("click", function () { nav("grammar"); });
+  var stationsBack = $("#station-back");
+  if (stationsBack) stationsBack.addEventListener("click", function () { nav("stations"); });
+  var dictStations = $("#dict-stations");
+  if (dictStations) dictStations.addEventListener("click", function () { nav("stations"); });
   $("#flash-back").addEventListener("click", function () { nav("home"); });
   $("#mistakes-back").addEventListener("click", function () { nav("exams"); });
   $("#home-flash").addEventListener("click", function () { nav("flashcards"); });
@@ -2234,7 +2965,7 @@
   });
 
   // ---- التحديث داخل التطبيق (أندرويد عبر الجسر، آيفون PWA عبر Service Worker) ----
-  var CURRENT_VERSION_CODE = 5;
+  var CURRENT_VERSION_CODE = 6;
   var updateInfo = null;      // {version, versionCode, notes, sha256}
   var updateState = "none";   // none | available | downloading | ready | pwa
   function seenUpdateVc() {
@@ -2263,6 +2994,7 @@
     $("#update-title").textContent =
       state === "ready" ? "التحديث جاهز للتثبيت" + v
       : state === "downloading" ? "جاري تنزيل التحديث" + v
+      : state === "failed" ? "تنزيل التحديث وقف" + v
       : "فيه تحديث جديد" + v;
     var notes = (updateInfo && updateInfo.notes) || [];
     $("#update-notes").innerHTML = notes.length
@@ -2283,8 +3015,13 @@
     action.textContent =
       state === "ready" ? "تثبيت التحديث"
       : state === "downloading" ? "جاري التنزيل… " + Math.round(progress || 0) + "%"
+      : state === "failed" ? "حاول تنزيل التحديث تاني"
       : state === "pwa" ? "فعّل التحديث"
       : "نزّل التحديث";
+    var browserBtn = $("#update-browser");
+    if (browserBtn) {
+      browserBtn.hidden = !(state === "failed" || state === "available");
+    }
   }
   function hideUpdateBanner() { $("#update-banner").hidden = true; updateState = "none"; }
 
@@ -2308,8 +3045,8 @@
     if (state === "ready") showUpdateBanner("ready", updateInfo, 100, message || "");
     else if (state === "downloading") showUpdateBanner("downloading", updateInfo, pct);
     else if (state === "failed") {
-      showUpdateBanner("available", updateInfo, 0,
-        message || "التنزيل وقف. دوس «نزّل التحديث» وهيستكمل من مكانه.");
+      showUpdateBanner("failed", updateInfo, 0,
+        message || "التنزيل وقف. دوس «حاول تنزيل التحديث تاني»، أو نزّل من المتصفح.");
     }
   };
   window.onKonozUpdateError = function (message) {
@@ -2356,7 +3093,7 @@
   }
 
   $("#update-action").addEventListener("click", function () {
-    if (updateState === "available") {
+    if (updateState === "available" || updateState === "failed") {
       if (window.KonozAndroid && typeof window.KonozAndroid.downloadUpdate === "function") {
         showUpdateBanner("downloading", updateInfo, 0);
         window.KonozAndroid.downloadUpdate();
@@ -2370,6 +3107,15 @@
       else location.reload();
     }
   });
+  var updateBrowserBtn = $("#update-browser");
+  if (updateBrowserBtn) updateBrowserBtn.addEventListener("click", function () {
+    // بديل صريح لو التنزيل الداخلي فشل: نفس اللينك الثابت في المتصفح،
+    // والتثبيت فوق النسخة الحالية بيحافظ على البيانات.
+    if (window.KonozAndroid && typeof window.KonozAndroid.openDownloadPage === "function") {
+      try { window.KonozAndroid.openDownloadPage(); return; } catch (e) { /* البديل تحت */ }
+    }
+    window.open("https://kareemahmed22.github.io/konoz/konoz.apk", "_blank");
+  });
   $("#update-dismiss").addEventListener("click", function () {
     if (updateInfo && updateInfo.versionCode) markUpdateSeen(updateInfo.versionCode);
     hideUpdateBanner();
@@ -2381,10 +3127,11 @@
     if (window.KonozAndroid && typeof window.KonozAndroid.getUpdateState === "function") {
       try {
         var saved = JSON.parse(window.KonozAndroid.getUpdateState() || "null");
-        if (saved && (saved.state === "ready" || saved.state === "downloading")) {
+        if (saved && (saved.state === "ready" || saved.state === "downloading" ||
+                      saved.state === "failed")) {
           showUpdateBanner(saved.state,
             { version: saved.version || "", versionCode: saved.versionCode || 0, notes: saved.notes || [] },
-            saved.progress || 0);
+            saved.progress || 0, saved.message || "");
         }
       } catch (e) { /* تجاهل */ }
     }
