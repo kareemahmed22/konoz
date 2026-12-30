@@ -1,4 +1,4 @@
-// KONOZ v0.5 — pure logic, shared by the app UI and the Node test suite.
+// KONOZ v0.6 — pure logic, shared by the app UI and the Node test suite.
 var KonozCore = (function () {
   "use strict";
 
@@ -368,11 +368,40 @@ var KonozCore = (function () {
     return adminEmails(config).indexOf(String(email || "").trim().toLowerCase()) !== -1;
   }
 
+  // ---- v0.6: وضع مالك كنوز (منفصل تمامًا عن ملف الطالب) ----
+  // المالك لا ينشئ ملف طالب ولا كودًا؛ هويته من Google فقط، وإيميله
+  // لازم يكون في adminEmails. الدالة دي تنقّي الهوية المخزنة محليًا بس،
+  // والتحقق من كونه مالكًا فعليًا بيحصل بـisAdminEmail + قواعد Firestore.
+  function sanitizeOwner(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    var email = validateEmail(raw.email);
+    if (!email.ok) return null;
+    var uid = typeof raw.uid === "string" ? raw.uid.trim().slice(0, 160) : "";
+    if (!uid) return null;
+    return { email: email.value, uid: uid,
+      displayName: typeof raw.displayName === "string"
+        ? raw.displayName.trim().slice(0, 120) : "",
+      photo: typeof raw.photo === "string" ? raw.photo.slice(0, 600) : "",
+      provider: "google",
+      lastLoginAt: (typeof raw.lastLoginAt === "number" && raw.lastLoginAt > 0)
+        ? raw.lastLoginAt : 0 };
+  }
+  function ownerFromGoogle(config, pending, now) {
+    if (!pending || !isAdminEmail(config, pending.email)) return null;
+    return sanitizeOwner({ email: pending.email, uid: pending.uid,
+      displayName: pending.displayName || "", photo: pending.photo || "",
+      lastLoginAt: now || Date.now() });
+  }
+  function isOwnerAccount(config, owner) {
+    var clean = sanitizeOwner(owner);
+    return !!clean && isAdminEmail(config, clean.email);
+  }
+
   function defaultState() {
     return { name: "", grade: "", favorites: [], completed: [],
              quizAttempts: 0, bestScore: null, lastScore: null,
              flashcards: {}, mistakes: [],
-             profile: null, theme: "system",
+             profile: null, owner: null, theme: "system",
              examResults: [], homework: {}, activityDays: [],
              dailyCounts: {}, dailyGoal: 10,
              reminder: { enabled: false, hour: 19, minute: 0 },
@@ -429,7 +458,12 @@ var KonozCore = (function () {
     if (typeof raw.name === "string") s.name = raw.name;
     if (typeof raw.grade === "string") s.grade = migrateGrade(raw.grade);
     s.profile = sanitizeProfile(raw.profile);
-    if (s.profile) { s.name = s.profile.fullName; s.grade = s.profile.grade; }
+    s.owner = sanitizeOwner(raw.owner);
+    if (s.owner) {
+      // وضع مالك: لا ملف طالب في الواجهة أبدًا (حتى لو قديم).
+      s.profile = null;
+      s.name = s.owner.displayName || "";
+    } else if (s.profile) { s.name = s.profile.fullName; s.grade = s.profile.grade; }
     s.theme = sanitizeTheme(raw.theme);
     if (Array.isArray(raw.favorites)) s.favorites = raw.favorites.filter(function (x) { return typeof x === "string"; });
     if (Array.isArray(raw.completed)) s.completed = raw.completed.filter(function (x) { return typeof x === "string"; });
@@ -1248,6 +1282,190 @@ var KonozCore = (function () {
   }
 
 
+
+  // ---- v0.6: داشبورد المالك جوه التطبيق (نفس بيانات داشبورد الويب) ----
+  function parseFirestoreValue(v) {
+    if (!v || typeof v !== "object") return null;
+    if ("stringValue" in v) return v.stringValue;
+    if ("integerValue" in v) return parseInt(v.integerValue, 10) || 0;
+    if ("doubleValue" in v) return +v.doubleValue || 0;
+    if ("booleanValue" in v) return v.booleanValue === true;
+    if ("timestampValue" in v) return Date.parse(v.timestampValue) || 0;
+    if ("nullValue" in v) return null;
+    if ("mapValue" in v) {
+      var out = {}, fields = (v.mapValue && v.mapValue.fields) || {};
+      Object.keys(fields).forEach(function (k) {
+        out[k] = parseFirestoreValue(fields[k]);
+      });
+      return out;
+    }
+    if ("arrayValue" in v) {
+      return ((v.arrayValue && v.arrayValue.values) || [])
+        .map(parseFirestoreValue);
+    }
+    return null;
+  }
+  function parseStudentDoc(doc) {
+    if (!doc || !doc.fields) return null;
+    var uid = String(doc.name || "").split("/").pop() || "";
+    var student = { uid: uid };
+    Object.keys(doc.fields).forEach(function (k) {
+      student[k] = parseFirestoreValue(doc.fields[k]);
+    });
+    if (!student.uid) student.uid = uid;
+    student.studentCode = normalizeStudentCode(student.studentCode);
+    student.blocked = student.blocked === true;
+    student.gradeLabel = student.gradeLabel || stageLabel(student.grade);
+    student.stationCurrent = Math.max(1, Math.min(100,
+      Math.floor(+student.stationCurrent || 1)));
+    student.stationDoneCount = Math.max(0,
+      Math.floor(+student.stationDoneCount || 0));
+    student.stationAttemptsCount = Math.max(0,
+      Math.floor(+student.stationAttemptsCount || 0));
+    if (!Array.isArray(student.examResults)) student.examResults = [];
+    if (!Array.isArray(student.stationAttempts)) student.stationAttempts = [];
+    if (!Array.isArray(student.stationDone)) student.stationDone = [];
+    if (!student.homeworkStatus || typeof student.homeworkStatus !== "object") {
+      student.homeworkStatus = {};
+    }
+    return student;
+  }
+  function filterOwnerStudents(students, opts) {
+    opts = opts || {};
+    var q = normalizeAr(opts.query || "");
+    var codeQ = normalizeStudentCode(opts.query || "");
+    var station = Math.floor(+opts.station || 0);
+    return (students || []).filter(function (student) {
+      if (opts.grade && opts.grade !== "all" && student.grade !== opts.grade) {
+        return false;
+      }
+      if (station >= 1 && station <= 100 &&
+          (student.stationCurrent || 1) !== station) return false;
+      if (opts.status === "blocked" && !student.blocked) return false;
+      if (opts.status === "active" && student.blocked) return false;
+      if (!q) return true;
+      if (codeQ && student.studentCode === codeQ) return true;
+      return normalizeAr(student.fullName).indexOf(q) !== -1 ||
+             normalizeAr(student.email).indexOf(q) !== -1 ||
+             normalizeAr(student.studentCode).indexOf(q) !== -1 ||
+             normalizeAr(student.city).indexOf(q) !== -1 ||
+             normalizeAr(student.governorate).indexOf(q) !== -1;
+    });
+  }
+  function ownerStats(students, now) {
+    var list = students || [];
+    var base = now ? new Date(now) : new Date();
+    var startToday = new Date(base.getFullYear(), base.getMonth(),
+                              base.getDate()).getTime();
+    var weekAgo = base.getTime() - 7 * 86400000;
+    var byGrade = {}, byStation = {}, blocked = 0, newToday = 0, newWeek = 0;
+    var bestSum = 0, bestCount = 0, lastSum = 0, lastCount = 0;
+    var examAttempts = 0, stationAttempts = 0, stationDone = 0;
+    var stationPercentSum = 0, stationPercentCount = 0;
+    list.forEach(function (student) {
+      byGrade[student.grade || "?"] = (byGrade[student.grade || "?"] || 0) + 1;
+      var current = student.stationCurrent || 1;
+      byStation[current] = (byStation[current] || 0) + 1;
+      if (student.blocked) blocked++;
+      if (student.registeredAt >= startToday) newToday++;
+      if (student.registeredAt >= weekAgo) newWeek++;
+      examAttempts += student.examAttempts || 0;
+      stationAttempts += student.stationAttemptsCount || 0;
+      stationDone += student.stationDoneCount || 0;
+      if (student.examAttempts > 0) {
+        bestSum += student.bestExamPercent || 0; bestCount++;
+        lastSum += student.lastExamPercent || 0; lastCount++;
+      }
+      (student.stationAttempts || []).forEach(function (a) {
+        if (a && typeof a.percent === "number") {
+          stationPercentSum += a.percent; stationPercentCount++;
+        }
+      });
+    });
+    return { total: list.length, blocked: blocked,
+      active: list.length - blocked, newToday: newToday, newWeek: newWeek,
+      byGrade: byGrade, byStation: byStation, examAttempts: examAttempts,
+      avgBestPercent: bestCount ? Math.round(bestSum / bestCount) : 0,
+      avgLastPercent: lastCount ? Math.round(lastSum / lastCount) : 0,
+      stationAttempts: stationAttempts, stationDone: stationDone,
+      avgStationPercent: stationPercentCount
+        ? Math.round(stationPercentSum / stationPercentCount) : 0 };
+  }
+  // صيغة الأسئلة اليدوية نفسها في داشبورد الويب: سؤال، اختيارات
+  // (الصح قبلها أو بعدها *)، شرح اختياري، وفاصل --- بين الأسئلة.
+  function parseManualQuestions(text) {
+    var blocks = String(text || "").split(/^\s*---\s*$/m);
+    var out = [], errors = [];
+    blocks.forEach(function (block, bi) {
+      var lines = block.split(/\r?\n/).map(function (l) { return l.trim(); })
+        .filter(Boolean);
+      if (!lines.length) return;
+      var q = lines[0], options = [], answer = -1, why = "";
+      lines.slice(1).forEach(function (line) {
+        if (/^(شرح|why)\s*[:：]/.test(line)) {
+          why = line.replace(/^(شرح|why)\s*[:：]\s*/, "");
+          return;
+        }
+        var correct = /\*\s*$/.test(line) || /^\*\s*/.test(line);
+        var opt = line.replace(/^\*\s*/, "").replace(/\s*\*$/, "").trim();
+        if (!opt) return;
+        if (correct) answer = options.length;
+        options.push(opt);
+      });
+      if (options.length < 2) {
+        errors.push("سؤال " + (bi + 1) + ": محتاج اختيارين على الأقل.");
+        return;
+      }
+      if (answer < 0) {
+        errors.push("سؤال " + (bi + 1) + ": حط نجمة * قبل الإجابة الصحيحة.");
+        return;
+      }
+      out.push({ q: q, options: options.slice(0, 6), answer: answer, why: why });
+    });
+    return { questions: out, errors: errors };
+  }
+  function manualQuestionsToText(questions) {
+    return (questions || []).map(function (q) {
+      var lines = [q.q];
+      (q.options || []).forEach(function (o, i) {
+        lines.push(o + (i === q.answer ? " *" : ""));
+      });
+      if (q.why) lines.push("شرح: " + q.why);
+      return lines.join("\n");
+    }).join("\n---\n");
+  }
+  function firestoreValue(v) {
+    if (v === null || v === undefined) return { nullValue: null };
+    if (typeof v === "boolean") return { booleanValue: v };
+    if (typeof v === "number") return { integerValue: String(Math.floor(v)) };
+    if (Array.isArray(v)) {
+      return { arrayValue: { values: v.map(firestoreValue) } };
+    }
+    if (typeof v === "object") {
+      var fields = {};
+      Object.keys(v).forEach(function (k) { fields[k] = firestoreValue(v[k]); });
+      return { mapValue: { fields: fields } };
+    }
+    return { stringValue: String(v) };
+  }
+  function teacherExamFields(exam, adminEmail) {
+    return {
+      station: firestoreValue(exam.station), title: firestoreValue(exam.title),
+      mode: firestoreValue(exam.mode),
+      questionCount: firestoreValue(exam.questionCount),
+      durationMin: firestoreValue(exam.durationMin),
+      passPercent: firestoreValue(exam.passPercent),
+      published: firestoreValue(exam.published === true),
+      wordKeys: firestoreValue(exam.wordKeys || []),
+      questions: firestoreValue((exam.questions || []).map(function (q) {
+        return { q: q.q, options: q.options, answer: q.answer,
+                 why: q.why || "", word: q.word || "" };
+      })),
+      updatedBy: firestoreValue(adminEmail || ""),
+      updatedAt: { timestampValue: new Date().toISOString() }
+    };
+  }
+
   return {
     normalizeAr: normalizeAr, searchWords: searchWords, filterWords: filterWords,
     parseUpdate: parseUpdate, updateDecision: updateDecision, hashMatches: hashMatches,
@@ -1282,6 +1500,12 @@ var KonozCore = (function () {
     isValidStudentCode: isValidStudentCode,
     GOVERNORATES: GOVERNORATES, isGovernorate: isGovernorate,
     adminEmails: adminEmails, isAdminEmail: isAdminEmail,
+    sanitizeOwner: sanitizeOwner, ownerFromGoogle: ownerFromGoogle,
+    isOwnerAccount: isOwnerAccount, parseFirestoreValue: parseFirestoreValue,
+    parseStudentDoc: parseStudentDoc, filterOwnerStudents: filterOwnerStudents,
+    ownerStats: ownerStats, parseManualQuestions: parseManualQuestions,
+    manualQuestionsToText: manualQuestionsToText,
+    firestoreValue: firestoreValue, teacherExamFields: teacherExamFields,
     sanitizeProfile: sanitizeProfile, resolveTheme: resolveTheme,
     sanitizeTheme: sanitizeTheme, firebaseConfigured: firebaseConfigured,
     firestoreProfileFields: firestoreProfileFields,

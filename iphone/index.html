@@ -26,8 +26,13 @@
       <div class="brand-slogan">مع مستر خالد الباز.. العلم كنز</div>
     </div>
   </div>
-  <span class="sample-badge">محطات كنوز</span>
+  <span class="sample-badge" id="header-badge">محطات كنوز</span>
 </header>
+
+<div id="owner-preview-bar" class="owner-preview-bar" hidden>
+  <span><strong>وضع مالك كنوز</strong> · معاينة منفصلة مش بتترفع كطالب</span>
+  <button type="button" id="owner-preview-dashboard">الداشبورد</button>
+</div>
 
 <!-- القائمة الجانبية -->
 <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
@@ -43,6 +48,7 @@
   <div class="student-card" id="sidebar-student"></div>
   <nav class="sidebar-nav" aria-label="روابط القائمة">
     <button class="sidebar-link" data-side-nav="home">الرئيسية</button>
+    <button class="sidebar-link owner-only" id="sidebar-owner" data-side-nav="owner" hidden>داشبورد المالك</button>
     <button class="sidebar-link" data-side-nav="stations">محطات كنوز</button>
     <button class="sidebar-link" data-side-nav="grammar">القواعد</button>
     <button class="sidebar-link" data-side-nav="dictionary">القاموس</button>
@@ -74,7 +80,7 @@
     <div class="modal-mark" aria-hidden="true">K</div>
     <h1 class="register-title"><span class="ltr">KONOZ</span> | كنوز</h1>
     <p class="register-slogan">مع مستر خالد الباز.. العلم كنز</p>
-    <p class="register-sub">سجّل بحساب Google عشان ملفك يتحفظ على المنصة والتطبيق يظبط القاموس والقواعد والفلاش كاردز على مرحلتك.</p>
+    <p class="register-sub">سجّل بحساب Google عشان ملفك يتحفظ على المنصة والتطبيق يظبط القاموس والقواعد والفلاش كاردز على مرحلتك. وحساب مالك كنوز بيدخل وضعه الخاص وداشبورده على طول، من غير تسجيل طالب.</p>
     <button class="btn-google" id="register-google" type="button">
       <span class="g-mark" aria-hidden="true">G</span> التسجيل بحساب Google
     </button>
@@ -119,13 +125,15 @@
   <section id="view-home" class="view">
     <div class="hero card-navy">
       <h1 id="home-greeting">أهلًا بيك في كنوز</h1>
-      <p>قاموس وقواعد وتدريب سريع لطلاب الثانوي والإعدادي، في مكان واحد.</p>
+      <p id="home-hero-sub">قاموس وقواعد وتدريب سريع لطلاب الثانوي والإعدادي، في مكان واحد.</p>
       <div class="hero-grade">
-        <div class="hero-grade-label">مرحلتك الدراسية</div>
+        <div class="hero-grade-label" id="home-grade-label">مرحلتك الدراسية</div>
         <div id="grade-picker" class="chip-row" role="group" aria-label="اختيار المرحلة"></div>
         <p class="hero-grade-note" id="grade-note">مرحلتك من تسجيلك، وتقدر تصفح مراحل تانية من فلاتر القاموس والقواعد.</p>
       </div>
     </div>
+
+    <div id="home-owner"></div>
 
     <h2 class="section-title">محطات كنوز</h2>
     <div id="home-stations"></div>
@@ -295,18 +303,26 @@
     <div id="progress-body"></div>
   </section>
 
+  <!-- داشبورد المالك جوه التطبيق -->
+  <section id="view-owner" class="view" hidden>
+    <h1 class="page-title">داشبورد مالك كنوز</h1>
+    <p class="page-sub" id="owner-sub">تابع كل طالب وكوده وامتحاناته اللي فاتت وتقدمه، وتحكم في محطاته وحسابه من هنا.</p>
+    <div id="owner-body"></div>
+  </section>
+
   <!-- حسابي -->
   <section id="view-account" class="view" hidden>
     <h1 class="page-title">حسابي</h1>
     <p class="page-sub" id="account-sub">ملف الطالب ومرحلتك والوضع الليلي.</p>
     <div class="student-card account-student" id="account-student"></div>
+    <div id="account-owner"></div>
     <div class="card code-card" id="account-code-card">
       <h2 class="card-title">كود الطالب الخاص بيك</h2>
       <div class="student-code" id="account-student-code" dir="ltr">—</div>
       <p class="muted-note" id="account-code-note">الكود ده فريد ومفيش طالب تاني معاه نفس الكود، والمستر يقدر يوصلك بيه.</p>
       <button class="btn-primary btn-gold" id="account-code-copy">انسخ الكود</button>
     </div>
-    <div class="card">
+    <div class="card" id="account-student-data-card">
       <h2 class="card-title">بيانات الطالب</h2>
       <label class="field-label" for="account-email">بريد Gmail</label>
       <input id="account-email" type="email" inputmode="email" dir="ltr" placeholder="name@gmail.com" autocomplete="email">
@@ -350,7 +366,7 @@
       <h2 class="card-title">عن مستر خالد الباز</h2>
       <p>مدرس اللغة الإنجليزية لطلاب الثانوي والإعدادي. تطبيق «كنوز» بيجمع القاموس والقواعد والتدريب في مكان واحد: مع مستر خالد الباز.. العلم كنز.</p>
       <p class="muted-note">محطات القاموس من كتاب مستر خالد الباز وبتنزل دفعات (أول 20 محطة جاهزة)، والقواعد وكلمات القاموس العام لسه محتوى عينة.</p>
-      <p class="version-line">KONOZ | كنوز — النسخة <span id="app-version">0.5</span></p>
+      <p class="version-line">KONOZ | كنوز — النسخة <span id="app-version">0.6</span></p>
     </div>
     <div class="card">
       <h2 class="card-title">مصادر النطق البشري</h2>

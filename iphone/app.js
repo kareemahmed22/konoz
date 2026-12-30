@@ -1,4 +1,4 @@
-// KONOZ v0.5 — واجهة التطبيق: محطات كنوز (قاموس المستر متسلسل) + امتحانات وواجبات وتقدم وتذكير + تسجيل طالب ودارك مود وسايدبار وأنيميشن ناعم.
+// KONOZ v0.6 — واجهة التطبيق: وضع مالك كنوز وداشبورد جوه التطبيق + محطات كنوز وامتحانات وواجبات وتقدم وتذكير وتسجيل طالب ودارك مود وسايدبار وأنيميشن ناعم.
 // نطق الكلمات تسجيلات بشرية مضمّنة (audio/)، لا نطق جهاز ولا صوت مولّد.
 (function () {
   "use strict";
@@ -11,6 +11,7 @@
     grammar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>',
     dictionary: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg>',
     exams: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3.5h6"/><path d="m9 14 2 2 4-4.5"/></svg>',
+    dashboard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
     account: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-3.6 4.5-5.5 8-5.5s6.5 1.9 8 5.5"/></svg>',
     speaker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.5 9.5 0 0 1 0 13"/></svg>',
     star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9l-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z"/></svg>',
@@ -122,13 +123,91 @@
   }
 
   // ---- الحالة المحلية ----
-  var state = loadState();
-  function loadState() {
+  // v0.6: حالة الطالب في LS_KEY، وحالة معاينة المالك في مفتاح منفصل
+  // تمامًا (konoz_owner_v1) عشان تقدم المعاينة ما يتلخبطش مع أي طالب
+  // على نفس الجهاز، والمالك ما ينشئش ملف طالب ولا كود.
+  var OWNER_KEY = "konoz_owner_v1";
+  function isOwnerMode() {
+    return !!(state && state.owner && Core.isOwnerAccount(CONFIG, state.owner));
+  }
+  function loadOwnerRecord() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(OWNER_KEY) || "null");
+      if (!raw || typeof raw !== "object") return null;
+      return { owner: Core.sanitizeOwner(raw.owner),
+               preview: Core.sanitizeState(raw.preview) };
+    } catch (e) { return null; }
+  }
+  function loadStudentState() {
     try { return Core.sanitizeState(JSON.parse(localStorage.getItem(LS_KEY) || "null")); }
     catch (e) { return Core.defaultState(); }
   }
+  function loadState() {
+    var record = loadOwnerRecord();
+    if (record && record.owner && Core.isOwnerAccount(CONFIG, record.owner)) {
+      var preview = record.preview;
+      preview.owner = record.owner;
+      preview.profile = null;
+      preview.name = record.owner.displayName || "";
+      if (!preview.grade) preview.grade = "g2";
+      return preview;
+    }
+    var student = loadStudentState();
+    // ترقية: حساب مالك كان مسجل كطالب في نسخة فاتت يدخل وضع مالك فورًا،
+    // وملف الطالب القديم على المنصة يفضل زي ما هو لحد قرار حذفه من
+    // الداشبورد. تقدمه المحلي القديم يبقى بداية معاينته المنفصلة.
+    if (student.profile && student.profile.provider === "google" &&
+        Core.isAdminEmail(CONFIG, student.profile.email)) {
+      var owner = Core.sanitizeOwner({
+        email: student.profile.email, uid: student.profile.uid,
+        displayName: student.profile.fullName, photo: student.profile.photo,
+        lastLoginAt: Date.now() });
+      if (owner) {
+        student.owner = owner;
+        student.profile = null;
+        student.name = owner.displayName || "";
+        if (!student.grade) student.grade = "g2";
+        try {
+          var snapshot = JSON.parse(JSON.stringify(student));
+          snapshot.owner = null; snapshot.profile = null;
+          localStorage.setItem(OWNER_KEY, JSON.stringify(
+            { owner: owner, preview: snapshot }));
+          // شيل ملف الطالب من حالة الجهاز عشان ما يرجعش كطالب بعد الخروج،
+          // وتقدم الجهاز يبدأ نضيف لأي طالب يسجل بعده.
+          var clean = Core.defaultState();
+          clean.theme = student.theme;
+          localStorage.setItem(LS_KEY, JSON.stringify(clean));
+        } catch (e) { /* التخزين غير متاح: وضع المالك يفضل في الجلسة */ }
+        return student;
+      }
+    }
+    student.owner = null;
+    return student;
+  }
+  var state = loadState();
   function saveState() {
-    try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) { /* تخزين غير متاح */ }
+    try {
+      if (isOwnerMode()) {
+        var snapshot = JSON.parse(JSON.stringify(state));
+        var owner = snapshot.owner;
+        snapshot.owner = null; snapshot.profile = null;
+        localStorage.setItem(OWNER_KEY, JSON.stringify(
+          { owner: owner, preview: snapshot }));
+      } else {
+        var student = JSON.parse(JSON.stringify(state));
+        student.owner = null;
+        localStorage.setItem(LS_KEY, JSON.stringify(student));
+      }
+    } catch (e) { /* تخزين غير متاح */ }
+  }
+  // حفظ معاينة المالك من غير جلسة مالك (بعد تسجيل الخروج).
+  function saveOwnerPreviewOnly() {
+    try {
+      var snapshot = JSON.parse(JSON.stringify(state));
+      snapshot.owner = null; snapshot.profile = null;
+      localStorage.setItem(OWNER_KEY, JSON.stringify(
+        { owner: null, preview: snapshot }));
+    } catch (e) { /* تجاهل */ }
   }
 
 
@@ -159,8 +238,25 @@
     else if (systemDarkQuery.addListener) systemDarkQuery.addListener(onSystemTheme);
   }
 
-  // ---- v0.3: بطاقة الطالب (السايدبار + حسابي) ----
+  // ---- بطاقة الطالب / بطاقة مالك كنوز (السايدبار + حسابي) ----
+  function ownerFirstName() {
+    var name = (state.owner && state.owner.displayName) || "";
+    return name.split(" ")[0] || "مالك كنوز";
+  }
+  function ownerCardHtml() {
+    var o = state.owner;
+    var initial = esc((o.displayName || "م").charAt(0));
+    var avatar = o.photo
+      ? '<div class="student-avatar owner-avatar"><img src="' + esc(o.photo) + '" alt=""></div>'
+      : '<div class="student-avatar owner-avatar" aria-hidden="true">' + initial + "</div>";
+    return avatar + "<div><div class=\"student-name\">أهلًا بيك يا مالك كنوز" +
+      (o.displayName ? "، " + esc(o.displayName) : "") + "</div>" +
+      '<div class="student-meta"><span class="ltr">' + esc(o.email) + "</span></div>" +
+      '<span class="provider-tag owner-tag">مالك كنوز · داشبورد المالك مفتوح لك</span>' +
+      "</div>";
+  }
   function studentCardHtml() {
+    if (isOwnerMode()) return ownerCardHtml();
     var p = state.profile;
     if (!p) {
       return '<div class="student-avatar" aria-hidden="true">؟</div>' +
@@ -184,7 +280,16 @@
         : "") +
       "</div>";
   }
+  function renderOwnerChrome() {
+    var owner = isOwnerMode();
+    var link = $("#sidebar-owner"); if (link) link.hidden = !owner;
+    var bar = $("#owner-preview-bar"); if (bar) bar.hidden = !owner;
+    var badge = $("#header-badge");
+    if (badge) badge.textContent = owner ? "مالك كنوز" : "محطات كنوز";
+    document.body.classList.toggle("owner-mode", owner);
+  }
   function renderStudentCards() {
+    renderOwnerChrome();
     var side = $("#sidebar-student"); if (side) side.innerHTML = studentCardHtml();
     var acc = $("#account-student"); if (acc) acc.innerHTML = studentCardHtml();
     var badge = $("#sidebar-mistakes-count");
@@ -205,6 +310,7 @@
       }).join("");
   }
   function showBlockedOverlay() {
+    if (isOwnerMode()) return;
     var el = $("#blocked-overlay");
     if (!el) return;
     var code = $("#blocked-code");
@@ -333,7 +439,46 @@
     $("#register-gate").hidden = true;
     document.body.classList.remove("gate-open");
   }
+  // دخول وضع مالك كنوز: من غير نموذج اسم/مرحلة، من غير كود طالب،
+  // ومن غير إنشاء أو تحديث ملف في students/. تقدم المعاينة منفصل.
+  function enterOwnerMode(pending) {
+    var owner = Core.ownerFromGoogle(CONFIG, pending, Date.now());
+    if (!owner) return false;
+    pendingGoogle = null;
+    localFallbackShown = false;
+    setGoogleBusy(false);
+    var record = loadOwnerRecord();
+    var preview = record ? record.preview : Core.defaultState();
+    // أول دخول مالك على جهاز فيه ثيم طالب: احترم نفس الثيم في المعاينة.
+    if (!record && state && state.theme) preview.theme = state.theme;
+    if (!preview.grade) preview.grade = "g2";
+    preview.owner = owner;
+    preview.profile = null;
+    preview.name = owner.displayName || "";
+    state = preview;
+    dictFilter.grade = state.grade; dictFilter.unit = "all";
+    grammarFilter.grade = state.grade;
+    saveState();
+    hideRegisterGate();
+    hideBlockedOverlay();
+    applyTheme();
+    renderStudentCards();
+    ownerUi.loaded = false;
+    nav("home");
+    renderHome();
+    toast("أهلًا بيك يا مالك كنوز" +
+      (owner.displayName ? "، " + owner.displayName.split(" ")[0] : "") +
+      ". داشبورد المالك جاهز، ومعاينتك كطالب منفصلة عن أي طالب.");
+    return true;
+  }
   function finishRegistration(profile) {
+    if (profile && profile.provider === "google" &&
+        Core.isAdminEmail(CONFIG, profile.email)) {
+      enterOwnerMode({ email: profile.email, uid: profile.uid,
+        displayName: profile.fullName, photo: profile.photo });
+      return;
+    }
+
     var now = Date.now();
     if (!profile.registeredAt) profile.registeredAt = now;
     profile.lastLoginAt = now;
@@ -370,6 +515,10 @@
       studentCode: pendingGoogle ? (pendingGoogle.studentCode || "") : "",
       blocked: pendingGoogle ? pendingGoogle.blocked === true : false
     };
+    if (!pendingGoogle && Core.isAdminEmail(CONFIG, input.email)) {
+      registerError("حساب مالك كنوز لازم يسجّل بحساب Google نفسه، مش بالتسجيل الاحتياطي على الجهاز.");
+      return;
+    }
     var v = Core.validateRegistration(input);
     if (!v.ok) {
       registerError(v.error);
@@ -417,6 +566,11 @@
   // نجاح Google (أندرويد أو ويب): املأ الإيميل واعرض الاسم الثلاثي
   // والمرحلة، ولو الطالب مسجل قبل كده املأ بياناته من ملفه على المنصة.
   function completeGooglePending(pending) {
+    // مالك كنوز يدخل وضعه فورًا: لا نموذج، لا كود، لا ملف طالب.
+    if (Core.isAdminEmail(CONFIG, pending.email)) {
+      enterOwnerMode(pending);
+      return;
+    }
     pendingGoogle = pending;
     setGoogleBusy(false);
     $("#register-email").value = pending.email;
@@ -574,7 +728,7 @@
     try { pending = sessionStorage.getItem(REDIRECT_KEY) === "1"; } catch (e) { /* تجاهل */ }
     if (!pending) return;
     try { sessionStorage.removeItem(REDIRECT_KEY); } catch (e) { /* تجاهل */ }
-    if (state.profile) return;
+    if (state.profile || isOwnerMode()) return;
     loadFirebaseAuth().then(function (auth) {
       return auth.getRedirectResult();
     }).then(function (result) {
@@ -661,7 +815,10 @@
   // قبل الرفع: نقرأ الملاف الحالي عشان الكود وتاريخ التسجيل والحظر
   // ما يتصفّروش، ولو مفيش كود نحجز واحد فريد (طالب قديم أو جديد).
   function syncProfileToCloud() {
-    if (!googleConfigured() || !state.profile || state.profile.provider !== "google") return;
+    // المالك لا يرفع ملف طالب أبدًا، حتى لو كان له ملف قديم على المنصة.
+    if (isOwnerMode() || !googleConfigured() || !state.profile ||
+        state.profile.provider !== "google" ||
+        Core.isAdminEmail(CONFIG, state.profile.email)) return;
     freshIdToken(function (uid, idToken) {
       if (!uid || !idToken || !state.profile) return;
       var url = firestoreStudentUrl(uid);
@@ -751,6 +908,30 @@
     });
   }
   function logoutStudent() {
+    if (isOwnerMode()) {
+      saveOwnerPreviewOnly();
+      var previewTheme = state.theme;
+      state = loadStudentState();
+      state.owner = null;
+      if (!state.theme) state.theme = previewTheme;
+      try { localStorage.removeItem(AUTH_KEY); } catch (e) { /* تجاهل */ }
+      try { sessionStorage.removeItem(REDIRECT_KEY); } catch (e) { /* تجاهل */ }
+      if (window.firebase && window.firebase.auth && window.firebase.apps &&
+          window.firebase.apps.length) {
+        try { window.firebase.auth().signOut().catch(function () {}); } catch (e) { /* تجاهل */ }
+      }
+      applyTheme();
+      renderStudentCards();
+      closeSidebar();
+      if (state.profile) {
+        nav("home"); renderHome();
+        toast("سجّلت خروج من وضع المالك. معاينتك محفوظة لوحدها.");
+      } else {
+        showRegisterGate({});
+        toast("سجّلت خروج من وضع المالك. معاينتك محفوظة لوحدها.");
+      }
+      return;
+    }
     var old = state.profile;
     state.profile = null;
     state.name = "";
@@ -770,13 +951,13 @@
   // ---- التنقل ----
   var VIEWS = ["home", "grammar", "lesson", "dictionary", "exams", "quiz", "account",
                "flashcards", "mistakes", "homework", "homework-run", "progress",
-               "stations", "station", "station-exam"];
+               "stations", "station", "station-exam", "owner"];
   var NAV_OF = { home: "home", grammar: "dictionary", lesson: "dictionary",
                  dictionary: "dictionary", exams: "exams", quiz: "exams", account: "account",
                  flashcards: "dictionary", mistakes: "exams",
                  homework: "exams", "homework-run": "exams", progress: "account",
                  stations: "stations", station: "stations",
-                 "station-exam": "stations" };
+                 "station-exam": "stations", owner: "account" };
   var currentView = "home";
 
   function show(view) {
@@ -808,6 +989,8 @@
     }
     if (VIEWS.indexOf(h) === -1 || h === "lesson" || h === "quiz" ||
         h === "homework-run" || h === "station" || h === "station-exam") h = "home";
+    // قسم الداشبورد للمالك بس؛ الطالب العادي ما يشوفوش ولا يوصله بالرابط.
+    if (h === "owner" && !isOwnerMode()) h = "home";
     if (h !== "quiz" && typeof stopExamTimer === "function") stopExamTimer();
     if (h !== "station-exam" && typeof stopStationExamTimer === "function") stopStationExamTimer();
     show(h);
@@ -819,6 +1002,7 @@
     if (h === "progress") renderProgressView();
     if (h === "account") renderAccount();
     if (h === "stations") renderStations();
+    if (h === "owner") renderOwnerDashboard();
     if (h === "flashcards") startFlashcards();
     if (h === "mistakes") renderMistakes();
   }
@@ -995,10 +1179,45 @@
   }
 
   // ---- الرئيسية ----
+  function renderHomeOwner() {
+    var el = $("#home-owner");
+    if (!el) return;
+    if (!isOwnerMode()) { el.innerHTML = ""; return; }
+    var o = state.owner;
+    el.innerHTML =
+      '<div class="owner-home-card">' +
+      (o.photo ? '<img class="owner-home-photo" src="' + esc(o.photo) + '" alt="">'
+               : '<div class="student-avatar owner-avatar" aria-hidden="true">' +
+                 esc((o.displayName || "م").charAt(0)) + "</div>") +
+      "<div class=\"owner-home-main\"><h2>أهلًا بيك يا مالك كنوز" +
+      (o.displayName ? "، " + esc(o.displayName) : "") + "</h2>" +
+      "<p>داشبوردك جوه التطبيق: تابع كل طالب واسمه وكوده وامتحاناته اللي فاتت وتقدمه، " +
+      "وافتح محطة أو حدد حد نجاح أو احظر أو انشر امتحان محطة. " +
+      "وتصفحك هنا معاينة طالب منفصلة تمامًا.</p>" +
+      '<div class="owner-home-actions">' +
+      '<button class="btn-primary btn-gold" id="home-owner-dashboard">افتح داشبورد المالك</button>' +
+      '<button class="btn-ghost" id="home-owner-preview">عاين كطالب</button>' +
+      "</div></div></div>";
+    $("#home-owner-dashboard").addEventListener("click", function () { nav("owner"); });
+    $("#home-owner-preview").addEventListener("click", function () { nav("stations"); });
+  }
   function renderHome() {
-    $("#home-greeting").textContent = state.name
-      ? "أهلًا بيك يا " + state.name.split(" ")[0] + " في كنوز"
-      : "أهلًا بيك في كنوز";
+    renderOwnerChrome();
+    if (isOwnerMode()) {
+      $("#home-greeting").textContent = "أهلًا بيك يا مالك كنوز" +
+        (state.owner.displayName ? "، " + state.owner.displayName.split(" ")[0] : "");
+      $("#home-hero-sub").textContent =
+        "إنت داخل بوضع المالك. الداشبورد لمتابعة طلابك، وباقي التطبيق معاينة طالب منفصلة ما بتترفعش كطالب.";
+      $("#home-grade-label").textContent = "مرحلة المعاينة";
+    } else {
+      $("#home-greeting").textContent = state.name
+        ? "أهلًا بيك يا " + state.name.split(" ")[0] + " في كنوز"
+        : "أهلًا بيك في كنوز";
+      $("#home-hero-sub").textContent =
+        "قاموس وقواعد وتدريب سريع لطلاب الثانوي والإعدادي، في مكان واحد.";
+      $("#home-grade-label").textContent = "مرحلتك الدراسية";
+    }
+    renderHomeOwner();
     var picker = $("#grade-picker");
     picker.innerHTML = DATA.grades.map(function (g) {
       return '<button class="chip' + (state.grade === g.id ? " active" : "") +
@@ -1014,12 +1233,16 @@
         dictFilter.grade = state.grade; dictFilter.unit = "all";
         grammarFilter.grade = state.grade;
         renderHome();
-        toast("مرحلتك بقت: " + gradeLabel(state.grade) + ". القاموس والقواعد هيتفلتروا عليها.");
+        toast(isOwnerMode()
+          ? "مرحلة المعاينة بقت: " + gradeLabel(state.grade) + "."
+          : "مرحلتك بقت: " + gradeLabel(state.grade) + ". القاموس والقواعد هيتفلتروا عليها.");
       });
     });
-    $("#grade-note").textContent = state.grade
-      ? "مرحلتك الحالية: " + gradeLabel(state.grade) + " — القاموس والقواعد مفلترين عليها، وتقدر تغيّرها أي وقت."
-      : "مرحلتك من تسجيلك، وتقدر تصفح مراحل تانية من فلاتر القاموس والقواعد.";
+    $("#grade-note").textContent = isOwnerMode()
+      ? "دي مرحلة المعاينة بس (" + gradeLabel(state.grade) + ")، ومش مرحلة طالب ولا بتتحفظ في ملف طالب."
+      : state.grade
+        ? "مرحلتك الحالية: " + gradeLabel(state.grade) + " — القاموس والقواعد مفلترين عليها، وتقدر تغيّرها أي وقت."
+        : "مرحلتك من تسجيلك، وتقدر تصفح مراحل تانية من فلاتر القاموس والقواعد.";
     var wod = Core.wordOfDay(DATA.words, state.grade, new Date());
     var wodEl = $("#word-of-day");
     wodEl.innerHTML = wod ? wordCard(wod) : "";
@@ -2083,9 +2306,17 @@
                     teacherExamState: "idle", flashIdx: 0, flashFlipped: false,
                     train: null };
   function stationMeta(n) { return Core.stationByNumber(DATA, n); }
+  // معاينة المالك: كل المحطات المستوردة مفتوحة للتصفح، وتقدم المعاينة
+  // محفوظ لوحده ومش بيترفع. الطالب العادي تقدمه الحقيقي زي ما هو.
+  function effectiveStationProgress() {
+    if (!isOwnerMode()) return state.stations;
+    var p = Core.sanitizeStationProgress(state.stations);
+    p.adminUnlockThrough = 100;
+    return p;
+  }
   function stationStateOf(n) {
     var found = null;
-    Core.stationStates(DATA, state.stations).forEach(function (st) {
+    Core.stationStates(DATA, effectiveStationProgress()).forEach(function (st) {
       if (st.n === n) found = st;
     });
     return found;
@@ -2093,7 +2324,7 @@
   function renderHomeStations() {
     var el = $("#home-stations");
     if (!el) return;
-    var sum = Core.stationSummary(DATA, state.stations);
+    var sum = Core.stationSummary(DATA, effectiveStationProgress());
     var cur = stationMeta(sum.current);
     var curState = stationStateOf(sum.current);
     el.innerHTML =
@@ -2107,10 +2338,12 @@
       '<div class="bar-track"><div class="bar-fill" data-w="' +
       Math.min(100, sum.doneCount) + '"></div></div>' +
       '<p class="muted-note">' +
-      (curState && !curState.imported
-        ? "المحطة دي كلماتها لسه بتتجهز وهتنزل قريبًا. راجع محطاتك اللي خلّصتها لحد ما تنزل."
-        : "ذاكر كلمات المحطة وبعدين امتحن عليها. النجاح من " +
-          sum.passPercent + "٪ بيفتح لك المحطة اللي بعدها.") +
+      (isOwnerMode()
+        ? "معاينة مالك: كل المحطات المستوردة مفتوحة لك للتصفح، ونتائج معاينتك مش بتترفع كطالب."
+        : curState && !curState.imported
+          ? "المحطة دي كلماتها لسه بتتجهز وهتنزل قريبًا. راجع محطاتك اللي خلّصتها لحد ما تنزل."
+          : "ذاكر كلمات المحطة وبعدين امتحن عليها. النجاح من " +
+            sum.passPercent + "٪ بيفتح لك المحطة اللي بعدها.") +
       (sum.attempts ? " آخر محاولة: المحطة " + sum.lastStation + " — " +
         sum.lastPercent + "٪ (" + (sum.lastPassed ? "ناجح" : "لسه") + ")." : "") +
       "</p>" +
@@ -2132,14 +2365,16 @@
     return '<span class="status-tag status-overdue">مقفولة</span>';
   }
   function renderStations() {
-    var sum = Core.stationSummary(DATA, state.stations);
-    var states = Core.stationStates(DATA, state.stations);
+    var sum = Core.stationSummary(DATA, effectiveStationProgress());
+    var states = Core.stationStates(DATA, effectiveStationProgress());
     var imported = states.filter(function (st) { return st.imported; }).length;
-    $("#stations-sub").textContent =
-      "مسار قاموس مستر خالد الباز: 100 محطة متسلسلة. ابدأ بمحطتك الحالية، " +
-      "والنجاح في امتحانها من " + sum.passPercent +
-      "٪ يفتح اللي بعدها. جاهز دلوقتي أول " + imported +
-      " محطة بكلماتها، وباقي المحطات بتنزل دفعات.";
+    $("#stations-sub").textContent = isOwnerMode()
+      ? "معاينة مالك كنوز: كل المحطات المستوردة (" + imported +
+        " من 100) مفتوحة لك للتصفح والامتحان التجريبي، ونتائج المعاينة مش بتترفع كطالب."
+      : "مسار قاموس مستر خالد الباز: 100 محطة متسلسلة. ابدأ بمحطتك الحالية، " +
+        "والنجاح في امتحانها من " + sum.passPercent +
+        "٪ يفتح اللي بعدها. جاهز دلوقتي أول " + imported +
+        " محطة بكلماتها، وباقي المحطات بتنزل دفعات.";
     var groups = [], byGroup = {};
     states.forEach(function (st) {
       if (!byGroup[st.group]) { byGroup[st.group] = []; groups.push(st.group); }
@@ -2169,7 +2404,7 @@
           '<span class="station-meta">' +
           (st.imported ? st.wordCount + " كلمة" : "كلماتها لسه بتتجهز") +
           (st.attempts ? " · محاولات: " + st.attempts : "") +
-          (st.adminUnlocked ? " · فتحها لك المستر" : "") +
+          (st.adminUnlocked ? (isOwnerMode() ? " · معاينة مالك" : " · فتحها لك المستر") : "") +
           "</span></span>" + stationStatusTag(st) + "</button>";
       }).join("");
     });
@@ -2784,13 +3019,887 @@
   }
 
 
+  // ---- v0.6: داشبورد مالك كنوز جوه التطبيق ----
+  // نفس بيانات وصلاحيات داشبورد الويب: قواعد Firestore هي الحماية
+  // الفعلية (المدير بس يقرأ الطلاب ويدير stationExams)، والواجهة هنا
+  // ما بتظهرش أصلًا إلا لحساب Google إيميله في adminEmails.
+  var ownerUi = { tab: "students", students: [], exams: [], loaded: false,
+    loading: false, error: "", examsError: "", query: "", grade: "all",
+    station: "all", status: "all", selectedUid: "", pickedWords: {},
+    examStation: 1, examMode: "words", examWordQuery: "" };
+  function ownerFsBase() {
+    return "https://firestore.googleapis.com/v1/projects/" +
+      encodeURIComponent(CONFIG.firebase.projectId) +
+      "/databases/(default)/documents";
+  }
+  function ownerToken() {
+    return new Promise(function (resolve) {
+      freshIdToken(function (uid, idToken) {
+        resolve(uid && idToken && state.owner && uid === state.owner.uid
+          ? idToken : "");
+      });
+    });
+  }
+  function ownerFetch(path, opts) {
+    opts = opts || {};
+    return ownerToken().then(function (idToken) {
+      if (!idToken) throw new Error("no-token");
+      opts.headers = opts.headers || {};
+      opts.headers.Authorization = "Bearer " + idToken;
+      return fetch(ownerFsBase() + path, opts);
+    }).then(function (r) {
+      if (!r.ok) throw new Error("http " + r.status);
+      return r;
+    });
+  }
+  function ownerPatchStudent(uid, fields) {
+    var mask = Object.keys(fields).map(function (k) {
+      return "updateMask.fieldPaths=" + encodeURIComponent(k);
+    }).join("&");
+    return ownerFetch("/students/" + encodeURIComponent(uid) + "?" + mask, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: fields })
+    });
+  }
+  function ownerStrField(v) { return { stringValue: String(v || "") }; }
+  function ownerIntField(v) {
+    return { integerValue: String(Math.max(0, Math.floor(+v || 0))) };
+  }
+  function loadOwnerStudents() {
+    var all = [];
+    function page(token) {
+      var url = "/students?pageSize=300" +
+        (token ? "&pageToken=" + encodeURIComponent(token) : "");
+      return ownerFetch(url).then(function (r) { return r.json(); })
+        .then(function (data) {
+          (data.documents || []).forEach(function (doc) {
+            var student = Core.parseStudentDoc(doc);
+            if (student) all.push(student);
+          });
+          if (data.nextPageToken) return page(data.nextPageToken);
+          return all;
+        });
+    }
+    return page("").then(function (list) {
+      ownerUi.students = list.sort(function (a, b) {
+        return (b.registeredAt || 0) - (a.registeredAt || 0);
+      });
+    });
+  }
+  function loadOwnerExams() {
+    return ownerFetch("/stationExams?pageSize=200")
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        ownerUi.exams = (data.documents || [])
+          .map(function (doc) { return Core.teacherExamFromDoc(doc); })
+          .filter(Boolean)
+          .sort(function (a, b) { return a.station - b.station; });
+        ownerUi.examsError = "";
+      }).catch(function () {
+        ownerUi.exams = [];
+        ownerUi.examsError = "معرفناش نحمّل امتحانات المحطات. اتأكد إن قواعد Firestore المنشورة فيها stationExams وجرّب تحديث البيانات.";
+      });
+  }
+  function loadOwnerData() {
+    if (!isOwnerMode() || ownerUi.loading) return;
+    ownerUi.loading = true;
+    ownerUi.error = "";
+    renderOwnerStatus();
+    Promise.all([loadOwnerStudents(), loadOwnerExams()]).then(function () {
+      ownerUi.loaded = true;
+      ownerUi.loading = false;
+      renderOwnerStats();
+      renderOwnerStudentList();
+      renderOwnerExamList();
+      renderOwnerStatus();
+      if (ownerUi.selectedUid) renderOwnerStudentDetail(ownerUi.selectedUid, false);
+    }).catch(function (err) {
+      ownerUi.loading = false;
+      ownerUi.error = err && err.message === "no-token"
+        ? "جلسة حساب المالك محتاجة تسجيل دخول من جديد عشان الداشبورد يقرأ بيانات الطلاب."
+        : "معرفناش نحمّل الطلاب من المنصة. اتأكد من النت وإن قواعد Firestore المنشورة فيها صلاحيات المدير، وجرّب تاني.";
+      renderOwnerStatus();
+    });
+  }
+  function renderOwnerStatus() {
+    var el = $("#owner-status");
+    if (!el) return;
+    if (ownerUi.loading) {
+      el.innerHTML = '<p class="muted-note">جاري تحميل طلاب كنوز من المنصة…</p>';
+    } else if (ownerUi.error) {
+      el.innerHTML = '<div class="feedback no">' + esc(ownerUi.error) + "</div>" +
+        '<div class="owner-actions">' +
+        '<button class="btn-primary btn-gold" id="owner-retry">حاول تاني</button>' +
+        '<button class="btn-ghost" id="owner-relogin">تسجيل خروج ودخول بحساب المالك</button></div>';
+      $("#owner-retry").addEventListener("click", loadOwnerData);
+      $("#owner-relogin").addEventListener("click", logoutStudent);
+    } else if (ownerUi.loaded) {
+      el.innerHTML = '<p class="muted-note">اتحمّل ' + ownerUi.students.length +
+        " طالب من المنصة. دوس على أي طالب عشان تفتح صفحته الكاملة.</p>";
+    } else {
+      el.innerHTML = "";
+    }
+  }
+  function ownerDistributionHtml(title, map, labelFn) {
+    var entries = Object.keys(map).map(function (k) { return [k, map[k]]; })
+      .sort(function (a, b) {
+        return (+a[0] || 0) - (+b[0] || 0) || b[1] - a[1];
+      }).slice(0, 12);
+    var max = entries.length ? Math.max.apply(null, entries.map(function (e) {
+      return e[1];
+    })) : 1;
+    return '<div class="card owner-dist"><h3 class="card-title">' + esc(title) +
+      "</h3>" + (entries.length ? entries.map(function (e) {
+        return '<div class="owner-dist-row"><span>' + esc(labelFn(e[0])) +
+          '</span><div class="bar-track"><div class="bar-fill" data-w="' +
+          Math.round(e[1] / max * 100) + '"></div></div><strong>' + e[1] +
+          "</strong></div>";
+      }).join("") : '<p class="muted-note">مفيش بيانات لسه.</p>') + "</div>";
+  }
+  function renderOwnerStats() {
+    var el = $("#owner-stats");
+    if (!el) return;
+    var st = Core.ownerStats(ownerUi.students, Date.now());
+    var cards = [
+      ["إجمالي الطلاب", st.total], ["جدد النهاردة", st.newToday],
+      ["جدد آخر أسبوع", st.newWeek], ["نشطين", st.active],
+      ["محظورين", st.blocked], ["متوسط أفضل درجة", st.avgBestPercent + "٪"],
+      ["متوسط آخر درجة", st.avgLastPercent + "٪"],
+      ["محاولات امتحان مرحلة", st.examAttempts],
+      ["محاولات محطات", st.stationAttempts],
+      ["محطات خلّصها الطلاب", st.stationDone],
+      ["متوسط درجة المحطات", st.avgStationPercent + "٪"]
+    ];
+    el.innerHTML = '<div class="owner-stats-grid">' + cards.map(function (c) {
+      return '<div class="owner-stat"><div class="owner-stat-num">' + esc(c[1]) +
+        '</div><div class="owner-stat-label">' + esc(c[0]) + "</div></div>";
+    }).join("") + "</div>" +
+      ownerDistributionHtml("توزيع المحطات الحالية", st.byStation, function (n) {
+        return "المحطة " + n;
+      }) +
+      ownerDistributionHtml("توزيع المراحل", st.byGrade, function (g) {
+        return gradeLabel(g) || g;
+      });
+    animateBars(el);
+    stagger(el.querySelector(".owner-stats-grid"));
+  }
+  function ownerStudentCardHtml(student) {
+    var isOldOwner = Core.isAdminEmail(CONFIG, student.email);
+    return '<button type="button" class="owner-student-card' +
+      (student.uid === ownerUi.selectedUid ? " selected" : "") +
+      '" data-owner-student="' + esc(student.uid) + '">' +
+      (student.photo
+        ? '<img class="owner-student-photo" src="' + esc(student.photo) + '" alt="">'
+        : '<span class="student-avatar" aria-hidden="true">' +
+          esc((student.fullName || "ط").charAt(0)) + "</span>") +
+      '<span class="owner-student-main"><strong>' +
+      esc(student.fullName || "طالب من غير اسم") + "</strong>" +
+      '<span class="owner-student-meta"><span dir="ltr">' +
+      esc(student.studentCode || "لسه ما صدرش كود") + "</span> · " +
+      esc(student.gradeLabel || gradeLabel(student.grade)) +
+      " · المحطة الحالية " + (student.stationCurrent || 1) +
+      " · خلّص " + (student.stationDoneCount || 0) +
+      (student.stationAttemptsCount
+        ? " · آخر محطة " + (student.stationLastPercent || 0) + "٪" : "") +
+      "</span>" +
+      '<span class="owner-student-meta ltr">' + esc(student.email || "") +
+      "</span></span>" +
+      (isOldOwner
+        ? '<span class="status-tag status-progress">ملف طالب قديم للمالك</span>'
+        : student.blocked
+          ? '<span class="status-tag status-overdue">محظور</span>'
+          : '<span class="status-tag status-done">نشط</span>') +
+      "</button>";
+  }
+  function renderOwnerStudentList() {
+    var el = $("#owner-student-list");
+    if (!el) return;
+    var list = Core.filterOwnerStudents(ownerUi.students, {
+      query: ownerUi.query, grade: ownerUi.grade,
+      station: ownerUi.station === "all" ? 0 : +ownerUi.station,
+      status: ownerUi.status
+    });
+    var count = $("#owner-result-count");
+    if (count) {
+      count.textContent = "الظاهر: " + list.length + " من " +
+        ownerUi.students.length + " طالب";
+    }
+    el.innerHTML = list.length ? list.map(ownerStudentCardHtml).join("")
+      : '<div class="empty-state"><div class="big">مفيش طلاب مطابقين</div>' +
+        "جرّب بحث أو فلتر تاني.</div>";
+    el.querySelectorAll("[data-owner-student]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        renderOwnerStudentDetail(b.getAttribute("data-owner-student"), true);
+      });
+    });
+    stagger(el);
+  }
+  function ownerDetailItem(label, value) {
+    return '<div class="owner-detail-item"><span>' + esc(label) +
+      "</span><strong>" + esc(value == null || value === "" ? "—" : value) +
+      "</strong></div>";
+  }
+  function ownerHomeworkLabel(id) {
+    var parts = String(id).split("-");
+    var kind = parts[parts.length - 1];
+    return (kind === "lesson" ? "واجب الدرس" :
+            kind === "words" ? "واجب الكلمات" : id) +
+      " (" + (gradeLabel(parts[1] || "") || parts[1] || "") + ")";
+  }
+  function ownerFindStudent(uid) {
+    var found = null;
+    ownerUi.students.forEach(function (student) {
+      if (student.uid === uid) found = student;
+    });
+    return found;
+  }
+  function renderOwnerStudentDetail(uid, scroll) {
+    var panel = $("#owner-student-detail");
+    if (!panel) return;
+    var student = ownerFindStudent(uid);
+    ownerUi.selectedUid = student ? uid : "";
+    renderOwnerStudentList();
+    if (!student) { panel.innerHTML = ""; return; }
+    var stageResults = (student.examResults || []).slice().reverse();
+    var stationAttempts = (student.stationAttempts || []).slice().reverse();
+    var stationDone = student.stationDone || [];
+    var hw = student.homeworkStatus || {};
+    var isOldOwner = Core.isAdminEmail(CONFIG, student.email);
+    panel.innerHTML =
+      '<div class="card owner-detail-card anim-in" id="owner-detail-card">' +
+      '<div class="owner-detail-head">' +
+      (student.photo
+        ? '<img class="owner-detail-photo" src="' + esc(student.photo) + '" alt="">'
+        : '<span class="student-avatar owner-detail-avatar" aria-hidden="true">' +
+          esc((student.fullName || "ط").charAt(0)) + "</span>") +
+      "<div><h2>" + esc(student.fullName || "طالب من غير اسم") + "</h2>" +
+      '<div class="muted-note ltr">' + esc(student.email || "") + "</div>" +
+      '<span class="sidebar-code" dir="ltr">' +
+      esc(student.studentCode || "لسه ما صدرش كود") + "</span> " +
+      (student.blocked
+        ? '<span class="status-tag status-overdue">محظور</span>'
+        : '<span class="status-tag status-done">نشط</span>') +
+      (isOldOwner
+        ? ' <span class="status-tag status-progress">ده ملف طالب قديم لحساب مالك؛ تقدر تحذفه من تحت لو مش محتاجه</span>'
+        : "") +
+      "</div></div>" +
+      '<div class="owner-detail-grid">' +
+      ownerDetailItem("الاسم ثلاثيًا", student.fullName) +
+      ownerDetailItem("كود الطالب", student.studentCode || "لسه ما صدرش") +
+      ownerDetailItem("المرحلة", student.gradeLabel || gradeLabel(student.grade)) +
+      ownerDetailItem("المحافظة", student.governorate || "غير محددة") +
+      ownerDetailItem("المدينة / المركز", student.city || "غير محددة") +
+      ownerDetailItem("تاريخ التسجيل", fmtDateTime(student.registeredAt)) +
+      ownerDetailItem("آخر دخول", fmtDateTime(student.lastLoginAt)) +
+      ownerDetailItem("المحطة الحالية", student.stationCurrent || 1) +
+      ownerDetailItem("محطات خلّصها", student.stationDoneCount || 0) +
+      ownerDetailItem("محاولات محطات", student.stationAttemptsCount || 0) +
+      ownerDetailItem("سلسلة المذاكرة", (student.streakDays || 0) + " يوم") +
+      ownerDetailItem("إتقان الكلمات", (student.masteryPercent || 0) + "٪ (" +
+        (student.wordsKnown || 0) + " من " + (student.wordsTotal || 0) + ")") +
+      ownerDetailItem("دروس مكتملة", (student.lessonsDone || 0) + " من " +
+        (student.lessonsTotal || 0)) +
+      ownerDetailItem("هدف اليوم", (student.todayActivity || 0) + " من " +
+        (student.dailyGoal || 0) + " نشاط") +
+      ownerDetailItem("في بنك أخطائي", student.mistakesCount || 0) +
+      ownerDetailItem("كلمات مفضلة", student.favoritesCount || 0) +
+      "</div>" +
+
+      '<h3 class="owner-h">كل امتحانات المحطات اللي فاتت</h3>' +
+      (stationAttempts.length
+        ? '<div class="owner-table-wrap"><table class="owner-table"><thead><tr>' +
+          "<th>المحطة</th><th>النوع</th><th>الدرجة</th><th>النتيجة</th>" +
+          "<th>أخطاء الكلمات</th><th>التاريخ</th></tr></thead><tbody>" +
+          stationAttempts.map(function (a) {
+            return "<tr><td>المحطة " + (a.station || "") + "</td><td>" +
+              (a.examType === "teacher" ? "امتحان المستر" : "امتحان ذكي") +
+              " · محاولة " + (a.attemptNo || 1) + "</td><td>" +
+              (a.score || 0) + " من " + (a.total || 0) + " (" +
+              (a.percent || 0) + "٪)</td><td>" +
+              (a.passed ? "ناجح ✓" : "راسب") + "</td><td>" +
+              esc((a.wrongWords || []).join("، ") || "—") + "</td><td>" +
+              esc(fmtDateTime(a.at)) + "</td></tr>";
+          }).join("") + "</tbody></table></div>"
+        : "<p>لسه ما دخلش امتحانات محطات.</p>") +
+      '<h3 class="owner-h">المحطات المخلصة ودرجاتها</h3>' +
+      (stationDone.length
+        ? '<div class="owner-table-wrap"><table class="owner-table"><thead><tr>' +
+          "<th>المحطة</th><th>أفضل درجة</th><th>المحاولات</th><th>تاريخ النجاح</th>" +
+          "</tr></thead><tbody>" + stationDone.map(function (d) {
+            return "<tr><td>المحطة " + (d.station || "") + "</td><td>" +
+              (d.bestPercent || 0) + "٪</td><td>" + (d.attempts || 0) +
+              "</td><td>" + esc(fmtDateTime(d.passedAt)) + "</td></tr>";
+          }).join("") + "</tbody></table></div>"
+        : "<p>لسه ما خلّصش أي محطة بنجاح.</p>") +
+
+      '<h3 class="owner-h">كل امتحانات المرحلة اللي فاتت</h3>' +
+      (student.examAttempts
+        ? "<p>محاولات: <strong>" + student.examAttempts +
+          "</strong> · أفضل: <strong>" + (student.bestExamPercent || 0) +
+          "٪</strong> · آخر: <strong>" + (student.lastExamScore || 0) +
+          " من " + (student.lastExamTotal || 0) + " (" +
+          (student.lastExamPercent || 0) + "٪)</strong></p>"
+        : "<p>لسه ما دخلش امتحانات مرحلة.</p>") +
+      (stageResults.length
+        ? '<div class="owner-table-wrap"><table class="owner-table"><thead><tr>' +
+          "<th>الامتحان</th><th>الدرجة</th><th>النسبة</th><th>التاريخ</th>" +
+          "</tr></thead><tbody>" + stageResults.map(function (r) {
+            return "<tr><td>" + esc(r.title || r.examId) + "</td><td>" +
+              (r.score || 0) + " من " + (r.total || 0) + "</td><td>" +
+              (r.percent || 0) + "٪</td><td>" + esc(fmtDateTime(r.at)) +
+              "</td></tr>";
+          }).join("") + "</tbody></table></div>"
+        : "") +
+
+      '<h3 class="owner-h">الواجبات والتقدم</h3>' +
+      "<p>اتسلّم: <strong>" + (student.homeworkSubmitted || 0) + " من " +
+      (student.homeworkTotal || 0) + "</strong> · سلسلة مذاكرة: <strong>" +
+      (student.streakDays || 0) + " يوم</strong></p>" +
+      (Object.keys(hw).length
+        ? "<ul class=\"owner-hw-list\">" + Object.keys(hw).map(function (id) {
+            return "<li>" + esc(ownerHomeworkLabel(id)) + ": <strong>" +
+              (hw[id] === "submitted" ? "اتسلّم ✓" : "جاري") + "</strong></li>";
+          }).join("") + "</ul>"
+        : "<p>مفيش حالة واجبات محفوظة لسه.</p>") +
+
+      '<h3 class="owner-h">تحكم المحطات</h3>' +
+      (student.stationAdminUnlock
+        ? "<p>مفتوح له لحد المحطة " + student.stationAdminUnlock + " من المالك.</p>" : "") +
+      (student.stationPassPercent
+        ? "<p>حد نجاحه الخاص: " + student.stationPassPercent + "٪.</p>" : "") +
+      '<label class="field-label" for="owner-station-unlock">فتح محطة للطالب لحد رقم</label>' +
+      '<input id="owner-station-unlock" type="number" min="0" max="100" value="' +
+      (student.stationAdminUnlock || 0) + '">' +
+      '<label class="field-label" for="owner-station-pass">حد نجاح خاص بالطالب ٪ (0 = الافتراضي 70)</label>' +
+      '<input id="owner-station-pass" type="number" min="0" max="100" value="' +
+      (student.stationPassPercent || 0) + '">' +
+      '<div class="owner-actions">' +
+      '<button class="btn-primary btn-gold" id="owner-station-save">حفظ تحكم المحطات</button>' +
+      '<button class="btn-danger-outline" id="owner-station-reset">تصفير تقدم المحطات</button></div>' +
+
+      '<h3 class="owner-h">تعديل بيانات الطالب</h3>' +
+      '<label class="field-label" for="owner-edit-name">الاسم ثلاثيًا</label>' +
+      '<input id="owner-edit-name" type="text" value="' + esc(student.fullName || "") + '">' +
+      '<label class="field-label" for="owner-edit-grade">المرحلة</label>' +
+      '<select id="owner-edit-grade">' + DATA.grades.map(function (g) {
+        return '<option value="' + g.id + '"' +
+          (student.grade === g.id ? " selected" : "") + ">" + esc(g.label) +
+          "</option>";
+      }).join("") + "</select>" +
+      '<label class="field-label" for="owner-edit-gov">المحافظة</label>' +
+      '<select id="owner-edit-gov"><option value="">غير محددة</option>' +
+      Core.GOVERNORATES.map(function (g) {
+        return '<option value="' + esc(g) + '"' +
+          (student.governorate === g ? " selected" : "") + ">" + esc(g) +
+          "</option>";
+      }).join("") + "</select>" +
+      '<label class="field-label" for="owner-edit-city">المدينة / المركز</label>' +
+      '<input id="owner-edit-city" type="text" value="' + esc(student.city || "") + '">' +
+      '<div class="owner-actions">' +
+      '<button class="btn-primary btn-gold" id="owner-edit-save">حفظ التعديلات</button>' +
+      '<button class="btn-ghost" id="owner-block-toggle">' +
+      (student.blocked ? "فك الحظر" : "حظر الطالب") + "</button>" +
+      '<button class="btn-danger-outline" id="owner-student-delete">حذف ملف الطالب</button>' +
+      "</div></div>";
+    $("#owner-station-save").addEventListener("click", function () {
+      ownerSaveStationAdmin(student);
+    });
+    $("#owner-station-reset").addEventListener("click", function () {
+      ownerResetStationProgress(student);
+    });
+    $("#owner-edit-save").addEventListener("click", function () {
+      ownerSaveStudentEdit(student);
+    });
+    $("#owner-block-toggle").addEventListener("click", function () {
+      ownerToggleBlock(student);
+    });
+    $("#owner-student-delete").addEventListener("click", function () {
+      ownerDeleteStudent(student);
+    });
+    if (scroll) {
+      var card = $("#owner-detail-card");
+      if (card && card.scrollIntoView) {
+        card.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth",
+                              block: "start" });
+      }
+    }
+  }
+  function ownerAfterStudentMutation(message, uid) {
+    toast(message);
+    return loadOwnerStudents().then(function () {
+      renderOwnerStats();
+      renderOwnerStudentList();
+      if (uid) renderOwnerStudentDetail(uid, false);
+    });
+  }
+  function ownerSaveStationAdmin(student) {
+    var unlock = Math.max(0, Math.min(100,
+      Math.floor(+$("#owner-station-unlock").value || 0)));
+    var pass = Math.max(0, Math.min(100,
+      Math.floor(+$("#owner-station-pass").value || 0)));
+    ownerPatchStudent(student.uid, {
+      stationAdminUnlock: ownerIntField(unlock),
+      stationPassPercent: ownerIntField(pass)
+    }).then(function () {
+      return ownerAfterStudentMutation(
+        "اتحفظ تحكم محطات " + (student.fullName || "الطالب") +
+        "، وهيتطبق أول ما يفتح التطبيق.", student.uid);
+    }).catch(function () { toast("معرفناش نحفظ تحكم المحطات. جرّب تاني."); });
+  }
+  function ownerResetStationProgress(student) {
+    if (!window.confirm("تصفير تقدم محطات " + (student.fullName || "الطالب") +
+        "؟ هيمسح محاولاته ودرجات محطاته ويرجع للمحطة الأولى أول ما يفتح التطبيق.")) {
+      return;
+    }
+    ownerPatchStudent(student.uid, {
+      stationResetAt: { timestampValue: new Date().toISOString() },
+      stationAdminUnlock: ownerIntField(0),
+      stationCurrent: ownerIntField(1),
+      stationDoneCount: ownerIntField(0),
+      stationAttemptsCount: ownerIntField(0),
+      stationLastPercent: ownerIntField(0),
+      stationDone: { arrayValue: { values: [] } },
+      stationAttempts: { arrayValue: { values: [] } }
+    }).then(function () {
+      return ownerAfterStudentMutation(
+        "اتصفّر تقدم محطات " + (student.fullName || "الطالب") + ".", student.uid);
+    }).catch(function () { toast("معرفناش نصفّر تقدم المحطات. جرّب تاني."); });
+  }
+  function ownerSaveStudentEdit(student) {
+    var name = $("#owner-edit-name").value.trim();
+    if (Core.validateFullName(name).ok !== true) {
+      toast("اكتب الاسم ثلاثيًا على الأقل.");
+      return;
+    }
+    var grade = $("#owner-edit-grade").value;
+    ownerPatchStudent(student.uid, {
+      fullName: ownerStrField(name), grade: ownerStrField(grade),
+      gradeLabel: ownerStrField(gradeLabel(grade)),
+      governorate: ownerStrField($("#owner-edit-gov").value),
+      city: ownerStrField($("#owner-edit-city").value.trim())
+    }).then(function () {
+      return ownerAfterStudentMutation("اتحفظت تعديلات " + name + ".", student.uid);
+    }).catch(function () { toast("معرفناش نحفظ التعديلات. جرّب تاني."); });
+  }
+  function ownerToggleBlock(student) {
+    var next = !student.blocked;
+    ownerPatchStudent(student.uid, {
+      blocked: { booleanValue: next },
+      blockedAt: { timestampValue: new Date().toISOString() },
+      blockedBy: ownerStrField(state.owner ? state.owner.email : "")
+    }).then(function () {
+      return ownerAfterStudentMutation(next
+        ? "اتحظر " + (student.fullName || "الطالب") + "، والتطبيق هيعرض له رسالة الوقف."
+        : "اتفك حظر " + (student.fullName || "الطالب") + ".", student.uid);
+    }).catch(function () { toast("معرفناش نغيّر حالة الحظر. جرّب تاني."); });
+  }
+  function ownerDeleteStudent(student) {
+    if (!window.confirm("حذف ملف الطالب «" + (student.fullName || "") + "» (" +
+        (student.studentCode || "من غير كود") +
+        ") ودرجاته وواجباته من المنصة نهائيًا؟ حساب Google نفسه مش هيتمسح، والإجراء ده مش بيتراجع.")) {
+      return;
+    }
+    ownerFetch("/students/" + encodeURIComponent(student.uid), { method: "DELETE" })
+      .then(function () {
+        if (student.studentCode) {
+          return ownerFetch("/codes/" + encodeURIComponent(student.studentCode),
+                            { method: "DELETE" }).catch(function () {});
+        }
+      }).then(function () {
+        ownerUi.selectedUid = "";
+        $("#owner-student-detail").innerHTML = "";
+        return ownerAfterStudentMutation("اتمسح ملف الطالب من المنصة.", "");
+      }).catch(function () { toast("معرفناش نمسح ملف الطالب. جرّب تاني."); });
+  }
+  // ---- إدارة امتحانات محطات المستر من جوه التطبيق ----
+  function ownerStationTitle(n) {
+    var meta = stationMeta(n);
+    return meta ? "المحطة " + n + " — " + meta.titleAr : "المحطة " + n;
+  }
+  function renderOwnerExamList() {
+    var el = $("#owner-exam-list");
+    if (!el) return;
+    if (ownerUi.examsError) {
+      el.innerHTML = '<div class="feedback no">' + esc(ownerUi.examsError) + "</div>";
+      return;
+    }
+    if (!ownerUi.exams.length) {
+      el.innerHTML = '<p class="muted-note">لسه مفيش امتحانات مستر منشورة لأي محطة، ' +
+        "فكل الطلاب بيمتحنوا الامتحان الذكي التلقائي. انشر أول امتحان من تحت.</p>";
+      return;
+    }
+    el.innerHTML = ownerUi.exams.map(function (exam) {
+      return '<div class="owner-exam-row"><div><strong>' +
+        esc(ownerStationTitle(exam.station)) + "</strong> — " + esc(exam.title || "") +
+        '<div class="muted-note">' +
+        (exam.mode === "manual"
+          ? "أسئلة يدوية: " + ((exam.questions || []).length) + " سؤال"
+          : "من كلمات المحطة: " + (exam.questionCount || 20) + " سؤال" +
+            ((exam.wordKeys || []).length
+              ? " من " + exam.wordKeys.length + " كلمة مختارة" : " عشوائي")) +
+        " · " + (exam.durationMin || 15) + " دقيقة · النجاح من " +
+        (exam.passPercent || 70) + "٪ · " +
+        (exam.published ? "منشور للطلاب ✓" : "مسودة (مش منشور)") +
+        (exam.updatedBy ? " · آخر تعديل: " + esc(exam.updatedBy) : "") +
+        '</div></div><div class="owner-actions">' +
+        '<button class="btn-ghost" data-owner-exam-edit="' + exam.station + '">تعديل</button>' +
+        '<button class="btn-danger-outline" data-owner-exam-delete="' + exam.station +
+        '">حذف</button></div></div>';
+    }).join("");
+    el.querySelectorAll("[data-owner-exam-edit]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        ownerEditExam(+b.getAttribute("data-owner-exam-edit"));
+      });
+    });
+    el.querySelectorAll("[data-owner-exam-delete]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        ownerDeleteExam(+b.getAttribute("data-owner-exam-delete"));
+      });
+    });
+  }
+  function ownerExamWords() {
+    return Core.stationWords(DATA, ownerUi.examStation);
+  }
+  function renderOwnerExamWords() {
+    var box = $("#owner-se-words");
+    var count = $("#owner-se-words-count");
+    if (!box || !count) return;
+    var words = ownerExamWords();
+    var q = Core.normalizeAr(ownerUi.examWordQuery || "");
+    var shown = words.filter(function (w) {
+      return !q || Core.normalizeAr(w.word).indexOf(q) !== -1 ||
+             Core.normalizeAr(w.meaning).indexOf(q) !== -1;
+    }).slice(0, 160);
+    var picked = Object.keys(ownerUi.pickedWords).filter(function (k) {
+      return ownerUi.pickedWords[k];
+    }).length;
+    count.textContent = words.length
+      ? "كلمات المحطة: " + words.length + " · مختار: " + picked +
+        (picked ? " (الأسئلة هتيجي من المختار بس)"
+                : " (من غير اختيار الأسئلة عشوائية من المحطة كلها)")
+      : "المحطة دي كلماتها لسه ما اتستوردتش، فالأسئلة اليدوية بس هي المتاحة لها دلوقتي.";
+    box.innerHTML = shown.map(function (w) {
+      var key = w.word.toLowerCase();
+      return '<button type="button" class="owner-word-pick' +
+        (ownerUi.pickedWords[key] ? " picked" : "") +
+        '" data-owner-word="' + esc(key) + '"><span class="ltr">' +
+        esc(w.word) + "</span> · " + esc(w.meaning) + "</button>";
+    }).join("") || '<span class="muted-note">مفيش كلمات مطابقة.</span>';
+    box.querySelectorAll("[data-owner-word]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var key = b.getAttribute("data-owner-word");
+        ownerUi.pickedWords[key] = !ownerUi.pickedWords[key];
+        renderOwnerExamWords();
+      });
+    });
+  }
+  function renderOwnerExamMode() {
+    var manual = ownerUi.examMode === "manual";
+    var manualBox = $("#owner-se-manual-box");
+    var wordsBox = $("#owner-se-words-box");
+    if (manualBox) manualBox.hidden = !manual;
+    if (wordsBox) wordsBox.hidden = manual;
+    if (!manual) renderOwnerExamWords();
+    else ownerUpdateManualCount();
+  }
+  function ownerUpdateManualCount() {
+    var el = $("#owner-se-manual-count");
+    var input = $("#owner-se-manual");
+    if (!el || !input) return;
+    var parsed = Core.parseManualQuestions(input.value);
+    el.textContent = parsed.questions.length
+      ? "أسئلة سليمة: " + parsed.questions.length +
+        (parsed.errors.length ? " · أخطاء: " + parsed.errors.join(" ") : "")
+      : (parsed.errors.join(" ") || "اكتب الأسئلة بالصيغة اللي فوق.");
+  }
+  function ownerResetExamForm() {
+    ownerUi.pickedWords = {};
+    ownerUi.examMode = "words";
+    ownerUi.examWordQuery = "";
+    var fields = { "owner-se-title": "", "owner-se-mode": "words",
+      "owner-se-count": 20, "owner-se-duration": 15, "owner-se-pass": 70,
+      "owner-se-manual": "", "owner-se-word-search": "" };
+    Object.keys(fields).forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.value = fields[id];
+    });
+    var published = $("#owner-se-published");
+    if (published) published.checked = true;
+    var error = $("#owner-se-error");
+    if (error) error.hidden = true;
+    var title = $("#owner-exam-form-title");
+    if (title) title.textContent = "امتحان محطة جديد";
+    renderOwnerExamMode();
+  }
+  function ownerEditExam(n) {
+    var exam = null;
+    ownerUi.exams.forEach(function (e) { if (e.station === n) exam = e; });
+    if (!exam) return;
+    ownerUi.examStation = n;
+    ownerUi.examMode = exam.mode === "manual" ? "manual" : "words";
+    ownerUi.pickedWords = {};
+    (exam.wordKeys || []).forEach(function (k) {
+      ownerUi.pickedWords[String(k).toLowerCase()] = true;
+    });
+    $("#owner-se-station").value = String(n);
+    $("#owner-se-title").value = exam.title || "";
+    $("#owner-se-mode").value = ownerUi.examMode;
+    $("#owner-se-count").value = exam.questionCount || 20;
+    $("#owner-se-duration").value = exam.durationMin || 15;
+    $("#owner-se-pass").value = exam.passPercent || 70;
+    $("#owner-se-published").checked = exam.published === true;
+    $("#owner-se-manual").value = Core.manualQuestionsToText(exam.questions || []);
+    $("#owner-exam-form-title").textContent =
+      "تعديل امتحان " + ownerStationTitle(n);
+    renderOwnerExamMode();
+    var card = $("#owner-exams-card");
+    if (card && card.scrollIntoView) card.scrollIntoView({ behavior: "smooth" });
+  }
+  function ownerSaveExam() {
+    var error = $("#owner-se-error");
+    function fail(msg) { error.textContent = msg; error.hidden = false; }
+    error.hidden = true;
+    var station = ownerUi.examStation;
+    if (station < 1 || station > 100) { fail("اختر المحطة الأول."); return; }
+    var questions = [], wordKeys = [];
+    if (ownerUi.examMode === "manual") {
+      var parsed = Core.parseManualQuestions($("#owner-se-manual").value);
+      if (parsed.errors.length) { fail(parsed.errors.join(" ")); return; }
+      if (!parsed.questions.length) {
+        fail("اكتب سؤالًا واحدًا على الأقل بالصيغة المطلوبة.");
+        return;
+      }
+      questions = parsed.questions;
+    } else {
+      if (!ownerExamWords().length) {
+        fail("المحطة دي كلماتها لسه ما اتستوردتش. اختر الأسئلة اليدوية أو محطة جاهزة.");
+        return;
+      }
+      wordKeys = Object.keys(ownerUi.pickedWords).filter(function (k) {
+        return ownerUi.pickedWords[k];
+      });
+    }
+    var exam = {
+      station: station,
+      title: $("#owner-se-title").value.trim() ||
+        "امتحان " + ownerStationTitle(station),
+      mode: ownerUi.examMode,
+      questionCount: Math.max(1, Math.min(60, +$("#owner-se-count").value || 20)),
+      durationMin: Math.max(1, Math.min(180, +$("#owner-se-duration").value || 15)),
+      passPercent: Math.max(1, Math.min(100, +$("#owner-se-pass").value || 70)),
+      published: $("#owner-se-published").checked,
+      wordKeys: wordKeys, questions: questions
+    };
+    ownerFetch("/stationExams/station-" + station, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: Core.teacherExamFields(
+        exam, state.owner ? state.owner.email : "") })
+    }).then(function () {
+      toast((exam.published ? "اتنشر امتحان " : "اتحفظت مسودة امتحان ") +
+            ownerStationTitle(station) + ".");
+      return loadOwnerExams();
+    }).then(renderOwnerExamList)
+      .catch(function () {
+        fail("معرفناش نحفظ الامتحان. اتأكد إن قواعد Firestore المنشورة فيها stationExams وجرّب تاني.");
+      });
+  }
+  function ownerDeleteExam(n) {
+    if (!window.confirm("حذف امتحان " + ownerStationTitle(n) +
+        "؟ الطلاب هيرجعوا للامتحان الذكي التلقائي في المحطة دي.")) return;
+    ownerFetch("/stationExams/station-" + n, { method: "DELETE" })
+      .then(function () {
+        toast("اتحذف امتحان " + ownerStationTitle(n) + ".");
+        return loadOwnerExams();
+      }).then(renderOwnerExamList)
+      .catch(function () { toast("معرفناش نحذف الامتحان. جرّب تاني."); });
+  }
+  function renderOwnerDashboard() {
+    if (!isOwnerMode()) { nav("home"); return; }
+    renderOwnerChrome();
+    var body = $("#owner-body");
+    var o = state.owner;
+    body.innerHTML =
+      '<div class="owner-welcome card-navy">' +
+      (o.photo ? '<img class="owner-home-photo" src="' + esc(o.photo) + '" alt="">'
+               : '<div class="student-avatar owner-avatar" aria-hidden="true">' +
+                 esc((o.displayName || "م").charAt(0)) + "</div>") +
+      "<div class=\"owner-welcome-main\"><h2>أهلًا بيك يا مالك كنوز" +
+      (o.displayName ? "، " + esc(o.displayName) : "") + "</h2>" +
+      '<p><span class="ltr owner-email-line">' + esc(o.email) + "</span>" +
+      "دي داشبوردك جوه التطبيق، " +
+      "وتصفحك لباقي الأقسام معاينة طالب منفصلة.</p></div></div>" +
+      '<div class="station-tabs" role="group" aria-label="أقسام داشبورد المالك">' +
+      '<button class="chip' + (ownerUi.tab === "students" ? " active" : "") +
+      '" data-owner-tab="students">الطلاب</button>' +
+      '<button class="chip' + (ownerUi.tab === "exams" ? " active" : "") +
+      '" data-owner-tab="exams">امتحانات المحطات</button>' +
+      '<button class="chip" id="owner-refresh">تحديث البيانات</button></div>' +
+
+      '<div id="owner-students-panel"' +
+      (ownerUi.tab === "students" ? "" : " hidden") + ">" +
+      '<div id="owner-status"></div><div id="owner-stats"></div>' +
+      '<div class="card"><h2 class="card-title">كل الطلاب</h2>' +
+      '<div class="search-box"><input id="owner-search" type="search" ' +
+      'placeholder="ابحث بالاسم أو الكود KZ-XXXXXX أو الإيميل…" value="' +
+      esc(ownerUi.query) + '" aria-label="بحث عن طالب"></div>' +
+      '<div class="owner-filters">' +
+      '<select id="owner-filter-grade" aria-label="فلترة بالمرحلة">' +
+      '<option value="all">كل المراحل</option>' + DATA.grades.map(function (g) {
+        return '<option value="' + g.id + '"' +
+          (ownerUi.grade === g.id ? " selected" : "") + ">" + esc(g.label) +
+          "</option>";
+      }).join("") + "</select>" +
+      '<select id="owner-filter-station" aria-label="فلترة بالمحطة الحالية">' +
+      '<option value="all">كل المحطات</option>' +
+      DATA.stations.map(function (st) {
+        return '<option value="' + st.n + '"' +
+          (String(ownerUi.station) === String(st.n) ? " selected" : "") +
+          ">المحطة الحالية " + st.n + "</option>";
+      }).join("") + "</select>" +
+      '<select id="owner-filter-status" aria-label="فلترة بالحالة">' +
+      '<option value="all"' + (ownerUi.status === "all" ? " selected" : "") +
+      ">كل الحالات</option>" +
+      '<option value="active"' + (ownerUi.status === "active" ? " selected" : "") +
+      ">نشطين</option>" +
+      '<option value="blocked"' + (ownerUi.status === "blocked" ? " selected" : "") +
+      ">محظورين</option></select></div>" +
+      '<p class="muted-note" id="owner-result-count"></p>' +
+      '<div id="owner-student-list"></div></div>' +
+      '<div id="owner-student-detail"></div></div>' +
+
+      '<div id="owner-exams-panel"' +
+      (ownerUi.tab === "exams" ? "" : " hidden") + ">" +
+      '<div class="card" id="owner-exams-card">' +
+      '<h2 class="card-title">امتحانات محطات كنوز (امتحان المستر)</h2>' +
+      "<p>انشر امتحانًا رسميًا لأي محطة من هنا، وهيظهر للطالب كامتحان المحطة بدل " +
+      "الامتحان الذكي التلقائي. لو مفيش امتحان منشور، التطبيق بيولّد امتحانًا ذكيًا " +
+      "من كلمات المحطة ونتيجته بتوصلك برضه.</p>" +
+      '<div id="owner-exam-list"></div>' +
+      '<h3 class="owner-h" id="owner-exam-form-title">امتحان محطة جديد</h3>' +
+      '<label class="field-label" for="owner-se-station">المحطة</label>' +
+      '<select id="owner-se-station">' + DATA.stations.map(function (st) {
+        return '<option value="' + st.n + '"' +
+          (ownerUi.examStation === st.n ? " selected" : "") + ">المحطة " + st.n +
+          " — " + esc(st.titleAr) +
+          (Array.isArray(st.words) && st.words.length
+            ? " (" + st.words.length + " كلمة)" : " (قريبًا)") + "</option>";
+      }).join("") + "</select>" +
+      '<label class="field-label" for="owner-se-title">عنوان الامتحان</label>' +
+      '<input id="owner-se-title" type="text" placeholder="مثال: امتحان المحطة الأولى">' +
+      '<label class="field-label" for="owner-se-mode">نوع الأسئلة</label>' +
+      '<select id="owner-se-mode">' +
+      '<option value="words"' + (ownerUi.examMode === "words" ? " selected" : "") +
+      ">من كلمات المحطة (اختيار كلمات أو عشوائي)</option>" +
+      '<option value="manual"' + (ownerUi.examMode === "manual" ? " selected" : "") +
+      ">أسئلة يدوية اختيار من متعدد</option></select>" +
+      '<label class="field-label" for="owner-se-count">عدد الأسئلة</label>' +
+      '<input id="owner-se-count" type="number" min="1" max="60" value="20">' +
+      '<label class="field-label" for="owner-se-duration">الزمن (دقيقة)</label>' +
+      '<input id="owner-se-duration" type="number" min="1" max="180" value="15">' +
+      '<label class="field-label" for="owner-se-pass">حد النجاح ٪</label>' +
+      '<input id="owner-se-pass" type="number" min="1" max="100" value="70">' +
+      '<div id="owner-se-words-box">' +
+      '<label class="field-label" for="owner-se-word-search">اختيار كلمات من المحطة (اختياري)</label>' +
+      '<input id="owner-se-word-search" type="search" placeholder="ابحث في كلمات المحطة…" value="' +
+      esc(ownerUi.examWordQuery) + '">' +
+      '<p class="muted-note" id="owner-se-words-count"></p>' +
+      '<div id="owner-se-words" class="owner-word-picker"></div></div>' +
+      '<div id="owner-se-manual-box" hidden>' +
+      '<label class="field-label" for="owner-se-manual">الأسئلة اليدوية</label>' +
+      '<p class="muted-note">كل سؤال: سطر السؤال، وبعده الاختيارات كل اختيار في سطر، ' +
+      "وحط نجمة * قبل الإجابة الصحيحة. وافصل بين الأسئلة بسطر فيه --- بس. " +
+      "سطر يبدأ بـ «شرح:» اختياري بعد الاختيارات.</p>" +
+      '<textarea id="owner-se-manual" rows="10" placeholder="ما معنى كلمة go؟"></textarea>' +
+      '<p class="muted-note" id="owner-se-manual-count"></p></div>' +
+      '<label class="fav-toggle"><input type="checkbox" id="owner-se-published" checked>' +
+      "<span>منشور للطلاب (من غير نشر يفضل مسودة والطالب يمتحن الامتحان الذكي)</span></label>" +
+      '<p class="form-error" id="owner-se-error" role="alert" hidden></p>' +
+      '<div class="owner-actions">' +
+      '<button class="btn-primary btn-gold" id="owner-se-save">حفظ الامتحان</button>' +
+      '<button class="btn-ghost" id="owner-se-reset">امتحان جديد / تفريغ</button>' +
+      "</div></div></div>";
+    body.querySelectorAll("[data-owner-tab]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        ownerUi.tab = b.getAttribute("data-owner-tab");
+        renderOwnerDashboard();
+      });
+    });
+    $("#owner-refresh").addEventListener("click", loadOwnerData);
+    $("#owner-search").addEventListener("input", function () {
+      ownerUi.query = this.value;
+      renderOwnerStudentList();
+    });
+    $("#owner-filter-grade").addEventListener("change", function () {
+      ownerUi.grade = this.value;
+      renderOwnerStudentList();
+    });
+    $("#owner-filter-station").addEventListener("change", function () {
+      ownerUi.station = this.value;
+      renderOwnerStudentList();
+    });
+    $("#owner-filter-status").addEventListener("change", function () {
+      ownerUi.status = this.value;
+      renderOwnerStudentList();
+    });
+    $("#owner-se-station").addEventListener("change", function () {
+      ownerUi.examStation = +this.value || 1;
+      ownerUi.pickedWords = {};
+      renderOwnerExamWords();
+    });
+    $("#owner-se-mode").addEventListener("change", function () {
+      ownerUi.examMode = this.value;
+      renderOwnerExamMode();
+    });
+    $("#owner-se-word-search").addEventListener("input", function () {
+      ownerUi.examWordQuery = this.value;
+      renderOwnerExamWords();
+    });
+    $("#owner-se-manual").addEventListener("input", ownerUpdateManualCount);
+    $("#owner-se-save").addEventListener("click", ownerSaveExam);
+    $("#owner-se-reset").addEventListener("click", ownerResetExamForm);
+    renderOwnerStatus();
+    renderOwnerStats();
+    renderOwnerStudentList();
+    renderOwnerExamList();
+    renderOwnerExamMode();
+    if (ownerUi.selectedUid) renderOwnerStudentDetail(ownerUi.selectedUid, false);
+    if (!ownerUi.loaded && !ownerUi.loading) loadOwnerData();
+  }
+
   // ---- حسابي ----
   function renderAccount() {
     renderStudentCards();
     applyTheme();
+    var owner = isOwnerMode();
+    var ownerBox = $("#account-owner");
+    if (ownerBox) {
+      ownerBox.innerHTML = owner
+        ? '<div class="card owner-account-card">' +
+          '<h2 class="card-title">داشبورد مالك كنوز</h2>' +
+          "<p>تابع كل طالب واسمه وكوده وامتحاناته اللي فاتت وتقدمه، وتحكم في " +
+          "محطاته وحسابه، وانشر امتحانات المحطات من جوه التطبيق.</p>" +
+          '<button class="btn-primary btn-gold" id="account-owner-dashboard">' +
+          "افتح داشبورد المالك</button>" +
+          '<p class="muted-note">إنت مش مسجل كطالب: مفيش كود طالب ولا ملف طالب ' +
+          "باسمك، وتصفحك لباقي التطبيق معاينة منفصلة.</p>" +
+          '<button class="btn-ghost" id="account-owner-logout" ' +
+          'style="width:100%;margin-top:10px">تسجيل خروج المالك</button></div>'
+        : "";
+      if (owner) {
+        $("#account-owner-dashboard").addEventListener("click", function () {
+          nav("owner");
+        });
+        $("#account-owner-logout").addEventListener("click", logoutStudent);
+      }
+    }
+    $("#account-code-card").hidden = owner;
+    $("#account-student-data-card").hidden = owner;
+    $("#reset-progress").hidden = owner;
     var prof = state.profile;
-    $("#account-sub").textContent = !prof
-      ? "لسه ما سجّلتش بياناتك."
+    $("#account-sub").textContent = owner
+      ? "حساب مالك كنوز وداشبورده، ومعاينة طالب منفصلة."
+      : !prof
+        ? "لسه ما سجّلتش بياناتك."
       : prof.provider === "google"
         ? "مسجل بحساب Google، وملفك بيتحفظ على المنصة."
         : "تسجيل تجريبي على الجهاز — بياناتك على موبايلك بس. سجّل بحساب Google عشان ملفك يتحفظ على المنصة.";
@@ -2826,7 +3935,7 @@
       return '<div class="attribution-row"><span class="en">' + esc(w.word) + "</span>" +
         '<span class="by">' + esc(w.audioBy || "") + " · " + esc(w.audioLicense || "") + "</span></div>";
     }).join("");
-    var v = "0.5";
+    var v = "0.6";
     if (window.KonozAndroid && typeof window.KonozAndroid.getVersionName === "function") {
       try { v = window.KonozAndroid.getVersionName() || v; } catch (e) { /* الافتراضي */ }
     }
@@ -2858,6 +3967,13 @@
   $("#dict-fav-only").addEventListener("change", renderDictionary);
   $("#exam-start").addEventListener("click", startExam);
   $("#account-save").addEventListener("click", function () {
+    if (isOwnerMode()) return;
+    if (Core.isAdminEmail(CONFIG, $("#account-email").value)) {
+      var adminErr = $("#account-error");
+      adminErr.textContent = "حساب مالك كنوز بيسجل بحساب Google نفسه وبيدخل وضع المالك، مش كطالب.";
+      adminErr.hidden = false;
+      return;
+    }
     var old = state.profile || {};
     var v = Core.validateRegistration({
       fullName: $("#account-name").value,
@@ -2918,6 +4034,10 @@
   });
 
   // ---- v0.3: ربط السايدبار والثيم والتسجيل ----
+  var ownerPreviewBtn = $("#owner-preview-dashboard");
+  if (ownerPreviewBtn) ownerPreviewBtn.addEventListener("click", function () {
+    nav("owner");
+  });
   $("#menu-btn").addEventListener("click", openSidebar);
   $("#sidebar-close").addEventListener("click", closeSidebar);
   $("#sidebar-backdrop").addEventListener("click", closeSidebar);
@@ -2965,7 +4085,7 @@
   });
 
   // ---- التحديث داخل التطبيق (أندرويد عبر الجسر، آيفون PWA عبر Service Worker) ----
-  var CURRENT_VERSION_CODE = 6;
+  var CURRENT_VERSION_CODE = 7;
   var updateInfo = null;      // {version, versionCode, notes, sha256}
   var updateState = "none";   // none | available | downloading | ready | pwa
   function seenUpdateVc() {
@@ -3141,15 +4261,19 @@
   // الواجهة تظهر حتى لو أي مكوّن جانبي فشل قبلها.
   try { applyTheme(); } catch (e) { /* الثيم لا يمنع الفتح */ }
   try { renderStudentCards(); } catch (e) { /* تجاهل */ }
-  if (state.profile && state.profile.blocked) showBlockedOverlay();
-  if (state.profile) {
+  if (!isOwnerMode() && state.profile && state.profile.blocked) showBlockedOverlay();
+  if (!isOwnerMode() && state.profile) {
     // آخر دخول يتحدّث مع كل فتح (لملف الطالب والداشبورد).
     state.profile.lastLoginAt = Date.now();
     saveState();
     syncProfileToCloud();
   }
   try { route(); } catch (e) { show("home"); }
-  if (state.profile) {
+  if (isOwnerMode()) {
+    state.owner.lastLoginAt = Date.now();
+    saveState();
+  }
+  if (!isOwnerMode() && state.profile) {
     // جدولة التذكير تفضل متزامنة مع اختيار الطالب، وتنبيه داخل التطبيق
     // لو معاد المذاكرة عدى ولسه ما ذاكرش (بديل الآيفون الصادق).
     try {
@@ -3160,7 +4284,7 @@
     } catch (e) { /* التذكير لا يعطل الفتح */ }
     try { checkReminderOnOpen(); } catch (e) { /* تجاهل */ }
   }
-  if (!state.profile) {
+  if (!state.profile && !isOwnerMode()) {
     // بوابة أول فتح (أو ترقية من نسخة قديمة): الاسم والمرحلة القدام
     // يتمليوا جاهزين، والتقدم والمفضلة والأخطاء زي ما هما.
     try { showRegisterGate({}); } catch (e) { hideRegisterGate(); }
