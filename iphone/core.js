@@ -1,6 +1,6 @@
-// KONOZ v1.1 — pure logic: stage-targeted teacher exams, owner
-// completion notifications + ranked students/results, on top of v0.9
-// owner/teacher word edits + locked student stage + dictionary.
+// KONOZ v1.4 — pure logic: two-page registration with mandatory Arabic
+// triple name, student notifications/announcements, teacher-exams-only
+// section data, home search, on top of v1.3/v1.2/v1.1.
 var KonozCore = (function () {
   "use strict";
 
@@ -144,14 +144,32 @@ var KonozCore = (function () {
     return isStage(grade) ? grade : "";
   }
   function nameParts(name) {
-    return String(name || "").trim().split(/\s+/).filter(function (x) { return x.length >= 2; });
+    return String(name || "").trim().split(/\s+/).filter(Boolean);
+  }
+  // v1.4: الاسم ثلاثي بالعربي إجباري (طلب كريم): 3 كلمات عربية على
+  // الأقل، وكل كلمة حروف عربية بس (من غير إنجليزي/أرقام/رموز).
+  // التشكيل والتطويل مقبولين وبيتشالوا من القيمة المحفوظة.
+  var ARABIC_WORD = /^[\u0621-\u064A\u0671-\u06D3]+$/;
+  function cleanArabicWord(w) {
+    return String(w || "").replace(/[\u064B-\u0652\u0640]/g, "");
   }
   function validateFullName(name) {
-    var parts = nameParts(name);
-    if (parts.length >= 3) return { ok: true, value: parts.join(" "), parts: parts.length, error: "" };
-    return { ok: false, value: String(name || "").trim(), parts: parts.length,
-      error: "اكتب اسمك ثلاثيًا على الأقل (الاسم الأول واسم الأب واسم العيلة)، زي: أحمد محمد علي." };
+    var rawParts = nameParts(name);
+    var parts = rawParts.map(cleanArabicWord);
+    var value = parts.join(" ");
+    var nonArabic = parts.some(function (w) { return !ARABIC_WORD.test(w); });
+    if (nonArabic) {
+      return { ok: false, value: value, parts: parts.length,
+        error: "اكتب اسمك بالعربي بس، ثلاثيًا (الاسم الأول واسم الأب واسم العيلة)، زي: أحمد محمد علي. الإنجليزي والأرقام مش مقبولين." };
+    }
+    var valid = parts.filter(function (w) { return w.length >= 2; });
+    if (valid.length >= 3 && valid.length === parts.length) {
+      return { ok: true, value: value, parts: parts.length, error: "" };
+    }
+    return { ok: false, value: value, parts: valid.length,
+      error: "اكتب اسمك ثلاثيًا بالعربي على الأقل (الاسم الأول واسم الأب واسم العيلة)، زي: أحمد محمد علي." };
   }
+  function isArabicTripleName(name) { return validateFullName(name).ok; }
   function validateEmail(email) {
     var v = String(email || "").trim().toLowerCase();
     var ok = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
@@ -182,10 +200,26 @@ var KonozCore = (function () {
       blocked: input.blocked === true
     } };
   }
+  // تنقية ملف محفوظ: طالب قديم اسمه مش عربي ثلاثي يفضل ملفه وتقدمه
+  // زي ما هما (التطبيق يطلب استكمال الاسم مرة واحدة)، فالاسم هنا
+  // ما يبوّظش الملف كله. التحقق الصارم في validateRegistration بس.
   function sanitizeProfile(raw) {
     if (!raw || typeof raw !== "object") return null;
-    var v = validateRegistration(raw);
-    return v.ok ? v.profile : null;
+    var email = validateEmail(raw.email);
+    if (!email.ok || !isStage(raw.grade)) return null;
+    var name = typeof raw.fullName === "string"
+      ? raw.fullName.trim().replace(/\s+/g, " ").slice(0, 120) : "";
+    if (!name) return null;
+    return { fullName: name, email: email.value, grade: raw.grade,
+      photo: typeof raw.photo === "string" ? raw.photo : "",
+      provider: raw.provider === "google" ? "google" : "local",
+      uid: typeof raw.uid === "string" ? raw.uid : "",
+      registeredAt: typeof raw.registeredAt === "number" ? raw.registeredAt : 0,
+      lastLoginAt: typeof raw.lastLoginAt === "number" ? raw.lastLoginAt : 0,
+      studentCode: normalizeStudentCode(raw.studentCode),
+      governorate: isGovernorate(raw.governorate) ? raw.governorate : "",
+      city: typeof raw.city === "string" ? raw.city.trim().slice(0, 60) : "",
+      blocked: raw.blocked === true };
   }
   function resolveTheme(pref, systemDark) {
     if (pref === "dark") return "dark";
@@ -294,7 +328,12 @@ var KonozCore = (function () {
           examType: str(a.examType), examId: str(a.examId),
           attemptNo: num(a.attemptNo), at: ts(a.at),
           durationSec: num(a.durationSec),
-          wrongWords: { arrayValue: { values: (a.wrongWords || []).slice(0, 40).map(str) } }
+          wrongWords: { arrayValue: { values: (a.wrongWords || []).slice(0, 40).map(str) } },
+          wrongDetails: { arrayValue: { values: (a.wrongDetails || []).slice(0, 60).map(function (d) {
+            return { mapValue: { fields: {
+              q: str(d.q), your: str(d.your), correct: str(d.correct),
+              why: str(d.why), word: str(d.word) } } };
+          }) } }
         } } };
       }) } };
       // حقول تحكم المدير: التطبيق يعيد كتابتها زي ما قرأها من المنصة بس،
@@ -431,6 +470,35 @@ var KonozCore = (function () {
     return !!clean && isAdminEmail(config, clean.email);
   }
 
+  function sanitizeNotifReadIds(raw) {
+    if (!Array.isArray(raw)) return [];
+    var seen = {}, out = [];
+    raw.forEach(function (id) {
+      if (typeof id === "string" && id && id.length <= 160 && !seen[id]) {
+        seen[id] = true; out.push(id);
+      }
+    });
+    return out.slice(-300);
+  }
+  // v1.4 مسار Google: أندرويد أصلي، آيفون/آيباد (Safari أو PWA مثبّتة)
+  // تحويل redirect على طول لأن popup بيقف/بيتبلوك هناك، وباقي الويب
+  // popup مع بديل تحويل لو اتبلوك.
+  function googleSignInMode(opts) {
+    opts = opts || {};
+    if (opts.android) return "android";
+    var ua = String(opts.userAgent || "");
+    var ios = /iPhone|iPad|iPod/i.test(ua) ||
+      (/Macintosh/i.test(ua) && (+opts.maxTouchPoints || 0) > 1);
+    if (ios || opts.standalone) return "redirect";
+    return "popup";
+  }
+  var SHARE_URL = "https://kareemahmed22.github.io/konoz/";
+  function shareAppText() {
+    return "تطبيق كنوز مع مستر خالد الباز.. العلم كنز 📚\n" +
+      "قاموس المستر 100 محطة وامتحانات وواجبات ومتابعة تقدمك في مكان واحد.\n" +
+      "نزّله من هنا (أندرويد وآيفون): " + SHARE_URL;
+  }
+
   function defaultState() {
     return { name: "", grade: "", favorites: [], completed: [],
              quizAttempts: 0, bestScore: null, lastScore: null,
@@ -439,6 +507,7 @@ var KonozCore = (function () {
              examResults: [], homework: {}, activityDays: [],
              dailyCounts: {}, dailyGoal: 10,
              reminder: { enabled: false, hour: 19, minute: 0 },
+             notifReadIds: [],
              stations: defaultStationProgress() };
   }
 
@@ -512,6 +581,7 @@ var KonozCore = (function () {
     s.dailyCounts = sanitizeDailyCounts(raw.dailyCounts);
     s.dailyGoal = sanitizeDailyGoal(raw.dailyGoal);
     s.reminder = sanitizeReminder(raw.reminder);
+    s.notifReadIds = sanitizeNotifReadIds(raw.notifReadIds);
     s.stations = sanitizeStationProgress(raw.stations);
     return s;
   }
@@ -890,8 +960,16 @@ var KonozCore = (function () {
       masteryPercent: percentOf(fs.known, fs.total),
       lessonsDone: doneLessons, lessonsTotal: gradeLessons.length,
       lessonsPercent: percentOf(doneLessons, gradeLessons.length),
-      exams: examSummary(s.examResults),
-      examResults: s.examResults.slice(),
+      exams: examSummary(s.examResults.concat(
+        (s.stations && s.stations.attempts || []).map(function (a) {
+          return { score: a.score, total: a.total, percent: a.percent,
+                   at: a.at };
+        }))),
+      examResults: s.examResults.concat(
+        (s.stations && s.stations.attempts || []).map(function (a) {
+          return { score: a.score, total: a.total, percent: a.percent,
+                   at: a.at };
+        })).sort(function (a, b) { return (a.at || 0) - (b.at || 0); }),
       homework: homeworkSummary(data, grade, s.homework),
       streak: streakDays(s.activityDays, date || new Date()),
       studiedToday: s.activityDays.indexOf(todayKey) !== -1,
@@ -956,6 +1034,23 @@ var KonozCore = (function () {
     return { attempts: [], adminUnlockThrough: 0, adminPassPercent: 0,
              adminResetAt: 0, resetAppliedAt: 0 };
   }
+  // تفاصيل غلطات المحاولة (سؤال/إجابتك/الصح/الشرح) عشان الطالب يراجعها
+  // من سجل امتحاناته والمالك يشوفها في الداشبورد.
+  function sanitizeWrongDetails(raw) {
+    if (!Array.isArray(raw)) return [];
+    var out = [];
+    raw.slice(0, 60).forEach(function (d) {
+      if (!d || typeof d !== "object") return;
+      var q = typeof d.q === "string" ? d.q.trim().slice(0, 500) : "";
+      if (!q) return;
+      out.push({ q: q,
+        your: typeof d.your === "string" ? d.your.slice(0, 200) : "",
+        correct: typeof d.correct === "string" ? d.correct.slice(0, 200) : "",
+        why: typeof d.why === "string" ? d.why.slice(0, 500) : "",
+        word: typeof d.word === "string" ? d.word.slice(0, 80) : "" });
+    });
+    return out;
+  }
   function sanitizeStationAttempt(a) {
     if (!a || typeof a !== "object") return null;
     var station = Math.floor(+a.station || 0);
@@ -974,7 +1069,8 @@ var KonozCore = (function () {
       durationSec: Math.max(0, Math.floor(+a.durationSec || 0)),
       wrongWords: Array.isArray(a.wrongWords)
         ? a.wrongWords.filter(function (w) { return typeof w === "string"; })
-            .slice(0, 40).map(function (w) { return w.slice(0, 80); }) : [] };
+            .slice(0, 40).map(function (w) { return w.slice(0, 80); }) : [],
+      wrongDetails: sanitizeWrongDetails(a.wrongDetails) };
   }
   function sanitizeStationProgress(raw) {
     var out = defaultStationProgress();
@@ -2163,6 +2259,167 @@ var KonozCore = (function () {
         rows: result.rows, pending: result.pending };
     });
   }
+
+  // ---- v1.4: إعلانات المالك/المستر + إشعارات الطالب ----
+  // مجموعة announcements في Firestore: المالك ينشر إعلانًا (امتحان/
+  // واجب/عام) لمرحلة أو الكل، ونشر امتحان محطة بيولّد إعلان امتحان
+  // تلقائيًا بمعرف ثابت لجولة النشر. الطالب المسجل يقرأ الإعلانات
+  // والتطبيق يفلتر بمرحلته؛ الامتحان نفسه محمي بقواعده زي ما هو.
+  var ANNOUNCEMENT_TYPES = ["exam", "homework", "general"];
+  function sanitizeAnnouncement(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    var id = typeof raw.id === "string" ? raw.id.trim().slice(0, 120) : "";
+    var title = typeof raw.title === "string" ? raw.title.trim().slice(0, 160) : "";
+    if (!id || !title ||
+        !/^[A-Za-z0-9][A-Za-z0-9_-]{2,119}$/.test(id)) return null;
+    var station = Math.floor(+raw.station || 0);
+    return { id: id,
+      type: ANNOUNCEMENT_TYPES.indexOf(raw.type) !== -1 ? raw.type : "general",
+      title: title,
+      body: typeof raw.body === "string" ? raw.body.trim().slice(0, 600) : "",
+      targetStages: sanitizeTargetStages(raw.targetStages),
+      station: (station >= 1 && station <= 100) ? station : 0,
+      homeworkId: typeof raw.homeworkId === "string"
+        ? raw.homeworkId.trim().slice(0, 80) : "",
+      createdAt: (typeof raw.createdAt === "number" && raw.createdAt > 0)
+        ? raw.createdAt : 0,
+      createdBy: typeof raw.createdBy === "string"
+        ? raw.createdBy.trim().toLowerCase().slice(0, 120) : "" };
+  }
+  function sanitizeAnnouncements(raw) {
+    var seen = {}, out = [];
+    (Array.isArray(raw) ? raw : []).forEach(function (a) {
+      var clean = sanitizeAnnouncement(a);
+      if (clean && !seen[clean.id]) { seen[clean.id] = true; out.push(clean); }
+    });
+    return out.sort(function (a, b) { return b.createdAt - a.createdAt; })
+      .slice(0, 100);
+  }
+  function announcementVisibleToStage(ann, stage) {
+    var clean = sanitizeAnnouncement(ann);
+    if (!clean) return false;
+    return !clean.targetStages.length ||
+      clean.targetStages.indexOf(stage) !== -1;
+  }
+  function announcementFromDoc(doc) {
+    if (!doc || !doc.fields) return null;
+    var f = doc.fields;
+    function str(k) { return (f[k] && typeof f[k].stringValue === "string") ? f[k].stringValue : ""; }
+    return sanitizeAnnouncement({
+      id: String(doc.name || "").split("/").pop() || str("id"),
+      type: str("type"), title: str("title"), body: str("body"),
+      targetStages: ((f.targetStages && f.targetStages.arrayValue &&
+        f.targetStages.arrayValue.values) || []).map(function (v) {
+          return v.stringValue || ""; }),
+      station: parseInt(f.station && f.station.integerValue, 10) || 0,
+      homeworkId: str("homeworkId"),
+      createdAt: f.createdAt && f.createdAt.timestampValue
+        ? Date.parse(f.createdAt.timestampValue) || 0 : 0,
+      createdBy: str("createdBy") });
+  }
+  function announcementFields(ann, adminEmail) {
+    var clean = sanitizeAnnouncement(ann) || {};
+    return {
+      type: firestoreValue(clean.type || "general"),
+      title: firestoreValue(clean.title || ""),
+      body: firestoreValue(clean.body || ""),
+      targetStages: firestoreValue(clean.targetStages || []),
+      station: firestoreValue(clean.station || 0),
+      homeworkId: firestoreValue(clean.homeworkId || ""),
+      createdAt: { timestampValue: new Date(
+        clean.createdAt > 0 ? clean.createdAt : Date.now()).toISOString() },
+      createdBy: firestoreValue(adminEmail || clean.createdBy || "")
+    };
+  }
+  // إعلان امتحان تلقائي عند نشر امتحان محطة: معرف ثابت لجولة النشر
+  // فتعديل الامتحان المنشور ما يكررش الإشعار، وإعادة النشر تعمل جديد.
+  function examAnnouncement(exam) {
+    var clean = sanitizeTeacherExam(exam);
+    if (!clean || !clean.published) return null;
+    var at = clean.publishedAt > 0 ? clean.publishedAt : Date.now();
+    return sanitizeAnnouncement({
+      id: "exam-station-" + clean.station + "-" + at,
+      type: "exam",
+      title: "امتحان جديد من المستر: " + clean.title,
+      body: "المستر نشر امتحان المحطة " + clean.station + " لمرحلتك (" +
+        targetStagesLabel(clean) + "). ادخل امتحن ودرجتك وغلطاتك بشرحها " +
+        "هيتحفظوا في سجل امتحاناتك.",
+      targetStages: clean.targetStages, station: clean.station,
+      createdAt: at, createdBy: clean.updatedBy || "" });
+  }
+  // إشعارات الطالب: إعلانات موجهة لمرحلته + واجباته المنتظرة، بحالة
+  // قراءة محلية (readIds). الأحدث فوق.
+  function buildStudentNotifications(opts) {
+    opts = opts || {};
+    var read = {};
+    sanitizeNotifReadIds(opts.readIds).forEach(function (id) { read[id] = true; });
+    var out = [];
+    sanitizeAnnouncements(opts.announcements).forEach(function (a) {
+      if (!announcementVisibleToStage(a, opts.grade)) return;
+      var id = "ann:" + a.id;
+      out.push({ id: id, kind: a.type, title: a.title, body: a.body,
+        at: a.createdAt, station: a.station, homeworkId: a.homeworkId,
+        read: !!read[id] });
+    });
+    var hwState = sanitizeHomeworkState(opts.homeworkState);
+    (opts.homeworkDefs || []).forEach(function (def) {
+      if (!def || def.grade !== opts.grade) return;
+      var entry = hwState[def.id] || {};
+      if (entry.status === "submitted") return;
+      var id = "hw:" + def.id;
+      out.push({ id: id, kind: "homework",
+        title: "واجب منتظرك: " + def.title,
+        body: entry.dueAt
+          ? "موعد التسليم: " + new Date(entry.dueAt).toLocaleString("ar-EG")
+          : "افتح واجباتك وابدأه.",
+        at: entry.assignedAt || 0, station: 0, homeworkId: def.id,
+        read: !!read[id] });
+    });
+    return out.sort(function (a, b) { return b.at - a.at; }).slice(0, 100);
+  }
+  // امتحانات المستر اللي تظهر في سكشن الامتحانات: أحدث إعلان امتحان
+  // لكل محطة موجه لمرحلة الطالب (السكشن فاضي من غيرها).
+  function teacherExamsForStage(announcements, grade) {
+    var byStation = {};
+    sanitizeAnnouncements(announcements).forEach(function (a) {
+      if (a.type !== "exam" || !a.station) return;
+      if (!announcementVisibleToStage(a, grade)) return;
+      if (!byStation[a.station] ||
+          a.createdAt > byStation[a.station].createdAt) {
+        byStation[a.station] = a;
+      }
+    });
+    return Object.keys(byStation).map(function (k) { return byStation[k]; })
+      .sort(function (a, b) { return b.createdAt - a.createdAt; });
+  }
+  // ---- v1.4: بحث الرئيسية (كلمات + محطات + دروس) ----
+  function homeSearch(data, dictWords, query, limit) {
+    var q = normalizeAr(query);
+    var max = Math.max(1, Math.min(30, Math.floor(+limit || 12)));
+    if (!q || (q.length < 2 && !/^[0-9]+$/.test(q))) {
+      return { words: [], stations: [], lessons: [] };
+    }
+    var words = (dictWords || []).filter(function (w) {
+      return normalizeAr(w.word).indexOf(q) !== -1 ||
+             normalizeAr(w.meaning).indexOf(q) !== -1;
+    }).slice(0, max);
+    var stations = ((data && data.stations) || []).filter(function (st) {
+      return normalizeAr(st.titleAr).indexOf(q) !== -1 ||
+             normalizeAr(st.titleEn).indexOf(q) !== -1 ||
+             String(st.n) === String(query || "").trim();
+    }).slice(0, 6).map(function (st) {
+      return { n: st.n, titleAr: st.titleAr, titleEn: st.titleEn,
+               group: st.group || "" };
+    });
+    var lessons = ((data && data.lessons) || []).filter(function (l) {
+      return normalizeAr(l.titleAr).indexOf(q) !== -1 ||
+             normalizeAr(l.title).indexOf(q) !== -1;
+    }).slice(0, 6).map(function (l) {
+      return { id: l.id, titleAr: l.titleAr, title: l.title, grade: l.grade };
+    });
+    return { words: words, stations: stations, lessons: lessons };
+  }
+
   function attemptKey(student, attempt) {
     return String(student.uid || student.email || "") + ":" +
       attempt.station + ":" + attempt.at + ":" + attempt.attemptNo;
@@ -2348,7 +2605,21 @@ var KonozCore = (function () {
     examResultsRanked: examResultsRanked,
     examStageProgress: examStageProgress,
     generateOwnerNotifications: generateOwnerNotifications,
-    sanitizeOwnerNotifications: sanitizeOwnerNotifications
+    sanitizeOwnerNotifications: sanitizeOwnerNotifications,
+    isArabicTripleName: isArabicTripleName,
+    sanitizeNotifReadIds: sanitizeNotifReadIds,
+    googleSignInMode: googleSignInMode,
+    SHARE_URL: SHARE_URL, shareAppText: shareAppText,
+    sanitizeWrongDetails: sanitizeWrongDetails,
+    sanitizeAnnouncement: sanitizeAnnouncement,
+    sanitizeAnnouncements: sanitizeAnnouncements,
+    announcementVisibleToStage: announcementVisibleToStage,
+    announcementFromDoc: announcementFromDoc,
+    announcementFields: announcementFields,
+    examAnnouncement: examAnnouncement,
+    buildStudentNotifications: buildStudentNotifications,
+    teacherExamsForStage: teacherExamsForStage,
+    homeSearch: homeSearch
   };
 })();
 if (typeof module !== "undefined" && module.exports) { module.exports = KonozCore; }

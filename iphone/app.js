@@ -1,12 +1,9 @@
-// KONOZ v1.3 — إصلاح بطاقة الطالب في داشبورد المالك (كانت مضغوطة في
-// عمود ضيق بيكسّر الاسم والإيميل) وإعادة بنائها صفوفًا بميدالية مركز
-// وشيبس وشريط درجة وإيميل سطر واحد، فوق v1.2 UI مبهر وداشبورد أسهل (نظرة سريعة
-// وإجراءات سريعة وتبويبات واضحة وتأكيدات أنيقة بدل confirm النظامي).
-// فوق v1.1 اللوجو الرسمي في كل مكان + امتحان المستر يتوجه لمراحل محددة (غير المستهدف ما
-// يشوفوش وياخد الذكي)، وإشعارات مالك بإكمال مرحلة امتحانها عند فتح
-// التطبيق/التحقق (من غير دفع فوري والتطبيق مقفول)، وترتيب الطلاب
-// ونتائج كل امتحان من الأعلى للأقل بمراكز. فوق تعديل كلمات v0.9
-// وقفل مرحلة الطالب وقاموس المحطات ووضع المالك.
+// KONOZ v1.4 — تسجيل صفحتين (متابعة Google ثم الاسم الثلاثي بالعربي
+// إجباري وباقي البيانات، والقدامى يستكملوا اسمهم مرة واحدة من غير ما
+// بياناتهم تضيع، والمالك يتخطى الصفحتين)، جرس إشعارات طالب (امتحان/
+// واجب/إعلان المستر لمرحلته)، سكشن امتحانات فاضي من العينة لامتحانات
+// المستر المنشورة بس بدرجة وغلطات بشرحها وسجل محاولات، ورئيسية أبسط
+// ببحث ومشاركة وجرس وبطاقة المحطة الحالية. فوق v1.3 بطاقة الطالب.
 // نطق كلمات المحطات تسجيل بشري حر بيتنزّل عند الطلب، لا نطق جهاز.
 (function () {
   "use strict";
@@ -58,6 +55,8 @@
     about: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".6" fill="currentColor"/></svg>',
     speaker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.5 9.5 0 0 1 0 13"/></svg>',
     star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9l-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z"/></svg>',
+    bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg>',
+    share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>',
     starFill: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9l-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z"/></svg>'
   };
 
@@ -397,7 +396,10 @@
     if (sidebarOpen) { closeSidebar(); return true; }
     if (!$("#register-gate").hidden) return true;
     if (!$("#blocked-overlay").hidden) return true;
-    if (typeof examRun !== "undefined" && examRun) { quitStageExam(); return true; }
+    if (!$("#notif-panel").hidden) { closeNotifPanel(); return true; }
+    if (typeof stationExamRun !== "undefined" && stationExamRun) {
+      stopStationExamTimer(); stationExamRun = null; nav("exams"); return true;
+    }
     if (typeof homeworkRun !== "undefined" && homeworkRun) {
       homeworkRun = null; nav("homework"); return true;
     }
@@ -414,6 +416,8 @@
   var registerLockEmail = "";
   var pendingGoogle = null; // {email, displayName, photo, uid, registeredAt} بعد نجاح Google
   var localFallbackShown = false; // المحلي يظهر بس لو Google فشل/غير متاح
+  var pendingLegacyProfile = null; // طالب قديم يستكمل اسمه العربي مرة واحدة
+  var registerStep = 1;
   function googleConfigured() { return Core.firebaseConfigured(CONFIG); }
   function isAndroidApp() {
     return !!(window.KonozAndroid && typeof window.KonozAndroid.signInWithGoogle === "function");
@@ -425,14 +429,54 @@
     var b = $("#register-google");
     if (b) b.disabled = !!busy;
   }
-  // إظهار نموذج الاسم الثلاثي والمرحلة: بعد نجاح Google (local=false)
-  // أو كاحتياطي تجريبي موسوم لو Google فشل/غير متاح (local=true).
+  // v1.4: التسجيل صفحتين. صفحة 1 لوجو + متابعة Google بس، وصفحة 2
+  // الاسم الثلاثي بالعربي إجباري وبعده باقي البيانات. الانتقال
+  // بأنيميشن انزلاق ناعم (يحترم تقليل الحركة في CSS).
+  function setRegisterStep(step) {
+    registerStep = step;
+    var s1 = $("#register-step-1"), s2 = $("#register-step-2");
+    if (s1) s1.hidden = step !== 1;
+    if (s2) s2.hidden = step !== 2;
+    var label = $("#register-step-label");
+    if (label) label.textContent = "خطوة " + step + " من 2";
+    var d1 = $("#register-dot-1"), d2 = $("#register-dot-2");
+    if (d1) d1.classList.toggle("active", step >= 1);
+    if (d2) d2.classList.toggle("active", step >= 2);
+    var card = document.querySelector(".register-card");
+    if (card) {
+      card.classList.remove("step-enter");
+      void card.offsetWidth;
+      card.classList.add("step-enter");
+    }
+    var gate = $("#register-gate");
+    if (gate) gate.scrollTop = 0;
+  }
+  function updateNameHint() {
+    var hint = $("#register-name-hint");
+    if (!hint) return;
+    var v = Core.validateFullName($("#register-name").value);
+    if (!$("#register-name").value.trim()) {
+      hint.textContent = "ثلاث كلمات بالعربي: الاسم الأول واسم الأب واسم العيلة.";
+      hint.classList.remove("ok", "bad");
+    } else if (v.ok) {
+      hint.textContent = "تمام، اسمك ثلاثي بالعربي ✓";
+      hint.classList.add("ok"); hint.classList.remove("bad");
+    } else {
+      hint.textContent = v.error;
+      hint.classList.add("bad"); hint.classList.remove("ok");
+    }
+  }
+  // الانتقال لصفحة 2: بعد نجاح Google (local=false) أو كاحتياطي
+  // تجريبي موسوم لو Google فشل/غير متاح (local=true).
   function showRegisterForm(local) {
-    localFallbackShown = !!local && !pendingGoogle;
-    $("#register-form").hidden = false;
+    localFallbackShown = !!local && !pendingGoogle && !pendingLegacyProfile;
     $("#register-local-divider").hidden = !localFallbackShown;
     $("#register-local-tag").hidden = !localFallbackShown;
-    $("#register-email").readOnly = !!pendingGoogle;
+    $("#register-email").readOnly = !!pendingGoogle || !!pendingLegacyProfile;
+    var back = $("#register-back");
+    if (back) back.hidden = !localFallbackShown;
+    setRegisterStep(2);
+    updateNameHint();
   }
   function googleFailed(msg) {
     setGoogleBusy(false);
@@ -470,14 +514,19 @@
   function showRegisterGate(prefill) {
     prefill = prefill || {};
     pendingGoogle = null;
+    pendingLegacyProfile = null;
     localFallbackShown = false;
     setGoogleBusy(false);
-    $("#register-form").hidden = true;
     $("#register-local-divider").hidden = true;
     $("#register-local-tag").hidden = true;
     $("#register-email").value = prefill.email || "";
     $("#register-email").readOnly = false;
-    $("#register-name").value = prefill.fullName || state.name || "";
+    // الاسم الجاهز يتعرض بس لو عربي ثلاثي أصلًا أو طالب قديم بيكمله.
+    var preName = prefill.fullName || state.name || "";
+    $("#register-name").value =
+      (Core.isArabicTripleName(preName) || prefill.legacyName ||
+       state.name) ? preName : "";
+    updateNameHint();
     registerStage = prefill.grade || state.grade || "";
     registerStageLocked = !!(prefill.lockGrade && Core.isStage(registerStage));
     registerLockEmail = registerStageLocked
@@ -487,13 +536,51 @@
     $("#register-city").value = prefill.city ||
       (state.profile && state.profile.city) || "";
     registerError("");
+    $("#register-step2-title").textContent = "بياناتك";
+    $("#register-step2-sub").textContent =
+      "اكتب اسمك ثلاثيًا بالعربي وكمّل بياناتك.";
+    $("#register-submit").textContent = "إتمام التسجيل";
     $("#register-google-note").textContent = googleConfigured()
-      ? "ده المسار الأساسي: سجّل بجوجل وبعدين أكّد اسمك ثلاثيًا ومرحلتك، وملفك هيتحفظ على المنصة."
-      : "تسجيل Google غير متاح دلوقتي، فالتسجيل الاحتياطي على الجهاز هيظهر تحت.";
+      ? (googleSignInMode() === "redirect"
+          ? "على آيفون هيفتح Google ويرجعك هنا تكمل بياناتك."
+          : "")
+      : "تسجيل Google غير متاح دلوقتي.";
     renderRegisterStages();
+    setRegisterStep(1);
     $("#register-gate").hidden = false;
     document.body.classList.add("gate-open");
-    if (!googleConfigured()) showRegisterForm(true);
+  }
+  // طالب قديم اسمه مش عربي ثلاثي: صفحة 2 على طول مرة واحدة، وكل
+  // بياناته وتقدمه وكوده ومرحلته زي ما هما.
+  function showLegacyNameGate() {
+    var prof = state.profile;
+    if (!prof || isOwnerMode()) return false;
+    if (Core.isArabicTripleName(prof.fullName)) return false;
+    showRegisterGate({ email: prof.email, fullName: prof.fullName,
+      grade: prof.grade, lockGrade: true, legacyName: true,
+      governorate: prof.governorate, city: prof.city });
+    pendingLegacyProfile = prof;
+    $("#register-step2-title").textContent = "كمّل اسمك ثلاثيًا بالعربي";
+    $("#register-step2-sub").textContent =
+      "مرة واحدة بس: اكتب اسمك ثلاثيًا بالعربي عشان المستر يعرفك. " +
+      "بياناتك وتقدمك وكودك ومرحلتك زي ما هما ومش هيضيع حاجة.";
+    $("#register-submit").textContent = "حفظ الاسم والمتابعة";
+    $("#register-email").readOnly = true;
+    showRegisterForm(false);
+    return true;
+  }
+  function googleSignInMode() {
+    var standalone = false;
+    try {
+      standalone = !!(window.matchMedia &&
+        window.matchMedia("(display-mode: standalone)").matches) ||
+        window.navigator.standalone === true;
+    } catch (e) { /* تجاهل */ }
+    return Core.googleSignInMode({
+      android: isAndroidApp(),
+      userAgent: window.navigator.userAgent || "",
+      maxTouchPoints: window.navigator.maxTouchPoints || 0,
+      standalone: standalone });
   }
   function hideRegisterGate() {
     $("#register-gate").hidden = true;
@@ -554,31 +641,38 @@
     if (profile.blocked) showBlockedOverlay();
     syncProfileToCloud();
     fetchWordEdits(true);
+    fetchAnnouncements(true);
     nav("home");
     renderHome();
     toast("أهلًا بيك يا " + profile.fullName.split(" ")[0] + " في كنوز، مرحلتك: " +
           gradeLabel(profile.grade) + ".");
   }
   function submitRegistration() {
-    if (!pendingGoogle && !localFallbackShown) {
-      registerError("سجّل بحساب Google الأول، ده المسار الأساسي.");
+    if (!pendingGoogle && !localFallbackShown && !pendingLegacyProfile) {
+      registerError("كمّل بحساب Google الأول من الصفحة الأولى.");
+      setRegisterStep(1);
       return;
     }
+    var legacy = pendingLegacyProfile;
     var input = {
       fullName: $("#register-name").value,
-      email: pendingGoogle ? pendingGoogle.email : $("#register-email").value,
+      email: pendingGoogle ? pendingGoogle.email
+        : legacy ? legacy.email : $("#register-email").value,
       // مرحلة مقفولة (طالب راجع): القيمة المسجلة هي اللي تتبعت مهما حصل.
       grade: registerStage,
-      photo: pendingGoogle ? pendingGoogle.photo : "",
-      provider: pendingGoogle ? "google" : "local",
-      uid: pendingGoogle ? pendingGoogle.uid : "",
-      registeredAt: pendingGoogle ? (pendingGoogle.registeredAt || 0) : 0,
+      photo: pendingGoogle ? pendingGoogle.photo : legacy ? legacy.photo : "",
+      provider: pendingGoogle ? "google" : legacy ? legacy.provider : "local",
+      uid: pendingGoogle ? pendingGoogle.uid : legacy ? legacy.uid : "",
+      registeredAt: pendingGoogle ? (pendingGoogle.registeredAt || 0)
+        : legacy ? (legacy.registeredAt || 0) : 0,
       governorate: $("#register-governorate").value,
       city: $("#register-city").value,
-      studentCode: pendingGoogle ? (pendingGoogle.studentCode || "") : "",
-      blocked: pendingGoogle ? pendingGoogle.blocked === true : false
+      studentCode: pendingGoogle ? (pendingGoogle.studentCode || "")
+        : legacy ? (legacy.studentCode || "") : "",
+      blocked: pendingGoogle ? pendingGoogle.blocked === true
+        : legacy ? legacy.blocked === true : false
     };
-    if (!pendingGoogle && Core.isAdminEmail(CONFIG, input.email)) {
+    if (!pendingGoogle && !legacy && Core.isAdminEmail(CONFIG, input.email)) {
       registerError("حساب مالك كنوز لازم يسجّل بحساب Google نفسه، مش بالتسجيل الاحتياطي على الجهاز.");
       return;
     }
@@ -590,11 +684,12 @@
       return;
     }
     registerError("");
+    pendingLegacyProfile = null;
     finishRegistration(v.profile);
   }
   function startGoogleSignIn() {
     if (!googleConfigured()) {
-      googleFailed("تسجيل Google غير متاح دلوقتي. تقدر تسجّل احتياطيًا على الجهاز تحت، وتقدمك هيتحفظ.");
+      googleFailed("تسجيل Google غير متاح دلوقتي. تقدر تسجّل احتياطيًا على الجهاز، وتقدمك هيتحفظ.");
       return;
     }
     registerError("");
@@ -603,7 +698,7 @@
     if (isAndroidApp()) {
       // أندرويد: Credential Manager الأصلي يرجّع ID token.
       try { window.KonozAndroid.signInWithGoogle(String(CONFIG.googleWebClientId || "")); }
-      catch (e) { googleFailed("معرفناش نفتح تسجيل Google. جرّب تاني أو سجّل احتياطيًا على الجهاز تحت."); }
+      catch (e) { googleFailed("معرفناش نفتح تسجيل Google. جرّب تاني أو سجّل احتياطيًا على الجهاز."); }
       return;
     }
     if (isWebApp()) {
@@ -611,20 +706,20 @@
       startWebGoogleSignIn();
       return;
     }
-    googleFailed("تسجيل Google غير متاح في البيئة دي. تقدر تسجّل احتياطيًا على الجهاز تحت، وتقدمك هيتحفظ.");
+    googleFailed("تسجيل Google غير متاح في البيئة دي. تقدر تسجّل احتياطيًا على الجهاز، وتقدمك هيتحفظ.");
   }
   // الجانب الأصلي يرجّع ID token، والويب يبادله مع Firebase Auth REST.
   window.onKonozGoogleCredential = function (json) {
     var cred = null;
     try { cred = JSON.parse(json || "null"); } catch (e) { cred = null; }
     if (!cred || !cred.idToken) {
-      googleFailed("تسجيل Google ما كملش. جرّب تاني أو سجّل احتياطيًا على الجهاز تحت.");
+      googleFailed("تسجيل Google ما كملش. جرّب تاني أو سجّل احتياطيًا على الجهاز.");
       return;
     }
     exchangeGoogleToken(cred);
   };
   window.onKonozGoogleError = function (message) {
-    googleFailed(message || "تسجيل Google ما كملش. جرّب تاني أو سجّل احتياطيًا على الجهاز تحت.");
+    googleFailed(message || "تسجيل Google ما كملش. جرّب تاني أو سجّل احتياطيًا على الجهاز.");
   };
   // نجاح Google (أندرويد أو ويب): املأ الإيميل واعرض الاسم الثلاثي
   // والمرحلة، ولو الطالب مسجل قبل كده املأ بياناته من ملفه على المنصة.
@@ -637,14 +732,16 @@
     pendingGoogle = pending;
     setGoogleBusy(false);
     $("#register-email").value = pending.email;
-    if (!$("#register-name").value.trim() && pending.displayName) {
+    // اسم Google يتعرض بس لو عربي ثلاثي؛ غير كده الطالب يكتبه بنفسه.
+    if (!$("#register-name").value.trim() &&
+        Core.isArabicTripleName(pending.displayName)) {
       $("#register-name").value = pending.displayName;
     }
-    $("#register-google-note").textContent =
-      "اتسجلت بجوجل بنجاح. أكّد اسمك ثلاثيًا واختار مرحلتك ودوس «إتمام التسجيل» عشان ملفك يتحفظ على المنصة.";
+    $("#register-step2-sub").textContent =
+      "اتسجلت بجوجل بنجاح ✓ اكتب اسمك ثلاثيًا بالعربي وكمّل بياناتك.";
     registerError("");
     showRegisterForm(false);
-    toast("أهلًا بيك، فاضل الاسم الثلاثي والمرحلة.");
+    toast("أهلًا بيك، فاضل اسمك ثلاثيًا بالعربي ومرحلتك.");
     fetchExistingProfile(pending.uid, function (existing, reached) {
       if (!pendingGoogle || pendingGoogle.uid !== pending.uid) return;
       if (!existing) {
@@ -659,15 +756,19 @@
         return;
       }
       if (existing.registeredAt) pendingGoogle.registeredAt = existing.registeredAt;
-      if (existing.fullName) $("#register-name").value = existing.fullName;
+      if (existing.fullName) {
+        // طالب قديم اسمه مش عربي ثلاثي يكمّله هنا مرة واحدة.
+        $("#register-name").value = existing.fullName;
+        updateNameHint();
+      }
       if (Core.isStage(existing.grade)) {
         // طالب مسجل قبل كده: مرحلته من المنصة مقفولة في النموذج.
         registerStage = existing.grade;
         registerStageLocked = true;
         registerLockEmail = String(pending.email || "").toLowerCase();
         renderRegisterStages();
-        $("#register-google-note").textContent =
-          "أهلًا بيك من جديد. أكّد اسمك ثلاثيًا ودوس «إتمام التسجيل». مرحلتك المسجلة (" +
+        $("#register-step2-sub").textContent =
+          "أهلًا بيك من جديد. أكّد اسمك ثلاثيًا بالعربي ودوس «إتمام التسجيل». مرحلتك المسجلة (" +
           gradeLabel(existing.grade) + ") مقفولة، وتغييرها من المالك/المستر من الداشبورد بس.";
       }
       if (existing.photo && !pendingGoogle.photo) pendingGoogle.photo = existing.photo;
@@ -699,7 +800,7 @@
       })
     }).then(function (r) { return r.json(); }).then(function (data) {
       if (!data || !data.localId || !data.idToken) {
-        googleFailed("معرفناش نأكد حساب Google على المنصة. جرّب تاني أو سجّل احتياطيًا على الجهاز تحت.");
+        googleFailed("معرفناش نأكد حساب Google على المنصة. جرّب تاني أو سجّل احتياطيًا على الجهاز.");
         return;
       }
       saveAuth({ uid: data.localId, idToken: data.idToken,
@@ -712,7 +813,7 @@
         uid: data.localId, registeredAt: 0
       });
     }).catch(function () {
-      googleFailed("مفيش اتصال يكفي لتأكيد حساب Google. اتأكد من النت وجرّب تاني، أو سجّل احتياطيًا على الجهاز تحت.");
+      googleFailed("مفيش اتصال يكفي لتأكيد حساب Google. اتأكد من النت وجرّب تاني، أو سجّل احتياطيًا على الجهاز.");
     });
   }
   // ---- تسجيل Google على الويب (آيفون PWA): Firebase Auth الرسمي ----
@@ -752,7 +853,7 @@
   }
   function handleWebGoogleUser(user) {
     if (!user || !user.uid) {
-      googleFailed("تسجيل Google ما كملش. جرّب تاني أو سجّل احتياطيًا على الجهاز تحت.");
+      googleFailed("تسجيل Google ما كملش. جرّب تاني أو سجّل احتياطيًا على الجهاز.");
       return;
     }
     user.getIdToken().then(function (idToken) {
@@ -764,56 +865,75 @@
         photo: user.photoURL || "", uid: user.uid, registeredAt: 0
       });
     }).catch(function () {
-      googleFailed("معرفناش نأكد حساب Google على المنصة. جرّب تاني أو سجّل احتياطيًا على الجهاز تحت.");
+      googleFailed("معرفناش نأكد حساب Google على المنصة. جرّب تاني أو سجّل احتياطيًا على الجهاز.");
     });
   }
   function webGoogleError(err) {
     var code = err && err.code ? String(err.code) : "";
     if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request" ||
         code === "auth/user-cancelled") {
-      googleFailed("لغيت اختيار حساب Google. تقدر تجرب تاني أو تسجّل احتياطيًا على الجهاز تحت.");
+      googleFailed("لغيت اختيار حساب Google. تقدر تجرب تاني أو تسجّل احتياطيًا على الجهاز.");
     } else if (code === "auth/network-request-failed") {
-      googleFailed("مفيش اتصال يكفي لتسجيل Google. اتأكد من النت وجرّب تاني، أو سجّل احتياطيًا على الجهاز تحت.");
+      googleFailed("مفيش اتصال يكفي لتسجيل Google. اتأكد من النت وجرّب تاني، أو سجّل احتياطيًا على الجهاز.");
     } else if (code === "auth/unauthorized-domain") {
-      googleFailed("تسجيل Google غير مصرح من النطاق ده دلوقتي. سجّل احتياطيًا على الجهاز تحت.");
+      googleFailed("تسجيل Google غير مصرح من النطاق ده دلوقتي. سجّل احتياطيًا على الجهاز.");
     } else {
-      googleFailed("تسجيل Google ما كملش. جرّب تاني أو سجّل احتياطيًا على الجهاز تحت.");
+      googleFailed("تسجيل Google ما كملش. جرّب تاني أو سجّل احتياطيًا على الجهاز.");
     }
   }
   function startWebGoogleSignIn() {
     loadFirebaseAuth().then(function (auth) {
       var provider = new window.firebase.auth.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
+      // آيفون Safari / PWA مثبّتة: التحويل redirect من الأول، لأن
+      // popup بيقف أو بيتبلوك هناك. باقي المتصفحات popup أسرع.
+      if (googleSignInMode() === "redirect") {
+        try { sessionStorage.setItem(REDIRECT_KEY, "1"); } catch (e) { /* تجاهل */ }
+        try { localStorage.setItem(REDIRECT_KEY, "1"); } catch (e) { /* تجاهل */ }
+        toast("هنفتح Google وترجع هنا تكمل بياناتك…");
+        return auth.signInWithRedirect(provider);
+      }
       return auth.signInWithPopup(provider).then(function (result) {
         handleWebGoogleUser(result && result.user);
       }).catch(function (err) {
         var code = err && err.code ? String(err.code) : "";
-        // البوب أب مقفول/غير مدعوم (شائع على آيفون): جرّب التحويل.
         if (code === "auth/popup-blocked" ||
             code === "auth/operation-not-supported-in-this-environment" ||
             code === "auth/web-storage-unsupported") {
           try { sessionStorage.setItem(REDIRECT_KEY, "1"); } catch (e) { /* تجاهل */ }
+          try { localStorage.setItem(REDIRECT_KEY, "1"); } catch (e) { /* تجاهل */ }
           return auth.signInWithRedirect(provider);
         }
         webGoogleError(err);
       });
     }).catch(function () {
-      googleFailed("معرفناش نوصل لخدمة تسجيل Google. اتأكد من النت وجرّب تاني، أو سجّل احتياطيًا على الجهاز تحت.");
+      googleFailed("معرفناش نوصل لخدمة تسجيل Google. اتأكد من النت وجرّب تاني، أو سجّل احتياطيًا على الجهاز.");
     });
   }
-  // رجوع من تحويل Google على الويب: أكمل التسجيل لو فيه نتيجة.
+  // رجوع من تحويل Google على الويب (آيفون): أكمل التسجيل لو فيه نتيجة،
+  // أو لو جلسة Firebase نفسها رجعت بمستخدم (Safari أحيانًا ما يرجّعش
+  // نتيجة redirect صريحة).
   function checkWebGoogleRedirect() {
     if (!googleConfigured() || !isWebApp()) return;
     var pending = false;
-    try { pending = sessionStorage.getItem(REDIRECT_KEY) === "1"; } catch (e) { /* تجاهل */ }
+    try {
+      pending = sessionStorage.getItem(REDIRECT_KEY) === "1" ||
+        localStorage.getItem(REDIRECT_KEY) === "1";
+    } catch (e) { /* تجاهل */ }
     if (!pending) return;
-    try { sessionStorage.removeItem(REDIRECT_KEY); } catch (e) { /* تجاهل */ }
+    try {
+      sessionStorage.removeItem(REDIRECT_KEY);
+      localStorage.removeItem(REDIRECT_KEY);
+    } catch (e) { /* تجاهل */ }
     if (state.profile || isOwnerMode()) return;
     loadFirebaseAuth().then(function (auth) {
-      return auth.getRedirectResult();
-    }).then(function (result) {
-      if (result && result.user) handleWebGoogleUser(result.user);
-      else googleFailed("تسجيل Google ما كملش. جرّب تاني أو سجّل احتياطيًا على الجهاز تحت.");
+      return auth.getRedirectResult().then(function (result) {
+        if (result && result.user) return result.user;
+        return auth.currentUser || null;
+      });
+    }).then(function (user) {
+      if (user) handleWebGoogleUser(user);
+      else googleFailed("تسجيل Google ما كملش. جرّب تاني أو سجّل احتياطيًا على الجهاز.");
     }).catch(webGoogleError);
   }
   function firestoreStudentUrl(uid) {
@@ -893,6 +1013,246 @@
       return status;
     });
     return wordEditsFetching;
+  }
+
+  // ---- v1.4: إعلانات المستر وإشعارات الطالب ----
+  // الإعلانات تتجاب من Firestore عند الفتح/المزامنة وتتخزن كاش محلي
+  // عشان الجرس وسكشن الامتحانات يشتغلوا أوفلاين بعد أول جلب. إشعار
+  // أندرويد محلي عند الفتح لو فيه جديد غير مقروء؛ مفيش دفع فوري
+  // والتطبيق مقفول من غير خادم دفع — الجديد يبان أول ما يفتح.
+  var ANNOUNCEMENTS_KEY = "konoz_announcements_v1";
+  function loadAnnouncementsCache() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(ANNOUNCEMENTS_KEY) || "null");
+      if (raw && Array.isArray(raw.items)) {
+        return { items: Core.sanitizeAnnouncements(raw.items),
+                 fetchedAt: +raw.fetchedAt || 0 };
+      }
+    } catch (e) { /* كاش تالف */ }
+    return { items: [], fetchedAt: 0 };
+  }
+  var announcementsCache = loadAnnouncementsCache();
+  var announcements = announcementsCache.items;
+  var announcementsFetchedAt = announcementsCache.fetchedAt;
+  var announcementsFetching = null;
+  var studentNotifSystemShown = {}; // ids اتبعتت كإشعار نظام في الجلسة دي
+  function saveAnnouncementsCache() {
+    try {
+      localStorage.setItem(ANNOUNCEMENTS_KEY, JSON.stringify(
+        { items: announcements, fetchedAt: announcementsFetchedAt }));
+    } catch (e) { /* تجاهل */ }
+  }
+  function studentNotifications() {
+    if (isOwnerMode() || !state.profile) return [];
+    ensureHomeworkAssignedAll();
+    return Core.buildStudentNotifications({
+      announcements: announcements, grade: state.profile.grade,
+      homeworkDefs: DATA.homework || [], homeworkState: state.homework,
+      readIds: state.notifReadIds });
+  }
+  function studentUnreadCount() {
+    return studentNotifications().filter(function (n) { return !n.read; }).length;
+  }
+  function renderNotifBadge() {
+    var unread = studentUnreadCount();
+    ["#home-notif-badge", "#notif-panel-badge"].forEach(function (sel) {
+      var badge = $(sel);
+      if (badge) { badge.hidden = !unread; badge.textContent = unread; }
+    });
+    var bell = $("#home-notif-bell");
+    if (bell) bell.setAttribute("aria-label",
+      unread ? "إشعاراتي، عندك " + unread + " إشعار جديد" : "إشعاراتي");
+    var examsSub = $("#home-exams-sub");
+    if (examsSub && state.profile) {
+      var exams = Core.teacherExamsForStage(announcements, state.profile.grade);
+      examsSub.textContent = exams.length
+        ? exams.length + " امتحان من المستر لمرحلتك"
+        : "لسه مفيش امتحان منشور لمرحلتك";
+    }
+  }
+  function showStudentSystemNotification(n) {
+    if (studentNotifSystemShown[n.id]) return;
+    studentNotifSystemShown[n.id] = true;
+    try {
+      if (isAndroidApp() &&
+          typeof window.KonozAndroid.showStudentNotification === "function") {
+        window.KonozAndroid.showStudentNotification(
+          n.title, n.body, n.station || 0, n.kind || "general");
+        return;
+      }
+      if ("Notification" in window && Notification.permission === "granted") {
+        var notif = new Notification(n.title, { body: n.body,
+          icon: "icon-192.png", tag: n.id });
+        notif.onclick = function () { window.focus(); openStudentNotification(n); };
+      }
+    } catch (e) { /* الجرس جوه التطبيق هو الأساس */ }
+  }
+  function announceNewStudentNotifications() {
+    var unread = studentNotifications().filter(function (n) {
+      return !n.read && !studentNotifSystemShown[n.id];
+    });
+    // أول جلب بعد التثبيت/التحديث: ما نغرقش الطالب بإشعارات نظام
+    // قديمة؛ الجرس والعداد كفاية، والنظام للجديد اللي ييجي بعد كده
+    // في نفس الجلسة أو جلسات جاية وهو لسه غير مقروء من إعلان جديد.
+    unread.slice(0, 3).forEach(showStudentSystemNotification);
+    if (unread.length > 3) {
+      showStudentSystemNotification({ id: "student-batch-" + Date.now(),
+        title: "إشعارات جديدة في كنوز",
+        body: "عندك " + unread.length + " إشعار جديد من المستر. افتح الجرس في الرئيسية.",
+        station: 0, kind: "general" });
+    }
+    renderNotifBadge();
+  }
+  function fetchAnnouncements(force) {
+    if (!googleConfigured() || isOwnerMode() || !state.profile ||
+        state.profile.provider !== "google") {
+      renderNotifBadge();
+      return Promise.resolve("skip");
+    }
+    if (announcementsFetching) return announcementsFetching;
+    if (!force && announcementsFetchedAt &&
+        Date.now() - announcementsFetchedAt < 5 * 60 * 1000) {
+      renderNotifBadge();
+      return Promise.resolve("cached");
+    }
+    announcementsFetching = new Promise(function (resolve) {
+      freshIdToken(function (uid, idToken) {
+        if (!uid || !idToken) { resolve("error"); return; }
+        var url = firestoreCollectionUrl("announcements") + "?pageSize=100";
+        fetch(url, { headers: { "Authorization": "Bearer " + idToken } })
+          .then(function (r) {
+            if (!r.ok) throw new Error("http " + r.status);
+            return r.json();
+          })
+          .then(function (data) {
+            announcements = Core.sanitizeAnnouncements(
+              (data.documents || []).map(Core.announcementFromDoc));
+            announcementsFetchedAt = Date.now();
+            saveAnnouncementsCache();
+            resolve("ok");
+          })
+          .catch(function (err) {
+            resolve(err && /http 403/.test(err.message) ? "forbidden" : "error");
+          });
+      });
+    }).then(function (status) {
+      announcementsFetching = null;
+      renderNotifBadge();
+      if (status === "ok") {
+        announceNewStudentNotifications();
+        if (currentView === "exams") renderExams();
+        if (currentView === "home") renderHomeStations();
+      }
+      return status;
+    });
+    return announcementsFetching;
+  }
+  function markNotificationRead(id) {
+    if (state.notifReadIds.indexOf(id) === -1) {
+      state.notifReadIds = Core.sanitizeNotifReadIds(
+        state.notifReadIds.concat([id]));
+      saveState();
+    }
+    renderNotifBadge();
+  }
+  function notifKindLabel(kind) {
+    return kind === "exam" ? "امتحان المستر"
+      : kind === "homework" ? "واجب" : "إعلان من المستر";
+  }
+  function renderNotifPanel() {
+    var list = $("#notif-list");
+    if (!list) return;
+    var items = studentNotifications();
+    list.innerHTML = items.length ? items.map(function (n) {
+      return '<button type="button" class="notif-row' + (n.read ? "" : " unread") +
+        '" data-notif-id="' + esc(n.id) + '">' +
+        '<span class="notif-kind notif-kind-' + esc(n.kind) + '">' +
+        esc(notifKindLabel(n.kind)) + "</span>" +
+        '<span class="notif-main"><strong>' + esc(n.title) + "</strong>" +
+        (n.body ? "<span>" + esc(n.body) + "</span>" : "") +
+        (n.at ? '<span class="notif-date">' + esc(fmtDateTime(n.at)) + "</span>" : "") +
+        "</span>" + (n.read ? "" : '<span class="notif-dot" aria-label="جديد"></span>') +
+        "</button>";
+    }).join("")
+      : '<div class="empty-state"><div class="big">مفيش إشعارات لسه</div>' +
+        "<p>لما المستر ينشر امتحان أو يطلب واجب أو يبعت إعلان لمرحلتك، هيظهر هنا.</p></div>";
+    list.querySelectorAll("[data-notif-id]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var id = b.getAttribute("data-notif-id");
+        var item = null;
+        studentNotifications().forEach(function (n) { if (n.id === id) item = n; });
+        if (item) openStudentNotification(item);
+      });
+    });
+    stagger(list);
+    renderNotifBadge();
+  }
+  function openNotifPanel() {
+    renderNotifPanel();
+    $("#notif-backdrop").hidden = false;
+    var panel = $("#notif-panel");
+    panel.hidden = false;
+    requestAnimationFrame(function () {
+      panel.classList.add("open");
+      $("#notif-backdrop").classList.add("open");
+    });
+    fetchAnnouncements(false);
+  }
+  function closeNotifPanel() {
+    var panel = $("#notif-panel");
+    panel.classList.remove("open");
+    $("#notif-backdrop").classList.remove("open");
+    setTimeout(function () {
+      panel.hidden = true;
+      $("#notif-backdrop").hidden = true;
+    }, reducedMotion() ? 0 : 260);
+  }
+  function openStudentNotification(n) {
+    markNotificationRead(n.id);
+    closeNotifPanel();
+    if (n.kind === "exam" && n.station) { openTeacherExam(n.station); return; }
+    if (n.kind === "homework") {
+      if (n.homeworkId && (DATA.homework || []).some(function (h) {
+            return h.id === n.homeworkId; })) {
+        startHomeworkRun(n.homeworkId);
+      } else nav("homework");
+      return;
+    }
+    nav("home");
+  }
+  // دوسة إشعار أندرويد والتطبيق مفتوح.
+  window.onKonozStudentTarget = function (kind, station) {
+    if (kind === "exam" && station) openTeacherExam(+station);
+    else if (kind === "homework") nav("homework");
+    else openNotifPanel();
+  };
+  // مشاركة التطبيق: نظام أندرويد / Web Share آيفون / نسخ لينك احتياطي.
+  function shareApp() {
+    var text = Core.shareAppText();
+    if (isAndroidApp() &&
+        typeof window.KonozAndroid.shareApp === "function") {
+      try {
+        if (window.KonozAndroid.shareApp(text, Core.SHARE_URL) === "shared") return;
+      } catch (e) { /* البديل تحت */ }
+    }
+    if (navigator.share) {
+      navigator.share({ title: "KONOZ | كنوز", text: text,
+        url: Core.SHARE_URL }).catch(function () { /* المستخدم لغى */ });
+      return;
+    }
+    function copied() { toast("اتنسخ لينك كنوز، ابعته لأصحابك: " + Core.SHARE_URL); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(copied).catch(function () {
+        toast("لينك كنوز: " + Core.SHARE_URL);
+      });
+    } else {
+      var ta = document.createElement("textarea");
+      ta.value = text; document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); copied(); }
+      catch (e) { toast("لينك كنوز: " + Core.SHARE_URL); }
+      document.body.removeChild(ta);
+    }
   }
   // ملف الطالب الموجود على المنصة (لو سجل قبل كده) — قراءة بس، وأي
   // فشل يتجاهل والتسجيل يكمل عادي.
@@ -1114,11 +1474,11 @@
   }
 
   // ---- التنقل ----
-  var VIEWS = ["home", "grammar", "lesson", "dictionary", "exams", "quiz", "account",
+  var VIEWS = ["home", "grammar", "lesson", "dictionary", "exams", "account",
                "flashcards", "mistakes", "homework", "homework-run", "progress",
                "stations", "station", "station-exam", "owner"];
   var NAV_OF = { home: "home", grammar: "dictionary", lesson: "dictionary",
-                 dictionary: "dictionary", exams: "exams", quiz: "exams", account: "account",
+                 dictionary: "dictionary", exams: "exams", account: "account",
                  flashcards: "dictionary", mistakes: "exams",
                  homework: "exams", "homework-run": "exams", progress: "account",
                  stations: "stations", station: "stations",
@@ -1155,11 +1515,10 @@
       if (openLesson(id, true)) { show("lesson"); return; }
       h = "grammar";
     }
-    if (VIEWS.indexOf(h) === -1 || h === "lesson" || h === "quiz" ||
+    if (VIEWS.indexOf(h) === -1 || h === "lesson" ||
         h === "homework-run" || h === "station" || h === "station-exam") h = "home";
     // قسم الداشبورد للمالك بس؛ الطالب العادي ما يشوفوش ولا يوصله بالرابط.
     if (h === "owner" && !isOwnerMode()) h = "home";
-    if (h !== "quiz" && typeof stopExamTimer === "function") stopExamTimer();
     if (h !== "station-exam" && typeof stopStationExamTimer === "function") stopStationExamTimer();
     show(h);
     if (h === "home") renderHome();
@@ -1416,8 +1775,85 @@
     renderHomeHomework();
     renderHomeProgressCard();
     renderProgress($("#home-progress"));
+    renderNotifBadge();
+    fetchAnnouncements(false);
     stagger($("#view-home .quick-grid"));
     stagger($("#view-home .review-grid"));
+  }
+
+  // ---- v1.4: بحث الرئيسية (كلمات + محطات + دروس) ----
+  function renderHomeSearch() {
+    var input = $("#home-search"), box = $("#home-search-results");
+    var clear = $("#home-search-clear");
+    if (!input || !box) return;
+    var q = input.value.trim();
+    if (clear) clear.hidden = !q;
+    if (q.length < 2) { box.hidden = true; box.innerHTML = ""; return; }
+    var res = Core.homeSearch(DATA, DICT_WORDS, q, 8);
+    var html = "";
+    if (res.words.length) {
+      html += '<div class="home-search-group">كلمات القاموس</div>' +
+        res.words.map(function (w) {
+          return '<button type="button" class="home-search-row" data-search-word="' +
+            esc(w.id) + '" data-search-station="' + w.station + '">' +
+            '<span class="ltr"><strong>' + esc(w.word) + "</strong></span>" +
+            "<span>" + esc(w.meaning) + "</span>" +
+            '<span class="home-search-meta">المحطة ' + w.station + "</span></button>";
+        }).join("");
+    }
+    if (res.stations.length) {
+      html += '<div class="home-search-group">المحطات</div>' +
+        res.stations.map(function (st) {
+          return '<button type="button" class="home-search-row" data-search-station-open="' +
+            st.n + '"><span><strong>المحطة ' + st.n + " — " + esc(st.titleAr) +
+            '</strong></span><span class="ltr">' + esc(st.titleEn) + "</span></button>";
+        }).join("");
+    }
+    if (res.lessons.length) {
+      html += '<div class="home-search-group">دروس القواعد</div>' +
+        res.lessons.map(function (l) {
+          return '<button type="button" class="home-search-row" data-search-lesson="' +
+            esc(l.id) + '"><span><strong>' + esc(l.titleAr) + "</strong></span>" +
+            '<span class="ltr">' + esc(l.title) + "</span>" +
+            '<span class="home-search-meta">' + esc(gradeLabel(l.grade)) +
+            "</span></button>";
+        }).join("");
+    }
+    box.innerHTML = html ||
+      '<div class="home-search-empty">مفيش نتيجة لـ«' + esc(q) +
+      "». جرّب كلمة تانية بالإنجليزي أو العربي.</div>";
+    box.hidden = false;
+    box.querySelectorAll("[data-search-word]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        // الكلمة تفتح في القاموس ببحثها، ومحطتها باينة في بطاقتها.
+        var w = DICT_BY_ID[b.getAttribute("data-search-word")];
+        nav("dictionary");
+        var search = $("#dict-search");
+        if (search && w) {
+          search.value = w.word;
+          dictFilter.shown = 60;
+          renderDictionary();
+        }
+      });
+    });
+    box.querySelectorAll("[data-search-station-open]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var n = +b.getAttribute("data-search-station-open");
+        var st = stationStateOf(n);
+        if (st && st.imported && st.accessible) location.hash = "station/" + n;
+        else {
+          nav("stations");
+          toast(st && !st.imported
+            ? "المحطة " + n + " كلماتها لسه بتتجهز."
+            : "المحطة " + n + " لسه مقفولة، كمّل محطتك الحالية الأول.");
+        }
+      });
+    });
+    box.querySelectorAll("[data-search-lesson]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        location.hash = "lesson/" + b.getAttribute("data-search-lesson");
+      });
+    });
   }
 
   // ---- القواعد ----
@@ -1679,19 +2115,14 @@
     });
   }
   function renderHomeHomework() {
-    var el = $("#home-homework");
-    if (!el) return;
-    if (!state.grade) {
-      el.innerHTML = '<div class="card"><p style="margin:0">سجّل مرحلتك عشان واجباتها تظهر هنا.</p></div>';
-      return;
-    }
     ensureHomeworkAssignedAll();
-    var defs = Core.homeworkForGrade(DATA, state.grade);
-    el.innerHTML = defs.map(homeworkCardHtml).join("") +
-      '<button class="btn-ghost" id="home-homework-all" style="width:100%">كل واجباتي</button>';
-    bindHomeworkCards(el);
-    $("#home-homework-all").addEventListener("click", function () { nav("homework"); });
-    stagger(el);
+    var sub = $("#home-homework-sub");
+    if (sub) {
+      var pending = Core.homeworkSummary(DATA, state.grade, state.homework).pending;
+      sub.textContent = pending
+        ? pending + " واجب منتظرك"
+        : "واجبات مرحلتك خلصانة ✓";
+    }
     renderStudentCards();
   }
   function renderHomeProgressCard() {
@@ -1835,252 +2266,164 @@
       }).join("") + "</div>";
   }
 
-  // ---- الامتحانات / التدريب السريع ----
+  // ---- v1.4: سكشن الامتحانات = امتحانات المستر المنشورة بس ----
+  // مفيش محتوى عينة هنا: السكشن فاضي بحالة جميلة لحد ما المستر ينشر
+  // امتحانًا موجهًا لمرحلة الطالب، وساعتها يدخل يمتحن وتتحفظ درجته
+  // وغلطاته بشرحها في سجل محاولاته وتوصل للمالك في الداشبورد.
+  // امتحانات المحطات (ذكية/مستر) في المحطات زي ما هي.
+  function teacherAttempts() {
+    return Core.sanitizeStationProgress(state.stations).attempts
+      .filter(function (a) { return a.examType === "teacher"; })
+      .slice().reverse();
+  }
+  function attemptWrongHtml(a) {
+    var details = a.wrongDetails || [];
+    if (!details.length) {
+      return (a.wrongWords && a.wrongWords.length)
+        ? '<p class="muted-note">كلمات غلطت فيها: <span class="ltr">' +
+          esc(a.wrongWords.join(", ")) + "</span></p>"
+        : '<p class="muted-note">من غير أخطاء، أحسنت!</p>';
+    }
+    return details.map(function (d, i) {
+      return '<div class="review-item"><div class="q">' + (i + 1) + ". " +
+        esc(d.q) + "</div>" +
+        '<div class="yours">إجابتك: ' + esc(d.your || "من غير إجابة") + "</div>" +
+        '<div class="right">الصح: ' + esc(d.correct) + "</div>" +
+        (d.why ? '<div class="why">' + esc(d.why) + "</div>" : "") +
+        "</div>";
+    }).join("");
+  }
   function renderExams() {
     var badge = $("#exam-mistakes-count");
     badge.hidden = !state.mistakes.length;
     badge.textContent = state.mistakes.length;
     $("#exam-mistakes-note").textContent = state.mistakes.length
       ? "عندك " + state.mistakes.length + " سؤال في بنك أخطائي. حلّ كل سؤال صح عشان يتشال من البنك."
-      : "أي سؤال تغلط فيه في الامتحانات أو تدريبات القواعد أو التدريب السريع بيتحفظ هنا بشرحه، وبيتشال لما تحله صح. دلوقتي البنك فاضي، أحسنت!";
-    var el = $("#exam-stats");
-    if (!state.quizAttempts) {
-      el.textContent = "لسه ما عملتش تدريب سريع. أول محاولة هتتسجل في تقدّمك.";
-    } else {
-      el.textContent = "عدد محاولاتك: " + state.quizAttempts +
-        (state.bestScore != null ? " · أفضل نتيجة: " + state.bestScore + " من 10" : "") +
-        (state.lastScore != null ? " · آخر نتيجة: " + state.lastScore + " من 10" : "");
-    }
+      : "أي سؤال تغلط فيه في امتحانات المستر أو المحطات بيتحفظ هنا بشرحه، وبيتشال لما تحله صح. دلوقتي البنك فاضي، أحسنت!";
+    var grade = state.profile ? state.profile.grade : state.grade;
     var sub = $("#exams-sub");
-    if (sub) sub.textContent = state.grade
-      ? "امتحانات عينة على مرحلتك (" + gradeLabel(state.grade) +
-        ") بمؤقّت وتنقل بين الأسئلة ومراجعة قبل التسليم وتصحيح فوري."
-      : "سجّل مرحلتك عشان امتحاناتها تظهر هنا.";
+    if (sub) sub.textContent = isOwnerMode()
+      ? "معاينة مالك: امتحانات المستر المنشورة لكل المراحل تظهر هنا للتجربة، ونتائج المعاينة مش بتترفع كطالب."
+      : grade
+        ? "امتحانات المستر المنشورة لمرحلتك (" + gradeLabel(grade) +
+          ")، ودرجتك وغلطاتك بشرحها هيتحفظوا في سجلّك تحت."
+        : "سجّل مرحلتك عشان امتحانات المستر الموجهة لها تظهر هنا.";
+    var exams = isOwnerMode()
+      ? Core.sanitizeAnnouncements(announcements).filter(function (a) {
+          return a.type === "exam" && a.station;
+        })
+      : Core.teacherExamsForStage(announcements, grade);
+    // إزالة تكرار المحطة في معاينة المالك (أحدث إعلان لكل محطة).
+    var seenStation = {};
+    exams = exams.filter(function (a) {
+      if (seenStation[a.station]) return false;
+      seenStation[a.station] = true;
+      return true;
+    }).sort(function (a, b) { return b.createdAt - a.createdAt; });
+    var attempts = teacherAttempts();
     var list = $("#exam-list");
-    var defs = Core.examsForGrade(DATA, state.grade);
-    list.innerHTML = defs.length ? defs.map(function (def) {
-      var sum = Core.examSummary(state.examResults, def.id);
-      var qCount = (def.wordIds || []).length + 3;
-      return '<div class="card exam-card" data-exam-id="' + esc(def.id) + '">' +
+    list.innerHTML = exams.length ? exams.map(function (a) {
+      var mine = attempts.filter(function (t) { return t.station === a.station; });
+      var best = mine.length
+        ? Math.max.apply(null, mine.map(function (t) { return t.percent; })) : null;
+      var title = a.title.replace(/^امتحان جديد من المستر:\s*/, "");
+      return '<div class="card exam-card" data-teacher-exam="' + a.station + '">' +
         '<div class="card-head-row"><h3 class="card-title" style="margin:0">' +
-        esc(def.title) + "</h3>" +
-        (sum.attempts ? '<span class="status-tag status-done">أفضل: ' +
-          sum.bestPercent + "٪</span>" : '<span class="status-tag status-new">جديد</span>') +
+        esc(title) + "</h3>" +
+        (mine.length
+          ? '<span class="status-tag status-done">أفضل: ' + best + "٪</span>"
+          : '<span class="status-tag status-new">جديد من المستر</span>') +
         "</div>" +
-        '<div class="word-meta"><span class="meta-tag">' + esc(gradeLabel(def.grade)) +
-        '</span><span class="meta-tag">محتوى عينة</span>' +
-        '<span class="meta-tag">' + qCount + " أسئلة</span>" +
-        '<span class="meta-tag">المدة: ' + def.durationMin + " دقائق</span></div>" +
-        '<p class="due-line">' + (sum.attempts
-          ? "محاولاتك: " + sum.attempts + " · آخر نتيجة: " + sum.lastScore +
-            " من " + sum.lastTotal + " (" + sum.lastPercent + "٪) · " + fmtDateTime(sum.lastAt)
+        '<div class="word-meta"><span class="meta-tag">امتحان المستر الرسمي</span>' +
+        '<span class="meta-tag">المحطة ' + a.station + "</span>" +
+        '<span class="meta-tag">موجه لـ: ' +
+        esc(a.targetStages.length
+          ? a.targetStages.map(gradeLabel).join(" + ") : "كل المراحل") +
+        "</span></div>" +
+        (a.body ? "<p>" + esc(a.body) + "</p>" : "") +
+        '<p class="due-line">' + (mine.length
+          ? "محاولاتك: " + mine.length + " · آخر نتيجة: " + mine[0].score +
+            " من " + mine[0].total + " (" + mine[0].percent + "٪) · " +
+            fmtDateTime(mine[0].at)
           : "لسه ما دخلتش الامتحان ده.") + "</p>" +
-        '<button class="btn-primary btn-gold" data-exam-start="' + esc(def.id) + '">' +
-        (sum.attempts ? "إعادة المحاولة" : "ابدأ الامتحان") + "</button></div>";
+        '<button class="btn-primary btn-gold" data-teacher-exam-start="' +
+        a.station + '">' + (mine.length ? "إعادة المحاولة" : "ابدأ الامتحان") +
+        "</button></div>";
     }).join("")
-      : '<div class="empty-state"><div class="big">مفيش امتحانات للمرحلة دي لسه</div></div>';
-    list.querySelectorAll("[data-exam-start]").forEach(function (b) {
+      : '<div class="empty-state exams-empty"><div class="empty-logo">' +
+        '<img src="logo-mark.jpg" alt="" width="72" height="72"></div>' +
+        '<div class="big">لسه مفيش امتحان من المستر</div>' +
+        "<p>السكشن ده فاضي دلوقتي. أول ما المستر ينشر امتحانًا لمرحلتك " +
+        "هيظهر هنا وهيوصلك إشعار في الجرس، وتمتحن ودرجتك وغلطاتك " +
+        "بشرحها هيتحفظوا في سجلّك.</p></div>";
+    list.querySelectorAll("[data-teacher-exam-start]").forEach(function (b) {
       b.addEventListener("click", function () {
-        startStageExam(b.getAttribute("data-exam-start"));
+        openTeacherExam(+b.getAttribute("data-teacher-exam-start"));
       });
     });
     stagger(list);
     var hist = $("#exam-history");
-    var results = state.examResults.slice().reverse();
-    hist.innerHTML = results.length
-      ? '<div class="card">' + results.slice(0, 10).map(function (r) {
-          return '<div class="history-row"><span>' + esc(r.title || r.examId) +
-            '</span><span><strong>' + r.score + " من " + r.total +
-            " (" + r.percent + "٪)</strong> · " + esc(fmtDateTime(r.at)) + "</span></div>";
-        }).join("") + "</div>"
-      : '<div class="card"><p style="margin:0">لسه ما فيش نتائج امتحانات. أول امتحان تخلصه نتيجته هتظهر هنا وتتحفظ في ملفك.</p></div>';
+    hist.innerHTML = attempts.length
+      ? attempts.slice(0, 20).map(function (a) {
+          return '<div class="card attempt-card"><div class="card-head-row">' +
+            "<div><strong>" + esc(a.title || ("امتحان المحطة " + a.station)) +
+            '</strong><div class="muted-note">المحطة ' + a.station +
+            " · محاولة " + a.attemptNo + " · " + esc(fmtDateTime(a.at)) +
+            "</div></div>" +
+            '<span class="status-tag ' +
+            (a.passed ? "status-done" : "status-overdue") + '">' +
+            a.score + " من " + a.total + " (" + a.percent + "٪) " +
+            (a.passed ? "ناجح ✓" : "لسه") + "</span></div>" +
+            "<details class=\"attempt-wrong\"><summary>غلطاتي وشرحها (" +
+            ((a.wrongDetails || []).length || (a.wrongWords || []).length) +
+            ")</summary>" + attemptWrongHtml(a) + "</details></div>";
+        }).join("")
+      : '<div class="card"><p style="margin:0">لسه ما فيش محاولات امتحان مستر. أول امتحان تخلصه درجته وغلطاته بشرحها هيظهروا هنا ويتحفظوا في ملفك.</p></div>';
+    fetchAnnouncements(false);
   }
-  var examRun = null; // {def, questions, answers, idx, startedAt, deadline, timerId, reviewing}
-  function stopExamTimer() {
-    if (examRun && examRun.timerId) {
-      clearInterval(examRun.timerId); examRun.timerId = null;
+  // فتح امتحان مستر من سكشن الامتحانات/الإشعار مباشرة (حتى لو محطته
+  // لسه مقفولة في مسار المحطات: المستر وجّهه لمرحلتك فتدخله).
+  function openTeacherExam(station) {
+    if (!station) return;
+    if (isOwnerMode()) {
+      stationUi.n = station; stationUi.tab = "exam";
+      location.hash = "station/" + station;
+      show("station"); renderStation(); fetchTeacherExam(station);
+      return;
     }
-  }
-  function startStageExam(id) {
-    var def = null;
-    (DATA.exams || []).forEach(function (e) { if (e.id === id) def = e; });
-    if (!def) return;
-    var now = Date.now();
-    examRun = { def: def, questions: Core.buildDefinedQuestions(DATA, def),
-                answers: [], idx: 0, startedAt: now,
-                deadline: now + Math.max(1, def.durationMin || 10) * 60000,
-                timerId: null, reviewing: false, submitted: false };
-    show("quiz");
-    renderStageExamQuestion();
-    examRun.timerId = setInterval(tickStageExam, 500);
-    tickStageExam();
-  }
-  function tickStageExam() {
-    if (!examRun || examRun.submitted) return;
-    var remain = Math.max(0, Math.round((examRun.deadline - Date.now()) / 1000));
-    var label = $("#exam-timer");
-    if (label) {
-      label.textContent = "الوقت المتبقي: " + fmtClock(remain);
-      label.classList.toggle("low", remain <= 60);
+    if (!state.profile || state.profile.provider !== "google") {
+      toast("امتحان المستر بيظهر وبيتحفظ لما تسجّل بحساب Google.");
+      nav("exams");
+      return;
     }
-    var fill = $("#exam-timer-fill");
-    if (fill) {
-      var total = Math.max(1, (examRun.deadline - examRun.startedAt) / 1000);
-      fill.style.width = Math.max(0, Math.min(100, remain / total * 100)) + "%";
-      fill.classList.toggle("low", remain <= 60);
-    }
-    if (remain <= 0) {
-      toast("خلص وقت الامتحان، هنسلّم إجاباتك زي ما هي.");
-      finishStageExam(true);
-    }
-  }
-  function examPaletteHtml(run) {
-    return '<div class="q-palette" role="group" aria-label="التنقل بين الأسئلة">' +
-      run.questions.map(function (q, i) {
-        return '<button class="q-dot' + (run.answers[i] != null ? " answered" : "") +
-          (i === run.idx && !run.reviewing ? " current" : "") +
-          '" data-qdot="' + i + '" aria-label="سؤال ' + (i + 1) +
-          (run.answers[i] != null ? "، اتجاوب" : "، لسه") + '">' + (i + 1) + "</button>";
-      }).join("") + "</div>";
-  }
-  function bindExamPalette(body) {
-    body.querySelectorAll("[data-qdot]").forEach(function (b) {
-      b.addEventListener("click", function () {
-        examRun.idx = +b.getAttribute("data-qdot");
-        examRun.reviewing = false;
-        renderStageExamQuestion();
-      });
+    toast("بنجيب امتحان المستر…");
+    freshIdToken(function (uid, idToken) {
+      if (!uid || !idToken) {
+        toast("معرفناش نجيب الامتحان. اتأكد من النت وجرّب تاني.");
+        return;
+      }
+      var url = "https://firestore.googleapis.com/v1/projects/" +
+        encodeURIComponent(CONFIG.firebase.projectId) +
+        "/databases/(default)/documents/stationExams/station-" + station;
+      fetch(url, { headers: { "Authorization": "Bearer " + idToken } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (doc) {
+          var exam = Core.teacherExamFromDoc(doc);
+          var grade = state.profile.grade;
+          if (!exam || !Core.examVisibleToStage(exam, grade)) {
+            toast("الامتحان ده مش متاح لمرحلتك دلوقتي، أو المستر وقّف نشره.");
+            nav("exams"); renderExams();
+            return;
+          }
+          stationUi.n = station;
+          stationUi.teacherExam = exam;
+          stationUi.teacherExamState = "teacher";
+          startStationExam({ returnTo: "exams" });
+        })
+        .catch(function () {
+          toast("معرفناش نجيب الامتحان. اتأكد من النت وجرّب تاني.");
+        });
     });
-  }
-  function renderStageExamQuestion() {
-    var run = examRun, body = $("#quiz-body");
-    if (!run) return;
-    if (run.reviewing) { renderStageExamReview(); return; }
-    var q = run.questions[run.idx];
-    var answered = run.answers.filter(function (a) { return a != null; }).length;
-    body.innerHTML =
-      '<div class="quiz-meta"><span>' + esc(run.def.title) + '</span>' +
-      '<span class="exam-timer" id="exam-timer">الوقت المتبقي: ' +
-      fmtClock((run.deadline - Date.now()) / 1000) + "</span></div>" +
-      '<div class="timer-track"><div class="timer-fill" id="exam-timer-fill" style="width:100%"></div></div>' +
-      '<div class="quiz-meta"><span>سؤال ' + (run.idx + 1) + " من " +
-      run.questions.length + "</span><span>اتجاوب: " + answered + " من " +
-      run.questions.length + "</span></div>" +
-      '<div class="card anim-in">' + questionHtml(q, run.answers[run.idx]) +
-      examPaletteHtml(run) +
-      '<div class="exam-nav"><button class="btn-ghost" id="exam-prev"' +
-      (run.idx === 0 ? " disabled" : "") + ">السابق</button>" +
-      '<button class="btn-primary" id="exam-next">' +
-      (run.idx === run.questions.length - 1 ? "مراجعة قبل التسليم" : "التالي") +
-      "</button></div>" +
-      '<button class="btn-primary btn-gold" id="exam-review" style="margin-top:10px">مراجعة وتسليم</button>' +
-      '<button class="btn-ghost" id="exam-quit-stage" style="width:100%;margin-top:10px">إنهاء الامتحان من غير تسليم</button></div>';
-    body.querySelectorAll(".opt-btn").forEach(function (b) {
-      b.addEventListener("click", function () {
-        run.answers[run.idx] = +b.getAttribute("data-o");
-        renderStageExamQuestion();
-      });
-    });
-    bindExamPalette(body);
-    $("#exam-prev").addEventListener("click", function () {
-      if (run.idx > 0) { run.idx--; renderStageExamQuestion(); }
-    });
-    $("#exam-next").addEventListener("click", function () {
-      if (run.idx < run.questions.length - 1) { run.idx++; renderStageExamQuestion(); }
-      else { run.reviewing = true; renderStageExamQuestion(); }
-    });
-    $("#exam-review").addEventListener("click", function () {
-      run.reviewing = true; renderStageExamQuestion();
-    });
-    $("#exam-quit-stage").addEventListener("click", quitStageExam);
-    tickStageExam();
-  }
-  function renderStageExamReview() {
-    var run = examRun, body = $("#quiz-body");
-    var unanswered = [];
-    run.questions.forEach(function (q, i) {
-      if (run.answers[i] == null) unanswered.push(i + 1);
-    });
-    body.innerHTML =
-      '<div class="quiz-meta"><span>مراجعة قبل التسليم</span>' +
-      '<span class="exam-timer" id="exam-timer">الوقت المتبقي: ' +
-      fmtClock((run.deadline - Date.now()) / 1000) + "</span></div>" +
-      '<div class="timer-track"><div class="timer-fill" id="exam-timer-fill" style="width:100%"></div></div>' +
-      '<div class="card anim-in"><h2 class="card-title">' + esc(run.def.title) + "</h2>" +
-      "<p>جاوبت " + (run.questions.length - unanswered.length) + " من " +
-      run.questions.length + " سؤال." +
-      (unanswered.length
-        ? " لسه من غير إجابة: سؤال " + unanswered.join("، سؤال ") +
-          ". دوس على رقمه عشان ترجع له، أو سلّم زي ما هو."
-        : " كل الأسئلة متجاوبة، جاهز للتسليم.") + "</p>" +
-      examPaletteHtml(run) +
-      '<button class="btn-primary btn-gold" id="exam-submit">تسليم الامتحان</button>' +
-      '<button class="btn-ghost" id="exam-back-q" style="width:100%;margin-top:10px">رجوع للأسئلة</button></div>';
-    bindExamPalette(body);
-    $("#exam-submit").addEventListener("click", function () { finishStageExam(false); });
-    $("#exam-back-q").addEventListener("click", function () {
-      run.reviewing = false; renderStageExamQuestion();
-    });
-    tickStageExam();
-  }
-  function quitStageExam() {
-    stopExamTimer();
-    examRun = null;
-    nav("exams"); renderExams();
-    toast("خرجت من الامتحان من غير تسليم، ومفيش نتيجة اتسجلت.");
-  }
-  function finishStageExam(timedOut) {
-    var run = examRun;
-    if (!run || run.submitted) return;
-    run.submitted = true;
-    stopExamTimer();
-    var res = Core.scoreExam(run.questions, run.answers);
-    run.questions.forEach(function (q, i) {
-      if (run.answers[i] === q.answer) state.mistakes = Core.removeMistake(state.mistakes, q);
-      else state.mistakes = Core.addMistake(state.mistakes, q, run.answers[i]);
-    });
-    var percent = Core.percentOf(res.correct, res.total);
-    state.examResults = Core.recordExamResult(state.examResults, {
-      examId: run.def.id, title: run.def.title, grade: run.def.grade,
-      score: res.correct, total: res.total, at: Date.now(),
-      durationSec: Math.round((Date.now() - run.startedAt) / 1000)
-    });
-    touchActivity(res.total);
-    renderStudentCards();
-    syncProfileToCloud();
-    var sum = Core.examSummary(state.examResults, run.def.id);
-    var msg = percent >= 90 ? "ممتاز! مستواك قوي جدًا."
-      : percent >= 70 ? "جيد جدًا، كمّل كده."
-      : percent >= 50 ? "ناجح، وراجع أخطاءك تحت عشان تثبت المعلومة."
-      : "ولا يهمك، راجع الشرح تحت وجرّب تاني.";
-    $("#quiz-body").innerHTML =
-      '<div class="card score-hero anim-in" id="exam-score-hero">' +
-      '<div class="score-num"><span id="exam-score-num">0</span>' +
-      '<span class="of"> / ' + res.total + "</span></div>" +
-      '<div class="score-percent">' + percent + "٪</div><p>" + msg + "</p>" +
-      '<p class="exam-stats">' + (timedOut ? "اتسلّم لما الوقت خلص. " : "") +
-      "محاولاتك في الامتحان ده: " + sum.attempts +
-      " · أفضل نتيجة: " + sum.bestPercent + "٪ · نتيجتك اتحفظت في سجلّك" +
-      (state.profile && state.profile.provider === "google"
-        ? " وفي ملفك على المنصة" : "") + ".</p></div>" +
-      reviewAnswersHtml(run.questions, run.answers) +
-      (res.wrong.length
-        ? '<p class="muted-note" style="text-align:center;margin-bottom:12px">أخطاؤك دخلت بنك «أخطائي» بشرحها، وهتتشال منه لما تحلها صح.</p>'
-        : "") +
-      '<button class="btn-primary btn-gold" id="exam-retry-stage">إعادة المحاولة</button>' +
-      (state.mistakes.length
-        ? '<button class="btn-primary" id="exam-review-mistakes-stage" style="margin-top:10px">راجع بنك أخطائي (' + state.mistakes.length + ")</button>"
-        : "") +
-      '<button class="btn-ghost" id="exam-back-stage" style="width:100%;margin-top:10px">رجوع للامتحانات</button>';
-    countUp($("#exam-score-num"), res.correct);
-    if (percent >= 50) celebrate($("#exam-score-hero"));
-    window.scrollTo(0, 0);
-    var defId = run.def.id;
-    examRun = null;
-    $("#exam-retry-stage").addEventListener("click", function () { startStageExam(defId); });
-    var rm = $("#exam-review-mistakes-stage");
-    if (rm) rm.addEventListener("click", function () { nav("mistakes"); });
-    $("#exam-back-stage").addEventListener("click", function () { nav("exams"); renderExams(); });
   }
 
   // ---- تقرير التقدم + الهدف اليومي + التذكير ----
@@ -2232,88 +2575,6 @@
         });
       } catch (e) { /* تجاهل */ }
     }
-  }
-
-  var exam = null; // {questions, answers, idx}
-  function startExam() {
-    exam = { questions: Core.buildExam(DATA, null, wordEdits), answers: [], idx: 0 };
-    show("quiz");
-    renderExamQuestion();
-  }
-  function renderExamQuestion() {
-    var body = $("#quiz-body");
-    var q = exam.questions[exam.idx];
-    var pct = Math.round((exam.idx / exam.questions.length) * 100);
-    body.innerHTML =
-      '<div class="quiz-meta"><span>تدريب سريع — ' + (q.kind === "grammar" ? "قواعد" : "كلمات") +
-      '</span><span>سؤال ' + (exam.idx + 1) + " من " + exam.questions.length + "</span></div>" +
-      '<div class="quiz-progress"><div style="width:' + pct + '%"></div></div>' +
-      '<div class="card"><p class="quiz-q' + (q.kind === "grammar" ? " q-en" : "") + '">' +
-      (q.kind === "grammar" ? '<span class="en">' + esc(q.q) + "</span>" : esc(q.q)) + "</p>" +
-      q.options.map(function (opt, oi) {
-        return '<button class="opt-btn' + (q.kind === "grammar" ? " opt-en" : "") + '" data-o="' + oi + '">' +
-          (q.kind === "grammar" ? '<span class="en">' + esc(opt) + "</span>" : esc(opt)) + "</button>";
-      }).join("") +
-      '<button class="btn-ghost" id="exam-quit" style="width:100%">إنهاء التدريب والرجوع</button></div>';
-    body.querySelectorAll(".opt-btn").forEach(function (b) {
-      b.addEventListener("click", function () {
-        exam.answers[exam.idx] = +b.getAttribute("data-o");
-        exam.idx++;
-        if (exam.idx < exam.questions.length) renderExamQuestion();
-        else finishExam();
-      });
-    });
-    $("#exam-quit").addEventListener("click", function () { exam = null; nav("exams"); });
-  }
-  function finishExam() {
-    var res = Core.scoreExam(exam.questions, exam.answers);
-    exam.questions.forEach(function (q, i) {
-      if (exam.answers[i] === q.answer) state.mistakes = Core.removeMistake(state.mistakes, q);
-      else state.mistakes = Core.addMistake(state.mistakes, q, exam.answers[i]);
-    });
-    state.quizAttempts += 1;
-    state.lastScore = res.correct;
-    if (state.bestScore == null || res.correct > state.bestScore) state.bestScore = res.correct;
-    touchActivity(res.total);
-    var msg = res.correct >= 9 ? "ممتاز! مستواك قوي جدًا."
-      : res.correct >= 7 ? "جيد جدًا، كمّل كده."
-      : res.correct >= 5 ? "بداية كويسة، راجع أخطاءك تحت."
-      : "ولا يهمك، راجع الأخطاء وجرّب تاني.";
-    var review = res.wrong.length
-      ? '<h2 class="section-title">مراجعة الأخطاء (' + res.wrong.length + ")</h2>" +
-        '<div class="card">' + res.wrong.map(function (i) {
-          var q = exam.questions[i];
-          return '<div class="review-item"><div class="q">' +
-            (q.kind === "grammar" ? '<span class="ltr">' + esc(q.q) + "</span>" : esc(q.q)) + "</div>" +
-            '<div class="yours">إجابتك: ' + esc(q.options[exam.answers[i]]) + "</div>" +
-            '<div class="right">الصح: ' + esc(q.options[q.answer]) + "</div>" +
-            '<div class="why">' + esc(q.why) + "</div></div>";
-        }).join("") + "</div>"
-      : '<div class="card" style="text-align:center"><p style="margin:0">من غير أي أخطاء، أحسنت!</p></div>';
-    $("#quiz-body").innerHTML =
-      '<div class="card score-hero anim-in" id="quick-score-hero"><div class="score-num">' +
-      '<span id="quick-score-num">0</span>' +
-      '<span class="of"> / ' + res.total + "</span></div>" +
-      '<div class="score-percent">' + Core.percentOf(res.correct, res.total) +
-      "٪</div><p>" + msg + "</p>" +
-      '<p class="exam-stats">محاولاتك لحد دلوقتي: ' + state.quizAttempts +
-      " · أفضل نتيجة: " + state.bestScore + " من 10</p></div>" +
-      review +
-      (res.wrong.length
-        ? '<p class="muted-note" style="text-align:center;margin-bottom:12px">أخطاؤك اتحفظت في بنك «أخطائي» بشرحها، وهتتشال منه لما تحلها صح.</p>'
-        : "") +
-      '<button class="btn-primary btn-gold" id="exam-retry">إعادة التدريب</button>' +
-      (state.mistakes.length
-        ? '<button class="btn-primary" id="exam-review-mistakes" style="margin-top:10px">راجع بنك أخطائي (' + state.mistakes.length + ")</button>"
-        : "") +
-      '<button class="btn-ghost" id="exam-back" style="width:100%;margin-top:10px">رجوع للامتحانات</button>';
-    countUp($("#quick-score-num"), res.correct);
-    if (Core.percentOf(res.correct, res.total) >= 50) celebrate($("#quick-score-hero"));
-    window.scrollTo(0, 0);
-    $("#exam-retry").addEventListener("click", startExam);
-    var rm = $("#exam-review-mistakes");
-    if (rm) rm.addEventListener("click", function () { exam = null; nav("mistakes"); });
-    $("#exam-back").addEventListener("click", function () { exam = null; nav("exams"); });
   }
 
   // ---- فلاش كاردز ----
@@ -2522,6 +2783,39 @@
   function renderHomeStations() {
     var el = $("#home-stations");
     if (!el) return;
+    // أهم إجراء قدام الطالب: امتحان مستر منتظر (غير مقروء) الأول،
+    // وبعده محطته الحالية.
+    var waitingExam = null;
+    if (!isOwnerMode() && state.profile) {
+      studentNotifications().forEach(function (n) {
+        if (!waitingExam && n.kind === "exam" && !n.read && n.station) {
+          waitingExam = n;
+        }
+      });
+    }
+    var nextTitle = $("#home-next-title");
+    if (nextTitle) nextTitle.textContent =
+      waitingExam ? "امتحان منتظرك" : "كمّل من هنا";
+    if (waitingExam) {
+      el.innerHTML =
+        '<div class="progress-hero home-exam-waiting"><div class="card-head-row"><div>' +
+        '<div class="big-num" style="font-size:24px">' +
+        esc(waitingExam.title.replace(/^امتحان جديد من المستر:\s*/, "")) +
+        "</div><div>امتحان المستر الرسمي · المحطة " + waitingExam.station +
+        "</div></div>" +
+        '<span class="streak-flame" style="color:var(--gold-soft)">جديد</span></div>' +
+        (waitingExam.body
+          ? '<p class="muted-note">' + esc(waitingExam.body) + "</p>" : "") +
+        '<button class="btn-primary btn-gold" id="home-exam-open">ابدأ الامتحان دلوقتي</button>' +
+        '<button class="btn-ghost home-exam-later" id="home-exam-all" style="width:100%;margin-top:10px">كل امتحانات المستر وسجلّي</button></div>';
+      $("#home-exam-open").addEventListener("click", function () {
+        openStudentNotification(waitingExam);
+      });
+      $("#home-exam-all").addEventListener("click", function () {
+        nav("exams");
+      });
+      return;
+    }
     var sum = Core.stationSummary(DATA, effectiveStationProgress());
     var cur = stationMeta(sum.current);
     var curState = stationStateOf(sum.current);
@@ -3332,7 +3626,8 @@
       stationExamRun.timerId = null;
     }
   }
-  function startStationExam() {
+  function startStationExam(opts) {
+    opts = opts || {};
     var n = stationUi.n, meta = stationMeta(n);
     var exam = stationUi.teacherExamState === "teacher" ? stationUi.teacherExam : null;
     var questions = exam ? Core.buildTeacherExamQuestions(DATA, exam, null, wordEdits)
@@ -3350,7 +3645,8 @@
                         : Core.stationPassPercent(state.stations),
       questions: questions, answers: [], idx: 0, startedAt: now,
       deadline: now + minutes * 60000, timerId: null,
-      reviewing: false, submitted: false
+      reviewing: false, submitted: false,
+      returnTo: opts.returnTo || "station"
     };
     show("station-exam");
     renderStationExamQuestion();
@@ -3439,12 +3735,15 @@
     });
     $("#station-exam-quit").addEventListener("click", function () {
       stopStationExamTimer();
-      var n = run.n;
+      var n = run.n, back = run.returnTo;
       stationExamRun = null;
-      stationUi.tab = "exam";
-      location.hash = "station/" + n;
-      if (currentView === "station-exam") { show("station"); renderStation(); }
-      toast("خرجت من امتحان المحطة من غير تسليم، ومفيش نتيجة اتسجلت.");
+      if (back === "exams") { nav("exams"); renderExams(); }
+      else {
+        stationUi.tab = "exam";
+        location.hash = "station/" + n;
+        if (currentView === "station-exam") { show("station"); renderStation(); }
+      }
+      toast("خرجت من الامتحان من غير تسليم، ومفيش نتيجة اتسجلت.");
     });
     tickStationExam();
   }
@@ -3484,13 +3783,17 @@
     run.submitted = true;
     stopStationExamTimer();
     var res = Core.scoreExam(run.questions, run.answers);
-    var wrongWords = [];
+    var wrongWords = [], wrongDetails = [];
     run.questions.forEach(function (q, i) {
       if (run.answers[i] === q.answer) {
         state.mistakes = Core.removeMistake(state.mistakes, q);
       } else {
         state.mistakes = Core.addMistake(state.mistakes, q, run.answers[i]);
         if (q.word) wrongWords.push(q.word);
+        wrongDetails.push({ q: q.q,
+          your: run.answers[i] == null ? "" : q.options[run.answers[i]],
+          correct: q.options[q.answer], why: q.why || "",
+          word: q.word || "" });
       }
     });
     var percent = Core.percentOf(res.correct, res.total);
@@ -3500,7 +3803,7 @@
       total: res.total, passPercent: run.passPercent,
       examType: run.examType, examId: run.examId, at: Date.now(),
       durationSec: Math.round((Date.now() - run.startedAt) / 1000),
-      wrongWords: wrongWords
+      wrongWords: wrongWords, wrongDetails: wrongDetails
     });
     touchActivity(res.total);
     renderStudentCards();
@@ -3531,7 +3834,9 @@
           (run.n + 1) + "</button>"
         : '<button class="btn-primary btn-gold" id="station-result-retry">' +
           (passed ? "إعادة المحاولة لتحسين درجتك" : "ذاكر وجرّب تاني") + "</button>") +
-      '<button class="btn-ghost" id="station-result-map" style="width:100%;margin-top:10px">رجوع لخريطة المحطات</button>';
+      (run.returnTo === "exams"
+        ? '<button class="btn-ghost" id="station-result-exams" style="width:100%;margin-top:10px">رجوع لامتحانات المستر وسجلّي</button>'
+        : '<button class="btn-ghost" id="station-result-map" style="width:100%;margin-top:10px">رجوع لخريطة المحطات</button>');
     countUp($("#station-score-num"), res.correct);
     if (passed) celebrate($("#station-score-hero"));
     window.scrollTo(0, 0);
@@ -3547,8 +3852,13 @@
       location.hash = "station/" + n;
       show("station"); renderStation();
     });
-    $("#station-result-map").addEventListener("click", function () {
+    var mapBtn = $("#station-result-map");
+    if (mapBtn) mapBtn.addEventListener("click", function () {
       nav("stations");
+    });
+    var examsBtn = $("#station-result-exams");
+    if (examsBtn) examsBtn.addEventListener("click", function () {
+      nav("exams"); renderExams();
     });
   }
 
@@ -3564,7 +3874,8 @@
     wordQuery: "", wordStation: "all", selectedWordId: "",
     wordEditsError: "", wordEditorNonce: 0,
     studentSort: "score", examTargets: [], resultsStation: 0,
-    resultsGrade: "all", resultsSort: "score" };
+    resultsGrade: "all", resultsSort: "score",
+    announcements: [], announcementsError: "", annTargets: [] };
   // ---- v1.0: مركز إشعارات المالك (إكمال مرحلة + تسليمات اختيارية) ----
   // بيتحقق عند فتح التطبيق وتحديث الداشبورد وكل 5 دقائق والتطبيق
   // مفتوح. مفيش إشعار فوري والتطبيق مقفول من غير خادم دفع: اللي
@@ -3781,12 +4092,156 @@
         ownerUi.examsError = "معرفناش نحمّل امتحانات المحطات. اتأكد إن قواعد Firestore المنشورة فيها stationExams وجرّب تحديث البيانات.";
       });
   }
+
+  // ---- v1.4: إعلانات للطلاب من داشبورد المالك ----
+  function loadOwnerAnnouncements() {
+    return ownerFetch("/announcements?pageSize=100")
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        ownerUi.announcements = Core.sanitizeAnnouncements(
+          (data.documents || []).map(Core.announcementFromDoc));
+        ownerUi.announcementsError = "";
+      }).catch(function () {
+        ownerUi.announcements = [];
+        ownerUi.announcementsError =
+          "معرفناش نحمّل الإعلانات. اتأكد إن قواعد Firestore المنشورة فيها مجموعة announcements (انشر القواعد الجديدة الأول) وجرّب تحديث البيانات.";
+      });
+  }
+  function publishAnnouncement(ann) {
+    var clean = Core.sanitizeAnnouncement(ann);
+    if (!clean) return Promise.reject(new Error("bad-announcement"));
+    return ownerFetch("/announcements/" + encodeURIComponent(clean.id), {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: Core.announcementFields(
+        clean, state.owner ? state.owner.email : "") })
+    });
+  }
+  // نشر امتحان محطة يولّد إعلان امتحان للطلاب المستهدفين تلقائيًا،
+  // وامتحانات منشورة قبل v1.4 يتعملها إعلانها عند فتح الداشبورد
+  // (معرف ثابت لجولة النشر، فمفيش تكرار).
+  function announceExam(exam) {
+    var ann = Core.examAnnouncement(exam);
+    if (!ann) return Promise.resolve(false);
+    var exists = ownerUi.announcements.some(function (a) {
+      return a.id === ann.id;
+    });
+    if (exists) return Promise.resolve(false);
+    return publishAnnouncement(ann).then(function () {
+      ownerUi.announcements = Core.sanitizeAnnouncements(
+        [ann].concat(ownerUi.announcements));
+      return true;
+    }).catch(function () { return false; });
+  }
+  function backfillExamAnnouncements() {
+    var chain = Promise.resolve();
+    ownerUi.exams.forEach(function (exam) {
+      chain = chain.then(function () { return announceExam(exam); });
+    });
+    return chain.then(function () { renderOwnerAnnouncements(); });
+  }
+  function renderOwnerAnnTargets() {
+    var box = $("#owner-ann-targets");
+    if (!box) return;
+    box.innerHTML = DATA.grades.map(function (g) {
+      var on = ownerUi.annTargets.indexOf(g.id) !== -1;
+      return '<button type="button" class="chip' + (on ? " active" : "") +
+        '" data-ann-target="' + g.id + '" aria-pressed="' + on + '">' +
+        esc(g.label) + "</button>";
+    }).join("");
+    box.querySelectorAll("[data-ann-target]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var id = b.getAttribute("data-ann-target");
+        var i = ownerUi.annTargets.indexOf(id);
+        if (i === -1) ownerUi.annTargets.push(id);
+        else ownerUi.annTargets.splice(i, 1);
+        renderOwnerAnnTargets();
+      });
+    });
+    var note = $("#owner-ann-targets-note");
+    if (note) note.textContent = ownerUi.annTargets.length
+      ? "الإعلان هيوصل لطلاب: " +
+        ownerUi.annTargets.map(gradeLabel).join(" + ") + " بس."
+      : "من غير اختيار: الإعلان هيوصل لكل المراحل.";
+  }
+  function renderOwnerAnnouncements() {
+    var el = $("#owner-ann-list");
+    if (!el) return;
+    renderOwnerAnnTargets();
+    if (ownerUi.announcementsError) {
+      el.innerHTML = '<div class="feedback no">' +
+        esc(ownerUi.announcementsError) + "</div>";
+      return;
+    }
+    el.innerHTML = ownerUi.announcements.length
+      ? ownerUi.announcements.map(function (a) {
+          return '<div class="owner-exam-row"><div><strong>' +
+            esc(a.title) + '</strong><div class="muted-note">' +
+            esc(notifKindLabel(a.type)) + " · موجه لـ: " +
+            esc(a.targetStages.length
+              ? a.targetStages.map(gradeLabel).join(" + ") : "كل المراحل") +
+            (a.createdAt ? " · " + esc(fmtDateTime(a.createdAt)) : "") +
+            "</div>" + (a.body ? "<p>" + esc(a.body) + "</p>" : "") +
+            '</div><div class="owner-actions">' +
+            '<button type="button" class="btn-danger-outline" data-ann-delete="' +
+            esc(a.id) + '">حذف</button></div></div>';
+        }).join("")
+      : '<p class="muted-note">لسه مفيش إعلانات منشورة للطلاب.</p>';
+    el.querySelectorAll("[data-ann-delete]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var id = b.getAttribute("data-ann-delete");
+        openConfirm({ title: "حذف الإعلان؟",
+          text: "هيتشال من إشعارات الطلاب" +
+            (id.indexOf("exam-station-") === 0
+              ? " ومن سكشن امتحاناتهم (الامتحان نفسه يفضل في محطته)."
+              : "."),
+          confirmLabel: "أيوه، احذف" }).then(function (ok) {
+          if (!ok) return;
+          ownerFetch("/announcements/" + encodeURIComponent(id),
+            { method: "DELETE" }).then(function () {
+            ownerUi.announcements = ownerUi.announcements.filter(
+              function (a) { return a.id !== id; });
+            renderOwnerAnnouncements();
+            toast("اتحذف الإعلان.");
+          }).catch(function () { toast("معرفناش نحذف الإعلان. جرّب تاني."); });
+        });
+      });
+    });
+  }
+  function ownerPublishAnnouncement() {
+    var error = $("#owner-ann-error");
+    function fail(msg) { error.textContent = msg; error.hidden = false; }
+    error.hidden = true;
+    var type = $("#owner-ann-type").value;
+    var title = $("#owner-ann-title").value.trim();
+    var body = $("#owner-ann-body").value.trim();
+    if (!title) { fail("اكتب عنوان الإعلان الأول."); return; }
+    var ann = { id: "ann-" + Date.now() + "-" +
+        Math.floor(Math.random() * 100000),
+      type: type, title: title, body: body,
+      targetStages: Core.sanitizeTargetStages(ownerUi.annTargets),
+      station: 0, homeworkId: "", createdAt: Date.now(),
+      createdBy: state.owner ? state.owner.email : "" };
+    publishAnnouncement(ann).then(function () {
+      ownerUi.announcements = Core.sanitizeAnnouncements(
+        [ann].concat(ownerUi.announcements));
+      $("#owner-ann-title").value = "";
+      $("#owner-ann-body").value = "";
+      renderOwnerAnnouncements();
+      toast("اتنشر الإعلان وهيوصل لطلاب " +
+        (ann.targetStages.length
+          ? ann.targetStages.map(gradeLabel).join(" + ") : "كل المراحل") +
+        " في جرس الإشعارات عند فتح التطبيق.");
+    }).catch(function () {
+      fail("معرفناش ننشر الإعلان. اتأكد إن قواعد Firestore الجديدة (announcements) منشورة وجرّب تاني.");
+    });
+  }
   function loadOwnerData() {
     if (!isOwnerMode() || ownerUi.loading) return;
     ownerUi.loading = true;
     ownerUi.error = "";
     renderOwnerStatus();
     Promise.all([loadOwnerStudents(), loadOwnerExams(),
+      loadOwnerAnnouncements(),
       fetchWordEdits(true).then(function (status) {
         ownerUi.wordEditsError = status === "forbidden"
           ? "تعديلات الكلمات مش متاحة لسه: انشر قواعد Firestore الجديدة (مجموعة wordEdits) الأول، وبعدها حدّث البيانات."
@@ -3802,6 +4257,8 @@
       renderOwnerExamList();
       renderOwnerExamResults();
       renderOwnerNotifications();
+      renderOwnerAnnouncements();
+      backfillExamAnnouncements();
       renderOwnerWordPanel();
       renderOwnerStatus();
       if (ownerUi.selectedUid) renderOwnerStudentDetail(ownerUi.selectedUid, false);
@@ -4103,7 +4560,20 @@
               (a.score || 0) + " من " + (a.total || 0) + " (" +
               (a.percent || 0) + "٪)</td><td>" +
               (a.passed ? "ناجح ✓" : "راسب") + "</td><td>" +
-              esc((a.wrongWords || []).join("، ") || "—") + "</td><td>" +
+              esc((a.wrongWords || []).join("، ") || "—") +
+              ((a.wrongDetails || []).length
+                ? '<details class="attempt-wrong"><summary>الغلطات بشرحها (' +
+                  a.wrongDetails.length + ")</summary>" +
+                  a.wrongDetails.map(function (d) {
+                    return '<div class="review-item"><div class="q">' +
+                      esc(d.q) + '</div><div class="yours">إجابته: ' +
+                      esc(d.your || "من غير إجابة") +
+                      '</div><div class="right">الصح: ' + esc(d.correct) +
+                      "</div>" + (d.why
+                        ? '<div class="why">' + esc(d.why) + "</div>" : "") +
+                      "</div>";
+                  }).join("") + "</details>"
+                : "") + "</td><td>" +
               esc(fmtDateTime(a.at)) + "</td></tr>";
           }).join("") + "</tbody></table></div>"
         : "<p>لسه ما دخلش امتحانات محطات.</p>") +
@@ -4693,6 +5163,10 @@
       toast((exam.published ? "اتنشر امتحان " : "اتحفظت مسودة امتحان ") +
             ownerStationTitle(station) + " لـ" +
             Core.targetStagesLabel(exam) + ".");
+      if (exam.published) {
+        announceExam(Object.assign({}, exam,
+          { updatedBy: state.owner ? state.owner.email : "" }));
+      }
       return loadOwnerExams();
     }).then(function () {
       renderOwnerExamList();
@@ -4999,6 +5473,8 @@
       '" data-owner-tab="exams">امتحانات المحطات</button>' +
       '<button class="owner-tab-btn' + (ownerUi.tab === "words" ? " active" : "") +
       '" data-owner-tab="words">تعديل الكلمات</button>' +
+      '<button class="owner-tab-btn' + (ownerUi.tab === "announcements" ? " active" : "") +
+      '" data-owner-tab="announcements">إعلانات للطلاب</button>' +
       '<button class="owner-tab-btn' + (ownerUi.tab === "notifications" ? " active" : "") +
       '" data-owner-tab="notifications" id="owner-tab-notifications">الإشعارات' +
       '<span class="owner-tab-badge" id="owner-tab-notif-badge" hidden>0</span></button>' +
@@ -5136,6 +5612,32 @@
       '<button class="btn-ghost" id="owner-notif-read-all">' +
       "تعليم الكل كمقروء</button></div>" +
       '<div id="owner-notifications-list"></div>' +
+      "</div></div>" +
+
+      '<div class="owner-panel" id="owner-announcements-panel"' +
+      (ownerUi.tab === "announcements" ? "" : " hidden") + ">" +
+      '<div class="card" id="owner-announcements-card">' +
+      '<h2 class="card-title">إعلان أو واجب للطلاب</h2>' +
+      "<p>انشر إعلانًا عامًا أو طلب واجب لمرحلة أو كل المراحل، وهيوصل " +
+      "للطلاب في جرس الإشعارات في الرئيسية أول ما يفتحوا التطبيق. " +
+      "ونشر امتحان محطة بيبعت إعلان امتحان تلقائيًا وبيظهر في سكشن " +
+      "امتحانات الطلاب المستهدفين.</p>" +
+      '<label class="field-label" for="owner-ann-type">نوع الإعلان</label>' +
+      '<select id="owner-ann-type">' +
+      '<option value="general">إعلان عام</option>' +
+      '<option value="homework">طلب واجب</option></select>' +
+      '<label class="field-label" for="owner-ann-title">العنوان</label>' +
+      '<input id="owner-ann-title" type="text" placeholder="مثال: واجب كلمات المحطة الأولى">' +
+      '<label class="field-label" for="owner-ann-body">التفاصيل (اختياري)</label>' +
+      '<textarea id="owner-ann-body" rows="3" placeholder="اكتب المطلوب من الطلاب…"></textarea>' +
+      '<span class="field-label">يوصل لأي مرحلة؟</span>' +
+      '<div class="chip-row" id="owner-ann-targets" role="group" ' +
+      'aria-label="مراحل الإعلان"></div>' +
+      '<p class="muted-note" id="owner-ann-targets-note"></p>' +
+      '<p class="form-error" id="owner-ann-error" role="alert" hidden></p>' +
+      '<button class="btn-primary btn-gold" id="owner-ann-publish">نشر الإعلان للطلاب</button>' +
+      '<h3 class="owner-h">الإعلانات المنشورة</h3>' +
+      '<div id="owner-ann-list"></div>' +
       "</div></div>" +
 
       '<div class="owner-panel" id="owner-words-panel"' +
@@ -5292,6 +5794,9 @@
     });
     $("#owner-se-manual").addEventListener("input", ownerUpdateManualCount);
     $("#owner-se-save").addEventListener("click", ownerSaveExam);
+    var annPublish = $("#owner-ann-publish");
+    if (annPublish) annPublish.addEventListener("click", ownerPublishAnnouncement);
+    renderOwnerAnnouncements();
     $("#owner-se-reset").addEventListener("click", ownerResetExamForm);
     $("#owner-word-search").addEventListener("input", function () {
       ownerUi.wordQuery = this.value;
@@ -5387,7 +5892,7 @@
     if (gradeNote) gradeNote.textContent = STAGE_LOCK_NOTE;
     renderProgress($("#account-progress"));
     renderReviewSummary("account");
-    var v = "1.1";
+    var v = "1.4";
     if (window.KonozAndroid && typeof window.KonozAndroid.getVersionName === "function") {
       try { v = window.KonozAndroid.getVersionName() || v; } catch (e) { /* الافتراضي */ }
     }
@@ -5421,7 +5926,6 @@
   $("#dict-fav-only").addEventListener("change", function () {
     dictFilter.shown = 60; renderDictionary();
   });
-  $("#exam-start").addEventListener("click", startExam);
   $("#account-save").addEventListener("click", function () {
     if (isOwnerMode()) return;
     if (Core.isAdminEmail(CONFIG, $("#account-email").value)) {
@@ -5521,6 +6025,53 @@
     b.addEventListener("click", function () { setTheme(b.getAttribute("data-theme")); });
   });
   $("#register-google").addEventListener("click", startGoogleSignIn);
+  $("#register-name").addEventListener("input", updateNameHint);
+  var registerBack = $("#register-back");
+  if (registerBack) registerBack.addEventListener("click", function () {
+    registerError("");
+    setRegisterStep(1);
+  });
+  // جرس إشعارات الطالب + مشاركة التطبيق + بحث الرئيسية
+  var homeBell = $("#home-notif-bell");
+  if (homeBell) homeBell.addEventListener("click", function () {
+    // إذن إشعارات الجهاز يطلب عند أول دوسة جرس، مش عند الفتح.
+    try {
+      if (isAndroidApp() &&
+          typeof window.KonozAndroid.requestNotificationPermission === "function") {
+        window.KonozAndroid.requestNotificationPermission();
+      } else if ("Notification" in window &&
+                 Notification.permission === "default") {
+        Notification.requestPermission();
+      }
+    } catch (e) { /* الجرس شغال من غير إذن نظام */ }
+    openNotifPanel();
+  });
+  var homeShare = $("#home-share");
+  if (homeShare) homeShare.addEventListener("click", shareApp);
+  $("#notif-close").addEventListener("click", closeNotifPanel);
+  $("#notif-backdrop").addEventListener("click", closeNotifPanel);
+  $("#notif-read-all").addEventListener("click", function () {
+    studentNotifications().forEach(function (n) {
+      if (state.notifReadIds.indexOf(n.id) === -1) {
+        state.notifReadIds.push(n.id);
+      }
+    });
+    state.notifReadIds = Core.sanitizeNotifReadIds(state.notifReadIds);
+    saveState();
+    renderNotifPanel();
+    renderHomeStations();
+  });
+  var homeSearchInput = $("#home-search");
+  if (homeSearchInput) {
+    homeSearchInput.addEventListener("input", renderHomeSearch);
+    homeSearchInput.addEventListener("focus", renderHomeSearch);
+  }
+  var homeSearchClear = $("#home-search-clear");
+  if (homeSearchClear) homeSearchClear.addEventListener("click", function () {
+    $("#home-search").value = "";
+    renderHomeSearch();
+    $("#home-search").focus();
+  });
   $("#register-submit").addEventListener("click", submitRegistration);
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && sidebarOpen) closeSidebar();
@@ -5552,7 +6103,7 @@
   });
 
   // ---- التحديث داخل التطبيق (أندرويد عبر الجسر، آيفون PWA عبر Service Worker) ----
-  var CURRENT_VERSION_CODE = 14;
+  var CURRENT_VERSION_CODE = 15;
   var updateInfo = null;      // {version, versionCode, notes, sha256}
   var updateState = "none";   // none | available | downloading | ready | pwa
   function seenUpdateVc() {
@@ -5770,6 +6321,30 @@
       }
     } catch (e) { /* التذكير لا يعطل الفتح */ }
     try { checkReminderOnOpen(); } catch (e) { /* تجاهل */ }
+    // إعلانات المستر عند الفتح وكل 5 دقائق والتطبيق مفتوح، وإشعار
+    // أندرويد محلي لو فيه جديد (مفيش دفع فوري وهو مقفول).
+    try { fetchAnnouncements(true); } catch (e) { /* تجاهل */ }
+    setInterval(function () {
+      if (!isOwnerMode() && state.profile) {
+        try { fetchAnnouncements(true); } catch (e) { /* تجاهل */ }
+      }
+    }, 5 * 60 * 1000);
+    try {
+      if (isAndroidApp() &&
+          typeof window.KonozAndroid.getPendingStudentTarget === "function") {
+        var sp = JSON.parse(
+          window.KonozAndroid.getPendingStudentTarget() || "{}");
+        if (sp && sp.kind === "exam" && sp.station) {
+          setTimeout(function () { openTeacherExam(+sp.station); }, 900);
+        } else if (sp && sp.kind === "homework") {
+          setTimeout(function () { nav("homework"); }, 900);
+        }
+      }
+    } catch (e) { /* تجاهل */ }
+    // طالب قديم اسمه مش عربي ثلاثي: استكمال مرة واحدة عند الفتح.
+    if (!state.profile.blocked) {
+      try { showLegacyNameGate(); } catch (e) { hideRegisterGate(); }
+    }
   }
   if (!state.profile && !isOwnerMode()) {
     // بوابة أول فتح (أو ترقية من نسخة قديمة): الاسم والمرحلة القدام
