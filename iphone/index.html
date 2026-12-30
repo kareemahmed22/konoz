@@ -71,7 +71,7 @@
     <button class="sidebar-link" id="sidebar-update"><span class="side-icon" data-icon="update"></span>فحص التحديث</button>
     <button class="sidebar-link" id="sidebar-about"><span class="side-icon" data-icon="about"></span>عن التطبيق ومصادر النطق</button>
   </div>
-  <p class="sidebar-foot">محطات القاموس من كتاب مستر خالد الباز، والقواعد وكلمات القاموس العام محتوى عينة.</p>
+  <p class="sidebar-foot">القاموس ومحطاته من كتاب مستر خالد الباز، والقواعد وامتحانات المرحلة والواجبات محتوى عينة موسوم.</p>
 </aside>
 
 <!-- بوابة تسجيل الطالب: أول فتح -->
@@ -80,7 +80,7 @@
     <div class="modal-mark" aria-hidden="true">K</div>
     <h1 class="register-title"><span class="ltr">KONOZ</span> | كنوز</h1>
     <p class="register-slogan">مع مستر خالد الباز.. العلم كنز</p>
-    <p class="register-sub">سجّل بحساب Google عشان ملفك يتحفظ على المنصة والتطبيق يظبط القاموس والقواعد والفلاش كاردز على مرحلتك. وحساب مالك كنوز بيدخل وضعه الخاص وداشبورده على طول، من غير تسجيل طالب.</p>
+    <p class="register-sub">سجّل بحساب Google عشان ملفك يتحفظ على المنصة. هتختار مرحلتك مرة واحدة عند التسجيل وبعدها هتتقفل، وتغييرها من المالك/المستر من الداشبورد بس. وحساب مالك كنوز بيدخل وضعه الخاص وداشبورده على طول، من غير تسجيل طالب.</p>
     <button class="btn-google" id="register-google" type="button">
       <span class="g-mark" aria-hidden="true">G</span> التسجيل بحساب Google
     </button>
@@ -97,6 +97,7 @@
       <input id="register-name" type="text" placeholder="مثال: أحمد محمد علي" autocomplete="name">
       <div class="field-label">مرحلتك الدراسية</div>
       <div id="register-stages" class="stage-grid" role="group" aria-label="اختيار المرحلة"></div>
+      <p class="register-note" id="register-stage-note"></p>
       <label class="field-label" for="register-governorate">المحافظة (اختياري)</label>
       <select id="register-governorate"></select>
       <label class="field-label" for="register-city">المدينة / المركز (اختياري)</label>
@@ -129,7 +130,7 @@
       <div class="hero-grade">
         <div class="hero-grade-label" id="home-grade-label">مرحلتك الدراسية</div>
         <div id="grade-picker" class="chip-row scroll-x" role="group" aria-label="اختيار المرحلة"></div>
-        <p class="hero-grade-note" id="grade-note">مرحلتك من تسجيلك، وتقدر تصفح مراحل تانية من فلاتر القاموس والقواعد.</p>
+        <p class="hero-grade-note" id="grade-note">مرحلتك مقفولة بعد التسجيل، وتغييرها من المالك/المستر من الداشبورد بس.</p>
       </div>
     </div>
 
@@ -164,7 +165,7 @@
     <div class="review-grid">
       <button class="review-card" id="home-flash">
         <span class="review-label">فلاش كاردز</span>
-        <span class="review-sub" id="home-flash-sub">راجع كلمات مرحلتك: أعرفها / لسه بحفظها</span>
+        <span class="review-sub" id="home-flash-sub">راجع كلمات قاموس المحطات: أعرفها / لسه بحفظها</span>
       </button>
       <button class="review-card" id="home-mistakes">
         <span class="review-label">بنك أخطائي <span class="count-badge" id="home-mistakes-count" hidden>0</span></span>
@@ -200,17 +201,17 @@
   <!-- القاموس -->
   <section id="view-dictionary" class="view" hidden>
     <h1 class="page-title">القاموس</h1>
-    <p class="page-sub">كلمات عينة: ابحث بالإنجليزي أو العربي، واسمع النطق بصوت بشري حقيقي، واحفظ مفضلتك.</p>
+    <p class="page-sub" id="dict-sub">كلمات متنوعة من قاموس محطات مستر خالد الباز المستوردة: ابحث بالإنجليزي أو العربي، وفلتر بالمجموعة والمحطة، واسمع النطق البشري عند الطلب، واحفظ مفضلتك. كل كلمة مكتوب مصدرها (رقم المحطة وعنوانها).</p>
     <div class="dict-cta">
-      <button class="btn-primary btn-gold" id="dict-stations">محطات كنوز: قاموس المستر محطة محطة</button>
-      <button class="btn-primary" id="dict-flash">راجع كلمات العينة بالفلاش كاردز</button>
+      <button class="btn-primary btn-gold" id="dict-stations">محطات كنوز: امشِ القاموس محطة محطة</button>
+      <button class="btn-primary" id="dict-flash">راجع كلمات القاموس بالفلاش كاردز</button>
     </div>
     <div class="search-box">
-      <input id="dict-search" type="search" placeholder="ابحث عن كلمة… مثال: journey أو رحلة"
+      <input id="dict-search" type="search" placeholder="ابحث عن كلمة… مثال: sell أو يبيع"
              autocomplete="off" aria-label="بحث في القاموس">
     </div>
-    <div id="dict-grade-chips" class="chip-row scroll-x" role="group" aria-label="فلترة القاموس بالمرحلة"></div>
-    <div id="dict-unit-chips" class="chip-row scroll-x" role="group" aria-label="فلترة القاموس بالوحدة"></div>
+    <div id="dict-group-chips" class="chip-row scroll-x" role="group" aria-label="فلترة القاموس بالمجموعة"></div>
+    <div id="dict-station-chips" class="chip-row scroll-x" role="group" aria-label="فلترة القاموس بالمحطة"></div>
     <label class="fav-toggle">
       <input type="checkbox" id="dict-fav-only">
       <span>المفضلة فقط</span>
@@ -244,7 +245,7 @@
     <div id="exam-list"></div>
     <div class="card">
       <h2 class="card-title">تدريب سريع</h2>
-      <p>10 أسئلة مختلطة من قواعد وكلمات العينة، مع النتيجة ومراجعة الأخطاء. تقدر تعيد التدريب بأسئلة مختلفة الترتيب كل مرة.</p>
+      <p>10 أسئلة مختلطة: قواعد عينة + كلمات متنوعة من قاموس محطات المستر، مع النتيجة ومراجعة الأخطاء. تقدر تعيد التدريب بأسئلة مختلفة كل مرة.</p>
       <p class="exam-stats" id="exam-stats"></p>
       <button class="btn-primary" id="exam-start">ابدأ التدريب السريع</button>
     </div>
@@ -270,7 +271,7 @@
   <section id="view-flashcards" class="view" hidden>
     <button class="back-btn" id="flash-back">→ رجوع</button>
     <h1 class="page-title">فلاش كاردز</h1>
-    <p class="page-sub" id="flash-sub">راجع كلمات مرحلتك. الكلمات اللي لسه بتحفظها هترجع لك أكثر.</p>
+    <p class="page-sub" id="flash-sub">راجع كلمات قاموس المحطات. الكلمات اللي لسه بتحفظها هترجع لك أكثر.</p>
     <div id="flash-body"></div>
   </section>
 
@@ -330,8 +331,9 @@
       <input id="account-email" type="email" inputmode="email" dir="ltr" placeholder="name@gmail.com" autocomplete="email">
       <label class="field-label" for="account-name">الاسم ثلاثيًا</label>
       <input id="account-name" type="text" placeholder="مثال: أحمد محمد علي" autocomplete="name">
-      <label class="field-label" for="account-grade">المرحلة الدراسية</label>
-      <select id="account-grade"></select>
+      <label class="field-label" for="account-grade">المرحلة الدراسية (مقفولة)</label>
+      <select id="account-grade" disabled></select>
+      <p class="muted-note" id="account-grade-note">مرحلتك مقفولة بعد التسجيل، وتغييرها من المالك/المستر من الداشبورد بس.</p>
       <label class="field-label" for="account-governorate">المحافظة (اختياري)</label>
       <select id="account-governorate"></select>
       <label class="field-label" for="account-city">المدينة / المركز (اختياري)</label>
@@ -357,7 +359,7 @@
     <div class="review-grid">
       <button class="review-card" id="account-flash">
         <span class="review-label">فلاش كاردز</span>
-        <span class="review-sub" id="account-flash-sub">راجع كلمات مرحلتك</span>
+        <span class="review-sub" id="account-flash-sub">راجع كلمات قاموس المحطات</span>
       </button>
       <button class="review-card" id="account-mistakes">
         <span class="review-label">بنك أخطائي <span class="count-badge" id="account-mistakes-count" hidden>0</span></span>
@@ -367,16 +369,12 @@
     <div class="card">
       <h2 class="card-title">عن مستر خالد الباز</h2>
       <p>مدرس اللغة الإنجليزية لطلاب الثانوي والإعدادي. تطبيق «كنوز» بيجمع القاموس والقواعد والتدريب في مكان واحد: مع مستر خالد الباز.. العلم كنز.</p>
-      <p class="muted-note">محطات القاموس من كتاب مستر خالد الباز وبتنزل دفعات (أول 20 محطة جاهزة)، والقواعد وكلمات القاموس العام لسه محتوى عينة.</p>
-      <p class="version-line">KONOZ | كنوز — النسخة <span id="app-version">0.7</span></p>
+      <p class="muted-note">القاموس ومحطاته الـ100 من كتاب مستر خالد الباز كاملة، والقواعد وامتحانات المرحلة والواجبات لسه محتوى عينة موسوم.</p>
+      <p class="version-line">KONOZ | كنوز — النسخة <span id="app-version">0.8</span></p>
     </div>
     <div class="card">
-      <h2 class="card-title">مصادر النطق البشري</h2>
-      <p>نطق كلمات القاموس العام تسجيلات بشرية حقيقية مضمّنة في التطبيق وتعمل دون اتصال، من Wikimedia Commons وWiktionary وLingua Libre بتراخيص حرة (CC BY-SA 3.0 وCC BY-SA 4.0 وملك عام). ونطق كلمات المحطات تسجيلات بشرية حرة من Wikimedia Commons وWiktionary بتتنزّل عند الطلب وقت ما تدوس السماعة، عشان حجم التطبيق ما يكبرش؛ والكلمة اللي ملهاش تسجيل متاح بيظهر لك إنها لسه من غير صوت.</p>
-      <details class="attribution">
-        <summary>إسناد كل كلمة (المتحدث والترخيص)</summary>
-        <div id="audio-attribution"></div>
-      </details>
+      <h2 class="card-title" id="audio-sources">مصادر النطق البشري</h2>
+      <p>نطق كلمات القاموس والمحطات تسجيلات بشرية حقيقية حرة الترخيص من Wikimedia Commons وWiktionary، بتتنزّل عند الطلب وقت ما تدوس السماعة عشان حجم التطبيق ما يكبرش، ومعاها زرار «ببطء». الكلمة أو العبارة اللي ملهاش تسجيل متاح بيظهر لك إنها لسه من غير صوت — مفيش نطق جهاز ولا صوت آلي أبدًا.</p>
     </div>
     <div class="card">
       <h2 class="card-title">تحديث التطبيق</h2>

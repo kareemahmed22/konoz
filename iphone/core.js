@@ -1,4 +1,5 @@
-// KONOZ v0.7 — pure logic (unchanged from v0.6; UI polish release), shared by the app UI and the Node test suite.
+// KONOZ v0.8 — pure logic: locked student stage + dictionary section fed
+// by the imported station words (single source), shared by UI and tests.
 var KonozCore = (function () {
   "use strict";
 
@@ -66,8 +67,9 @@ var KonozCore = (function () {
     return a;
   }
 
-  // Quick training: 10 mixed questions (5 grammar from lesson quizzes,
-  // 5 vocabulary meaning questions built from the sample words).
+  // Quick training: 10 mixed questions (5 grammar from the sample lesson
+  // quizzes, 5 vocabulary questions from the teacher's station dictionary
+  // words — diverse stations, same single source as the dictionary).
   function buildExam(data, rand) {
     var r = rand || Math.random;
     var grammarPool = [];
@@ -82,20 +84,30 @@ var KonozCore = (function () {
     });
     var grammar = shuffle(grammarPool, r).slice(0, 5);
 
-    var vocabWords = shuffle(data.words, r).slice(0, 5);
-    var vocab = vocabWords.map(function (w) {
-      var others = shuffle(data.words.filter(function (x) { return x.id !== w.id; }), r)
-        .slice(0, 3).map(function (x) { return x.meaning; });
-      var options = shuffle([w.meaning].concat(others), r);
-      return {
-        kind: "vocab", source: "قاموس", wordId: w.id,
-        key: "vocab:" + w.id,
-        q: "ما معنى كلمة «" + w.word + "»؟",
-        options: options, answer: options.indexOf(w.meaning),
-        why: w.word + " تعني: " + w.meaning + ". مثال: " + w.example
-      };
-    });
-
+    var dict = dictionaryWords(data);
+    var vocab = [];
+    if (dict.length >= 8) {
+      var seenWord = {}, seenStation = {}, picked = [];
+      shuffle(dict, r).forEach(function (w) {
+        if (picked.length >= 5) return;
+        var wk = normalizeAr(w.word) + "|" + normalizeAr(w.meaning);
+        if (seenWord[wk] || seenStation[w.station]) return;
+        seenWord[wk] = true; seenStation[w.station] = true;
+        picked.push(w);
+      });
+      // لو المحطات المستوردة قليلة، كمّل من غير شرط تنوع المحطة.
+      if (picked.length < 5) {
+        shuffle(dict, r).forEach(function (w) {
+          if (picked.length >= 5) return;
+          var wk = normalizeAr(w.word) + "|" + normalizeAr(w.meaning);
+          if (!seenWord[wk]) { seenWord[wk] = true; picked.push(w); }
+        });
+      }
+      picked.forEach(function (w, i) {
+        var q = dictionaryQuestion(dict, w, i % 2 === 0 ? "meaning" : "word", r);
+        if (q) vocab.push(q);
+      });
+    }
     return shuffle(grammar.concat(vocab), r);
   }
 
@@ -320,6 +332,27 @@ var KonozCore = (function () {
     };
     if (!profile.fullName && !profile.email && !profile.grade) return null;
     return profile;
+  }
+  // v0.8 قفل المرحلة: مرحلة الطالب في ملفه على المنصة هي المرجع.
+  // الطالب يختارها مرة عند التسجيل، وبعدها المالك/المستر بس يغيّرها من
+  // الداشبورد؛ فأي قيمة محلية مختلفة (تعديل قديم أو محاولة تغيير)
+  // تتلغي لصالح قيمة المنصة عند المزامنة، وتغيير المالك ينعكس على
+  // تطبيق الطالب أول ما يفتح/يزامن. باقي الحقول: الكود وتاريخ التسجيل
+  // والحظر من المنصة، والمحافظة/المدينة من المنصة لو المحلي فاضي.
+  function mergeCloudProfile(local, cloud) {
+    var out = {};
+    Object.keys(local || {}).forEach(function (k) { out[k] = local[k]; });
+    if (!cloud || typeof cloud !== "object") return out;
+    if (isStage(cloud.grade)) out.grade = cloud.grade;
+    if (cloud.registeredAt &&
+        (!out.registeredAt || cloud.registeredAt < out.registeredAt)) {
+      out.registeredAt = cloud.registeredAt;
+    }
+    if (cloud.studentCode) out.studentCode = cloud.studentCode;
+    if (!out.governorate && cloud.governorate) out.governorate = cloud.governorate;
+    if (!out.city && cloud.city) out.city = cloud.city;
+    out.blocked = cloud.blocked === true;
+    return out;
   }
 
 
@@ -838,7 +871,9 @@ var KonozCore = (function () {
   function progressReport(data, state, date) {
     var s = sanitizeState(state);
     var grade = s.grade || "";
-    var fs = flashStats(data.words, grade || "all", s.flashcards);
+    // إتقان الكلمات من قاموس محطات المستر (نفس مصدر قسم القاموس).
+    var dict = dictionaryWords(data);
+    var fs = flashStats(dict.length ? dict : data.words, "all", s.flashcards);
     var gradeLessons = (data.lessons || []).filter(function (l) {
       return !grade || l.grade === grade;
     });
@@ -1094,6 +1129,205 @@ var KonozCore = (function () {
       if (s.n === station) found = s;
     });
     return found;
+  }
+
+  // ---- v0.8: قسم القاموس من كلمات محطات الكتاب (مصدر واحد) ----
+  // كلمات القاموس مش نسخة تانية من البيانات: بتتولّد من نفس
+  // KONOZ_DATA.stations المستوردة، وكل كلمة شايلة مصدرها (رقم المحطة
+  // وعنوانها ومجموعتها). المعرف ثابت st{محطة}-{ترتيبها في المحطة}
+  // عشان المفضلة والفلاش كاردز يفضلوا مربوطين بيها عبر النسخ.
+  function dictionaryWords(data) {
+    var out = [];
+    ((data && data.stations) || []).forEach(function (st) {
+      if (!Array.isArray(st.words) || !st.words.length) return;
+      stationWords(data, st.n).forEach(function (w, i) {
+        out.push({ id: "st" + st.n + "-" + i, word: w.word,
+          meaning: w.meaning, extra: w.extra || "",
+          station: st.n, stationTitleAr: st.titleAr || "",
+          stationTitleEn: st.titleEn || "", group: st.group || "" });
+      });
+    });
+    return out;
+  }
+  function dictionaryGroups(words) {
+    var seen = [], out = [];
+    (words || []).forEach(function (w) {
+      if (w.group && seen.indexOf(w.group) === -1) {
+        seen.push(w.group); out.push(w.group);
+      }
+    });
+    return out;
+  }
+  function dictionaryStations(words) {
+    var seen = {}, out = [];
+    (words || []).forEach(function (w) {
+      if (seen[w.station]) return;
+      seen[w.station] = true;
+      out.push({ n: w.station, titleAr: w.stationTitleAr,
+                 titleEn: w.stationTitleEn, group: w.group });
+    });
+    return out.sort(function (a, b) { return a.n - b.n; });
+  }
+  // ترتيب متنوع للعرض العام: تناوب بين المحطات (كلمة من كل محطة
+  // بالدور) مع إزاحة بداية كل محطة، فأول شاشة فيها كلمات من محطات
+  // كتير مختلفة مش محطة واحدة ورا بعضها، والترتيب ثابت كل فتح.
+  function diverseDictionaryOrder(words) {
+    var byStation = {}, order = [];
+    (words || []).forEach(function (w) {
+      if (!byStation[w.station]) { byStation[w.station] = []; order.push(w.station); }
+      byStation[w.station].push(w);
+    });
+    order.sort(function (a, b) { return a - b; });
+    var queues = order.map(function (n) {
+      var list = byStation[n];
+      var start = list.length ? (n * 37) % list.length : 0;
+      return list.slice(start).concat(list.slice(0, start));
+    });
+    var out = [], remaining = (words || []).length, idx = 0;
+    while (remaining > 0) {
+      queues.forEach(function (q) {
+        if (idx < q.length) { out.push(q[idx]); remaining--; }
+      });
+      idx++;
+    }
+    return out;
+  }
+  // فلترة القاموس: بحث عربي/إنجليزي (في الكلمة والمعنى والملحوظة) +
+  // مجموعة + محطة + مفضلة. محطة واحدة أو بحث = ترتيب الكتاب؛ عرض
+  // عام/مجموعة من غير بحث = ترتيب متنوع بين المحطات.
+  function filterDictionaryWords(words, opts) {
+    opts = opts || {};
+    var out = (words || []).slice();
+    var station = Math.floor(+opts.station || 0);
+    if (station >= 1) out = out.filter(function (w) { return w.station === station; });
+    if (opts.group && opts.group !== "all") {
+      out = out.filter(function (w) { return w.group === opts.group; });
+    }
+    if (opts.favOnly) {
+      var favs = opts.favorites || [];
+      out = out.filter(function (w) { return favs.indexOf(w.id) !== -1; });
+    }
+    var q = normalizeAr(opts.query || "");
+    if (q) {
+      out = out.filter(function (w) {
+        return normalizeAr(w.word).indexOf(q) !== -1 ||
+               normalizeAr(w.meaning).indexOf(q) !== -1 ||
+               normalizeAr(w.extra || "").indexOf(q) !== -1;
+      });
+      return out;
+    }
+    if (station >= 1 || opts.favOnly) return out;
+    return diverseDictionaryOrder(out);
+  }
+  // كلمة اليوم من كلمات محطات الكتاب، ثابتة طول اليوم وتتغير كل يوم.
+  function dictionaryWordOfDay(data, date) {
+    var pool = dictionaryWords(data);
+    if (!pool.length) return null;
+    var d = date || new Date();
+    var idx = (d.getFullYear() * 372 + dayIndex(d)) % pool.length;
+    return pool[idx];
+  }
+  // جولة فلاش كاردز من كلمات القاموس: 20 بطاقة متنوعة، الصعب الأول.
+  function buildDictionaryFlashQueue(words, flashcards, rand, limit) {
+    var cap = Math.max(1, Math.floor(+limit || 20));
+    var shuffled = shuffle((words || []).slice(), rand);
+    shuffled.sort(function (a, b) {
+      return flashWeight((flashcards || {})[b.id]) -
+             flashWeight((flashcards || {})[a.id]);
+    });
+    return shuffled.slice(0, cap).map(function (w) { return w.id; });
+  }
+  // ---- مذاكرة المحطة للحفظ: مجموعات صغيرة + علامة حفظ + مراجعة صعب ----
+  // علامة «حفظتها/لسه» لكل كلمة بتتخزن في نفس flashcards بتاعة
+  // القاموس (نفس معرف st{محطة}-{ترتيب})، فتقدم المحطة والقاموس واحد.
+  var STATION_GROUP_SIZE = 10;
+  function stationStudyStats(words, flashcards) {
+    var known = 0, learning = 0;
+    (words || []).forEach(function (w) {
+      var e = (flashcards || {})[w.id];
+      if (!e) return;
+      if (e.last === "known") known++; else learning++;
+    });
+    var total = (words || []).length;
+    return { total: total, known: known, learning: learning,
+             unseen: total - known - learning,
+             percent: percentOf(known, total) };
+  }
+  // تقسيم كلمات المحطة مجموعات 10 (آخر مجموعة ممكن أقل)، وكل مجموعة
+  // شايلة تقدم حفظها عشان الطالب يخلّص حتة حتة ويشوف تقدمه.
+  function stationGroups(words, flashcards, size) {
+    var n = Math.max(1, Math.floor(+size || STATION_GROUP_SIZE));
+    var groups = [];
+    for (var i = 0; i < (words || []).length; i += n) {
+      var slice = words.slice(i, i + n);
+      var stats = stationStudyStats(slice, flashcards);
+      groups.push({ index: groups.length, start: i + 1,
+        end: i + slice.length, words: slice,
+        known: stats.known, learning: stats.learning,
+        unseen: stats.unseen, percent: stats.percent,
+        done: stats.known === slice.length && slice.length > 0 });
+    }
+    return groups;
+  }
+  // مراجعة سريعة قبل الامتحان: الصعب (لسه بحفظها) الأول، بعده اللي
+  // ما شافهاش، ولو كله محفوظ يراجع عينة من المحفوظ للتثبيت.
+  function buildStationReviewQueue(words, flashcards, limit, rand) {
+    var cap = Math.max(1, Math.floor(+limit || 10));
+    var learning = [], unseen = [], known = [];
+    (words || []).forEach(function (w) {
+      var e = (flashcards || {})[w.id];
+      if (!e) unseen.push(w);
+      else if (e.last === "known") known.push(w);
+      else learning.push(w);
+    });
+    learning.sort(function (a, b) {
+      return flashWeight((flashcards || {})[b.id]) -
+             flashWeight((flashcards || {})[a.id]);
+    });
+    var queue = learning.concat(shuffle(unseen, rand));
+    if (queue.length < cap) queue = queue.concat(shuffle(known, rand));
+    return queue.slice(0, cap).map(function (w) { return w.id; });
+  }
+  // سؤال تدريب من كلمة قاموس (معنى/عكس) بمشتتات من كلمات القاموس
+  // نفسها، من غير تكرار ومن غير بديل صحيح تاني لنفس المدخل.
+  function dictionaryQuestion(words, word, mode, rand) {
+    var r = rand || Math.random;
+    var pool = (words || []).filter(function (x) {
+      return normalizeAr(x.word) !== normalizeAr(word.word) &&
+             normalizeAr(x.meaning) !== normalizeAr(word.meaning);
+    });
+    var distractors = [], seen = {};
+    shuffle(pool, r).forEach(function (x) {
+      var key = normalizeAr(mode === "word" ? x.word : x.meaning);
+      if (distractors.length < 3 && !seen[key]) {
+        seen[key] = true; distractors.push(x);
+      }
+    });
+    if (distractors.length < 3) return null;
+    var source = "قاموس المحطة " + word.station + " — " + word.stationTitleAr;
+    var why = word.word + " تعني: " + word.meaning +
+              (word.extra ? " (" + word.extra + ")" : "") +
+              ". من المحطة " + word.station + " — " + word.stationTitleAr + ".";
+    if (mode === "word") {
+      var wopts = shuffle([word.word].concat(distractors.map(function (x) {
+        return x.word;
+      })), r);
+      return { kind: "vocab", source: source, wordId: word.id,
+        station: word.station, word: word.word, meaning: word.meaning,
+        key: "dict:word:" + word.id,
+        q: "إيه الكلمة الإنجليزية اللي معناها «" + word.meaning + "»؟",
+        options: wopts, answer: wopts.indexOf(word.word), optionsEn: true,
+        why: why };
+    }
+    var mopts = shuffle([word.meaning].concat(distractors.map(function (x) {
+      return x.meaning;
+    })), r);
+    return { kind: "vocab", source: source, wordId: word.id,
+      station: word.station, word: word.word, meaning: word.meaning,
+      key: "dict:meaning:" + word.id,
+      q: "ما معنى كلمة «" + word.word + "»؟",
+      options: mopts, answer: mopts.indexOf(word.meaning), optionsEn: false,
+      why: why };
   }
   // سؤال كلمة من محطة: معنى الكلمة أو العكس، مشتتات من نفس المحطة
   // من غير تكرار ومن غير معنى/كلمة بديلة صحيحة لنفس المدخل.
@@ -1510,6 +1744,7 @@ var KonozCore = (function () {
     sanitizeTheme: sanitizeTheme, firebaseConfigured: firebaseConfigured,
     firestoreProfileFields: firestoreProfileFields,
     firestoreProfileFromDoc: firestoreProfileFromDoc,
+    mergeCloudProfile: mergeCloudProfile,
     STATION_PASS_DEFAULT: STATION_PASS_DEFAULT,
     STATION_EXAM_QUESTIONS: STATION_EXAM_QUESTIONS,
     STATION_EXAM_MINUTES: STATION_EXAM_MINUTES,
@@ -1528,7 +1763,17 @@ var KonozCore = (function () {
     sanitizeTeacherExam: sanitizeTeacherExam,
     buildTeacherExamQuestions: buildTeacherExamQuestions,
     teacherExamFromDoc: teacherExamFromDoc,
-    stationAudioUrls: stationAudioUrls
+    stationAudioUrls: stationAudioUrls,
+    dictionaryWords: dictionaryWords, dictionaryGroups: dictionaryGroups,
+    dictionaryStations: dictionaryStations,
+    diverseDictionaryOrder: diverseDictionaryOrder,
+    filterDictionaryWords: filterDictionaryWords,
+    dictionaryWordOfDay: dictionaryWordOfDay,
+    buildDictionaryFlashQueue: buildDictionaryFlashQueue,
+    dictionaryQuestion: dictionaryQuestion,
+    STATION_GROUP_SIZE: STATION_GROUP_SIZE,
+    stationStudyStats: stationStudyStats, stationGroups: stationGroups,
+    buildStationReviewQueue: buildStationReviewQueue
   };
 })();
 if (typeof module !== "undefined" && module.exports) { module.exports = KonozCore; }
