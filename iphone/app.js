@@ -1,8 +1,9 @@
-// KONOZ v0.2.1 — واجهة التطبيق. محتوى عينة، بيانات محلية فقط.
+// KONOZ v0.3 — واجهة التطبيق: تسجيل طالب + دارك مود + سايدبار. محتوى عينة.
 // نطق الكلمات تسجيلات بشرية مضمّنة (audio/)، لا نطق جهاز ولا صوت مولّد.
 (function () {
   "use strict";
   var DATA = KONOZ_DATA, Core = KonozCore;
+  var CONFIG = (typeof KONOZ_CONFIG !== "undefined") ? KONOZ_CONFIG : {};
   var LS_KEY = "konoz_state_v1";
 
   var ICONS = {
@@ -38,6 +39,488 @@
     try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) { /* تخزين غير متاح */ }
   }
 
+
+  // ---- v0.3: الوضع الليلي (فاتح / ليلي / حسب الجهاز) ----
+  var systemDarkQuery = null;
+  try { systemDarkQuery = window.matchMedia("(prefers-color-scheme: dark)"); } catch (e) { /* قديم */ }
+  function applyTheme() {
+    var resolved = Core.resolveTheme(state.theme, !!(systemDarkQuery && systemDarkQuery.matches));
+    document.documentElement.setAttribute("data-theme", resolved);
+    document.documentElement.setAttribute("data-theme-pref", state.theme);
+    $all(".theme-btn").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-theme") === state.theme);
+      b.setAttribute("aria-pressed", b.getAttribute("data-theme") === state.theme);
+    });
+    return resolved;
+  }
+  function setTheme(pref) {
+    state.theme = Core.sanitizeTheme(pref);
+    saveState();
+    var resolved = applyTheme();
+    toast(state.theme === "system"
+      ? "الوضع بقى حسب جهازك (" + (resolved === "dark" ? "ليلي" : "فاتح") + ")."
+      : resolved === "dark" ? "الوضع الليلي اشتغل." : "الوضع الفاتح اشتغل.");
+  }
+  if (systemDarkQuery) {
+    var onSystemTheme = function () { if (state.theme === "system") applyTheme(); };
+    if (systemDarkQuery.addEventListener) systemDarkQuery.addEventListener("change", onSystemTheme);
+    else if (systemDarkQuery.addListener) systemDarkQuery.addListener(onSystemTheme);
+  }
+
+  // ---- v0.3: بطاقة الطالب (السايدبار + حسابي) ----
+  function studentCardHtml() {
+    var p = state.profile;
+    if (!p) {
+      return '<div class="student-avatar" aria-hidden="true">؟</div>' +
+        '<div><div class="student-name">لسه ما سجّلتش</div>' +
+        '<div class="student-meta">سجّل اسمك ثلاثيًا ومرحلتك عشان تجربتك تتظبط عليك.</div></div>';
+    }
+    var initial = esc(p.fullName.split(" ")[0].charAt(0) || "ط");
+    var avatar = p.photo
+      ? '<div class="student-avatar"><img src="' + esc(p.photo) + '" alt=""></div>'
+      : '<div class="student-avatar" aria-hidden="true">' + initial + "</div>";
+    return avatar + "<div><div class=\"student-name\">" + esc(p.fullName) + "</div>" +
+      '<div class="student-meta">' + esc(gradeLabel(p.grade)) +
+      ' · <span class="ltr">' + esc(p.email) + "</span></div>" +
+      '<span class="provider-tag">' +
+      (p.provider === "google" ? "مسجل بحساب Google" : "تسجيل تجريبي على الجهاز") +
+      "</span></div>";
+  }
+  function renderStudentCards() {
+    var side = $("#sidebar-student"); if (side) side.innerHTML = studentCardHtml();
+    var acc = $("#account-student"); if (acc) acc.innerHTML = studentCardHtml();
+    var badge = $("#sidebar-mistakes-count");
+    if (badge) { badge.hidden = !state.mistakes.length; badge.textContent = state.mistakes.length; }
+  }
+
+  // ---- v0.3: السايدبار ----
+  var sidebarOpen = false;
+  function openSidebar() {
+    sidebarOpen = true;
+    renderStudentCards();
+    var sb = $("#sidebar"), bd = $("#sidebar-backdrop");
+    bd.hidden = false;
+    // إطار واحد عشان الأنيميشن يشتغل من الحالة المقفولة.
+    requestAnimationFrame(function () {
+      sb.classList.add("open"); bd.classList.add("open");
+      sb.setAttribute("aria-hidden", "false");
+    });
+    $all(".sidebar-link[data-side-nav]").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-side-nav") === currentView);
+    });
+  }
+  function closeSidebar() {
+    if (!sidebarOpen) return;
+    sidebarOpen = false;
+    var sb = $("#sidebar"), bd = $("#sidebar-backdrop");
+    sb.classList.remove("open"); bd.classList.remove("open");
+    sb.setAttribute("aria-hidden", "true");
+    setTimeout(function () { if (!sidebarOpen) bd.hidden = true; }, 300);
+  }
+  // زرار الرجوع في أندرويد: يقفل السايدبار الأول، وبوابة التسجيل ما تتعداش.
+  window.KonozHandleBack = function () {
+    if (sidebarOpen) { closeSidebar(); return true; }
+    if (!$("#register-gate").hidden) return true;
+    return false;
+  };
+
+  // ---- v0.3: تسجيل الطالب (Google هو الأساسي، والمحلي احتياطي بس) ----
+  var AUTH_KEY = "konoz_auth_v1";
+  var REDIRECT_KEY = "konoz_google_redirect";
+  var registerStage = "";
+  var pendingGoogle = null; // {email, displayName, photo, uid, registeredAt} بعد نجاح Google
+  var localFallbackShown = false; // المحلي يظهر بس لو Google فشل/غير متاح
+  function googleConfigured() { return Core.firebaseConfigured(CONFIG); }
+  function isAndroidApp() {
+    return !!(window.KonozAndroid && typeof window.KonozAndroid.signInWithGoogle === "function");
+  }
+  function isWebApp() {
+    return !isAndroidApp() && /^https?:$/.test(window.location.protocol);
+  }
+  function setGoogleBusy(busy) {
+    var b = $("#register-google");
+    if (b) b.disabled = !!busy;
+  }
+  // إظهار نموذج الاسم الثلاثي والمرحلة: بعد نجاح Google (local=false)
+  // أو كاحتياطي تجريبي موسوم لو Google فشل/غير متاح (local=true).
+  function showRegisterForm(local) {
+    localFallbackShown = !!local && !pendingGoogle;
+    $("#register-form").hidden = false;
+    $("#register-local-divider").hidden = !localFallbackShown;
+    $("#register-local-tag").hidden = !localFallbackShown;
+    $("#register-email").readOnly = !!pendingGoogle;
+  }
+  function googleFailed(msg) {
+    setGoogleBusy(false);
+    registerError(msg);
+    showRegisterForm(true);
+  }
+  function registerError(msg) {
+    var el = $("#register-error");
+    el.textContent = msg || ""; el.hidden = !msg;
+  }
+  function renderRegisterStages() {
+    var box = $("#register-stages");
+    box.innerHTML = DATA.grades.map(function (g) {
+      return '<button type="button" class="stage-btn' + (registerStage === g.id ? " active" : "") +
+        '" data-stage="' + g.id + '" aria-pressed="' + (registerStage === g.id) + '">' +
+        esc(g.label) + "</button>";
+    }).join("");
+    box.querySelectorAll("[data-stage]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        registerStage = b.getAttribute("data-stage");
+        registerError("");
+        renderRegisterStages();
+      });
+    });
+  }
+  function showRegisterGate(prefill) {
+    prefill = prefill || {};
+    pendingGoogle = null;
+    localFallbackShown = false;
+    setGoogleBusy(false);
+    $("#register-form").hidden = true;
+    $("#register-local-divider").hidden = true;
+    $("#register-local-tag").hidden = true;
+    $("#register-email").value = prefill.email || "";
+    $("#register-email").readOnly = false;
+    $("#register-name").value = prefill.fullName || state.name || "";
+    registerStage = prefill.grade || state.grade || "";
+    registerError("");
+    $("#register-google-note").textContent = googleConfigured()
+      ? "ده المسار الأساسي: سجّل بجوجل وبعدين أكّد اسمك ثلاثيًا ومرحلتك، وملفك هيتحفظ على المنصة."
+      : "تسجيل Google غير متاح دلوقتي، فالتسجيل الاحتياطي على الجهاز هيظهر تحت.";
+    renderRegisterStages();
+    $("#register-gate").hidden = false;
+    document.body.classList.add("gate-open");
+    if (!googleConfigured()) showRegisterForm(true);
+  }
+  function hideRegisterGate() {
+    $("#register-gate").hidden = true;
+    document.body.classList.remove("gate-open");
+  }
+  function finishRegistration(profile) {
+    var now = Date.now();
+    if (!profile.registeredAt) profile.registeredAt = now;
+    profile.lastLoginAt = now;
+    state.profile = profile;
+    state.name = profile.fullName;
+    state.grade = profile.grade;
+    dictFilter.grade = profile.grade; dictFilter.unit = "all";
+    grammarFilter.grade = profile.grade;
+    saveState();
+    hideRegisterGate();
+    renderStudentCards();
+    syncProfileToCloud();
+    nav("home");
+    renderHome();
+    toast("أهلًا بيك يا " + profile.fullName.split(" ")[0] + " في كنوز، مرحلتك: " +
+          gradeLabel(profile.grade) + ".");
+  }
+  function submitRegistration() {
+    if (!pendingGoogle && !localFallbackShown) {
+      registerError("سجّل بحساب Google الأول، ده المسار الأساسي.");
+      return;
+    }
+    var input = {
+      fullName: $("#register-name").value,
+      email: pendingGoogle ? pendingGoogle.email : $("#register-email").value,
+      grade: registerStage,
+      photo: pendingGoogle ? pendingGoogle.photo : "",
+      provider: pendingGoogle ? "google" : "local",
+      uid: pendingGoogle ? pendingGoogle.uid : "",
+      registeredAt: pendingGoogle ? (pendingGoogle.registeredAt || 0) : 0
+    };
+    var v = Core.validateRegistration(input);
+    if (!v.ok) {
+      registerError(v.error);
+      if (v.field === "fullName") $("#register-name").focus();
+      else if (v.field === "email") $("#register-email").focus();
+      return;
+    }
+    registerError("");
+    finishRegistration(v.profile);
+  }
+  function startGoogleSignIn() {
+    if (!googleConfigured()) {
+      googleFailed("تسجيل Google غير متاح دلوقتي. تقدر تسجّل احتياطيًا على الجهاز تحت، وتقدمك هيتحفظ.");
+      return;
+    }
+    registerError("");
+    setGoogleBusy(true);
+    toast("هنفتح اختيار حساب Google…");
+    if (isAndroidApp()) {
+      // أندرويد: Credential Manager الأصلي يرجّع ID token.
+      try { window.KonozAndroid.signInWithGoogle(String(CONFIG.googleWebClientId || "")); }
+      catch (e) { googleFailed("معرفناش نفتح تسجيل Google. جرّب تاني أو سجّل احتياطيًا على الجهاز تحت."); }
+      return;
+    }
+    if (isWebApp()) {
+      // آيفون PWA / متصفح: Firebase Auth للويب.
+      startWebGoogleSignIn();
+      return;
+    }
+    googleFailed("تسجيل Google غير متاح في البيئة دي. تقدر تسجّل احتياطيًا على الجهاز تحت، وتقدمك هيتحفظ.");
+  }
+  // الجانب الأصلي يرجّع ID token، والويب يبادله مع Firebase Auth REST.
+  window.onKonozGoogleCredential = function (json) {
+    var cred = null;
+    try { cred = JSON.parse(json || "null"); } catch (e) { cred = null; }
+    if (!cred || !cred.idToken) {
+      googleFailed("تسجيل Google ما كملش. جرّب تاني أو سجّل احتياطيًا على الجهاز تحت.");
+      return;
+    }
+    exchangeGoogleToken(cred);
+  };
+  window.onKonozGoogleError = function (message) {
+    googleFailed(message || "تسجيل Google ما كملش. جرّب تاني أو سجّل احتياطيًا على الجهاز تحت.");
+  };
+  // نجاح Google (أندرويد أو ويب): املأ الإيميل واعرض الاسم الثلاثي
+  // والمرحلة، ولو الطالب مسجل قبل كده املأ بياناته من ملفه على المنصة.
+  function completeGooglePending(pending) {
+    pendingGoogle = pending;
+    setGoogleBusy(false);
+    $("#register-email").value = pending.email;
+    if (!$("#register-name").value.trim() && pending.displayName) {
+      $("#register-name").value = pending.displayName;
+    }
+    $("#register-google-note").textContent =
+      "اتسجلت بجوجل بنجاح. أكّد اسمك ثلاثيًا واختار مرحلتك ودوس «إتمام التسجيل» عشان ملفك يتحفظ على المنصة.";
+    registerError("");
+    showRegisterForm(false);
+    toast("أهلًا بيك، فاضل الاسم الثلاثي والمرحلة.");
+    fetchExistingProfile(pending.uid, function (existing) {
+      if (!existing || !pendingGoogle || pendingGoogle.uid !== pending.uid) return;
+      if (existing.registeredAt) pendingGoogle.registeredAt = existing.registeredAt;
+      if (existing.fullName) $("#register-name").value = existing.fullName;
+      if (Core.isStage(existing.grade)) {
+        registerStage = existing.grade;
+        renderRegisterStages();
+      }
+      if (existing.photo && !pendingGoogle.photo) pendingGoogle.photo = existing.photo;
+    });
+  }
+  function saveAuth(auth) {
+    try { localStorage.setItem(AUTH_KEY, JSON.stringify(auth)); } catch (e) { /* تجاهل */ }
+  }
+  function loadAuth() {
+    try { return JSON.parse(localStorage.getItem(AUTH_KEY) || "null"); }
+    catch (e) { return null; }
+  }
+  function exchangeGoogleToken(cred) {
+    var apiKey = CONFIG.firebase && CONFIG.firebase.apiKey;
+    fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=" +
+          encodeURIComponent(apiKey), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        postBody: "id_token=" + encodeURIComponent(cred.idToken) + "&providerId=google.com",
+        requestUri: "http://localhost",
+        returnIdpCredential: true, returnSecureToken: true
+      })
+    }).then(function (r) { return r.json(); }).then(function (data) {
+      if (!data || !data.localId || !data.idToken) {
+        googleFailed("معرفناش نأكد حساب Google على المنصة. جرّب تاني أو سجّل احتياطيًا على الجهاز تحت.");
+        return;
+      }
+      saveAuth({ uid: data.localId, idToken: data.idToken,
+                 refreshToken: data.refreshToken || "",
+                 expiresAt: Date.now() + ((+data.expiresIn || 3600) * 1000) });
+      completeGooglePending({
+        email: data.email || cred.email || "",
+        displayName: data.displayName || cred.displayName || "",
+        photo: data.photoUrl || cred.photo || "",
+        uid: data.localId, registeredAt: 0
+      });
+    }).catch(function () {
+      googleFailed("مفيش اتصال يكفي لتأكيد حساب Google. اتأكد من النت وجرّب تاني، أو سجّل احتياطيًا على الجهاز تحت.");
+    });
+  }
+  // ---- تسجيل Google على الويب (آيفون PWA): Firebase Auth الرسمي ----
+  // المكتبة تتحمل من gstatic وقت دوسة التسجيل بس (محتاجة نت أصلًا)،
+  // فالتطبيق يفضل خفيف ويشتغل دون اتصال في باقي الأقسام.
+  var firebaseAuthPromise = null;
+  function loadScript(src) {
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement("script");
+      s.src = src; s.onload = resolve; s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+  function loadFirebaseAuth() {
+    if (firebaseAuthPromise) return firebaseAuthPromise;
+    var ready = (window.firebase && window.firebase.auth)
+      ? Promise.resolve()
+      : loadScript("https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js")
+          .then(function () {
+            return loadScript("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js");
+          });
+    firebaseAuthPromise = ready.then(function () {
+      if (!window.firebase.apps || !window.firebase.apps.length) {
+        window.firebase.initializeApp({
+          apiKey: CONFIG.firebase.apiKey,
+          authDomain: CONFIG.firebase.authDomain,
+          projectId: CONFIG.firebase.projectId
+        });
+      }
+      var auth = window.firebase.auth();
+      try { auth.languageCode = "ar"; } catch (e) { /* اختياري */ }
+      return auth;
+    });
+    // فشل التحميل ما يتحفظش، عشان المحاولة اللي بعدها تعيد التحميل.
+    firebaseAuthPromise.catch(function () { firebaseAuthPromise = null; });
+    return firebaseAuthPromise;
+  }
+  function handleWebGoogleUser(user) {
+    if (!user || !user.uid) {
+      googleFailed("تسجيل Google ما كملش. جرّب تاني أو سجّل احتياطيًا على الجهاز تحت.");
+      return;
+    }
+    user.getIdToken().then(function (idToken) {
+      saveAuth({ uid: user.uid, idToken: idToken,
+                 refreshToken: user.refreshToken || "",
+                 expiresAt: Date.now() + 55 * 60 * 1000 });
+      completeGooglePending({
+        email: user.email || "", displayName: user.displayName || "",
+        photo: user.photoURL || "", uid: user.uid, registeredAt: 0
+      });
+    }).catch(function () {
+      googleFailed("معرفناش نأكد حساب Google على المنصة. جرّب تاني أو سجّل احتياطيًا على الجهاز تحت.");
+    });
+  }
+  function webGoogleError(err) {
+    var code = err && err.code ? String(err.code) : "";
+    if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request" ||
+        code === "auth/user-cancelled") {
+      googleFailed("لغيت اختيار حساب Google. تقدر تجرب تاني أو تسجّل احتياطيًا على الجهاز تحت.");
+    } else if (code === "auth/network-request-failed") {
+      googleFailed("مفيش اتصال يكفي لتسجيل Google. اتأكد من النت وجرّب تاني، أو سجّل احتياطيًا على الجهاز تحت.");
+    } else if (code === "auth/unauthorized-domain") {
+      googleFailed("تسجيل Google غير مصرح من النطاق ده دلوقتي. سجّل احتياطيًا على الجهاز تحت.");
+    } else {
+      googleFailed("تسجيل Google ما كملش. جرّب تاني أو سجّل احتياطيًا على الجهاز تحت.");
+    }
+  }
+  function startWebGoogleSignIn() {
+    loadFirebaseAuth().then(function (auth) {
+      var provider = new window.firebase.auth.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      return auth.signInWithPopup(provider).then(function (result) {
+        handleWebGoogleUser(result && result.user);
+      }).catch(function (err) {
+        var code = err && err.code ? String(err.code) : "";
+        // البوب أب مقفول/غير مدعوم (شائع على آيفون): جرّب التحويل.
+        if (code === "auth/popup-blocked" ||
+            code === "auth/operation-not-supported-in-this-environment" ||
+            code === "auth/web-storage-unsupported") {
+          try { sessionStorage.setItem(REDIRECT_KEY, "1"); } catch (e) { /* تجاهل */ }
+          return auth.signInWithRedirect(provider);
+        }
+        webGoogleError(err);
+      });
+    }).catch(function () {
+      googleFailed("معرفناش نوصل لخدمة تسجيل Google. اتأكد من النت وجرّب تاني، أو سجّل احتياطيًا على الجهاز تحت.");
+    });
+  }
+  // رجوع من تحويل Google على الويب: أكمل التسجيل لو فيه نتيجة.
+  function checkWebGoogleRedirect() {
+    if (!googleConfigured() || !isWebApp()) return;
+    var pending = false;
+    try { pending = sessionStorage.getItem(REDIRECT_KEY) === "1"; } catch (e) { /* تجاهل */ }
+    if (!pending) return;
+    try { sessionStorage.removeItem(REDIRECT_KEY); } catch (e) { /* تجاهل */ }
+    if (state.profile) return;
+    loadFirebaseAuth().then(function (auth) {
+      return auth.getRedirectResult();
+    }).then(function (result) {
+      if (result && result.user) handleWebGoogleUser(result.user);
+      else googleFailed("تسجيل Google ما كملش. جرّب تاني أو سجّل احتياطيًا على الجهاز تحت.");
+    }).catch(webGoogleError);
+  }
+  function firestoreStudentUrl(uid) {
+    return "https://firestore.googleapis.com/v1/projects/" +
+      encodeURIComponent(CONFIG.firebase.projectId) +
+      "/databases/(default)/documents/students/" + encodeURIComponent(uid);
+  }
+  // ملف الطالب الموجود على المنصة (لو سجل قبل كده) — قراءة بس، وأي
+  // فشل يتجاهل والتسجيل يكمل عادي.
+  function fetchExistingProfile(uid, done) {
+    if (!googleConfigured() || !uid) { done(null); return; }
+    freshIdToken(function (authUid, idToken) {
+      if (!authUid || !idToken || authUid !== uid) { done(null); return; }
+      fetch(firestoreStudentUrl(uid), {
+        headers: { "Authorization": "Bearer " + idToken }
+      }).then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (doc) { done(Core.firestoreProfileFromDoc(doc)); })
+        .catch(function () { done(null); });
+    });
+  }
+  function freshIdToken(done) {
+    var auth = loadAuth();
+    if (!auth || !auth.uid) { done(null, null); return; }
+    if (auth.idToken && auth.expiresAt > Date.now() + 60000) { done(auth.uid, auth.idToken); return; }
+    if (!auth.refreshToken || !googleConfigured()) { done(null, null); return; }
+    fetch("https://securetoken.googleapis.com/v1/token?key=" +
+          encodeURIComponent(CONFIG.firebase.apiKey), {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: "grant_type=refresh_token&refresh_token=" + encodeURIComponent(auth.refreshToken)
+    }).then(function (r) { return r.json(); }).then(function (data) {
+      if (!data || !data.id_token) { done(null, null); return; }
+      saveAuth({ uid: data.user_id || auth.uid, idToken: data.id_token,
+                 refreshToken: data.refresh_token || auth.refreshToken,
+                 expiresAt: Date.now() + ((+data.expires_in || 3600) * 1000) });
+      done(data.user_id || auth.uid, data.id_token);
+    }).catch(function () { done(null, null); });
+  }
+  // رفع ملف الطالب على Firestore (students/{uid}: الاسم الثلاثي والمرحلة
+  // والإيميل والصورة وتاريخ التسجيل وآخر دخول) — للمسجل بجوجل بس؛
+  // المحلي الاحتياطي يفضل على الجهاز ومبيترفعش.
+  function syncProfileToCloud() {
+    if (!googleConfigured() || !state.profile || state.profile.provider !== "google") return;
+    freshIdToken(function (uid, idToken) {
+      if (!uid || !idToken || !state.profile) return;
+      var url = firestoreStudentUrl(uid);
+      var headers = { "Content-Type": "application/json",
+                      "Authorization": "Bearer " + idToken };
+      // تاريخ التسجيل الأصلي على المنصة ما يتصفّرش عند إعادة الدخول.
+      fetch(url, { headers: { "Authorization": "Bearer " + idToken } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .catch(function () { return null; })
+        .then(function (doc) {
+          var existing = Core.firestoreProfileFromDoc(doc);
+          if (existing && existing.registeredAt && state.profile &&
+              (!state.profile.registeredAt ||
+               existing.registeredAt < state.profile.registeredAt)) {
+            state.profile.registeredAt = existing.registeredAt;
+            saveState();
+          }
+          if (!state.profile || state.profile.provider !== "google") return null;
+          return fetch(url, {
+            method: "PATCH", headers: headers,
+            body: JSON.stringify(Core.firestoreProfileFields(state.profile))
+          });
+        })
+        .catch(function () { /* المزامنة هتتعاد مع أي تعديل أو فتح جاي */ });
+    });
+  }
+  function logoutStudent() {
+    var old = state.profile;
+    state.profile = null;
+    state.name = "";
+    saveState();
+    try { localStorage.removeItem(AUTH_KEY); } catch (e) { /* تجاهل */ }
+    try { sessionStorage.removeItem(REDIRECT_KEY); } catch (e) { /* تجاهل */ }
+    if (window.firebase && window.firebase.auth && window.firebase.apps &&
+        window.firebase.apps.length) {
+      try { window.firebase.auth().signOut().catch(function () {}); } catch (e) { /* تجاهل */ }
+    }
+    renderStudentCards();
+    closeSidebar();
+    showRegisterGate(old ? { email: old.email, fullName: old.fullName, grade: old.grade } : {});
+    toast("سجّلت خروج. تقدمك ومفضلتك محفوظين، سجّل بحساب Google عشان تكمل.");
+  }
+
   // ---- التنقل ----
   var VIEWS = ["home", "grammar", "lesson", "dictionary", "exams", "quiz", "account",
                "flashcards", "mistakes"];
@@ -51,6 +534,9 @@
     VIEWS.forEach(function (v) { $("#view-" + v).hidden = (v !== view); });
     $all(".nav-btn").forEach(function (b) {
       b.classList.toggle("active", b.getAttribute("data-nav") === NAV_OF[view]);
+    });
+    $all(".sidebar-link[data-side-nav]").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-side-nav") === view);
     });
     window.scrollTo(0, 0);
   }
@@ -226,7 +712,7 @@
     var fs = Core.flashStats(DATA.words, state.grade || "all", state.flashcards);
     var sub = $("#" + prefix + "-flash-sub");
     if (sub) {
-      sub.textContent = "كلمات " + (state.grade ? gradeLabel(state.grade) : "كل الصفوف") +
+      sub.textContent = "كلمات " + (state.grade ? gradeLabel(state.grade) : "كل المراحل") +
         ": أعرفها " + fs.known + " من " + fs.total +
         (fs.learning ? " · لسه بحفظها " + fs.learning : "");
     }
@@ -246,7 +732,7 @@
   // ---- الرئيسية ----
   function renderHome() {
     $("#home-greeting").textContent = state.name
-      ? "أهلًا بيك يا " + state.name + " في كنوز"
+      ? "أهلًا بيك يا " + state.name.split(" ")[0] + " في كنوز"
       : "أهلًا بيك في كنوز";
     var picker = $("#grade-picker");
     picker.innerHTML = DATA.grades.map(function (g) {
@@ -256,16 +742,19 @@
     picker.querySelectorAll("[data-grade]").forEach(function (b) {
       b.addEventListener("click", function () {
         state.grade = b.getAttribute("data-grade");
+        if (state.profile) state.profile.grade = state.grade;
         saveState();
+        renderStudentCards();
+        syncProfileToCloud();
         dictFilter.grade = state.grade; dictFilter.unit = "all";
         grammarFilter.grade = state.grade;
         renderHome();
-        toast("صفّك بقى: " + gradeLabel(state.grade) + ". القاموس والقواعد هيتفلتروا عليه.");
+        toast("مرحلتك بقت: " + gradeLabel(state.grade) + ". القاموس والقواعد هيتفلتروا عليها.");
       });
     });
     $("#grade-note").textContent = state.grade
-      ? "صفّك الحالي: " + gradeLabel(state.grade) + " — القاموس والقواعد مفلترين عليه، وتقدر تغيّره أي وقت."
-      : "اختيارك بيتحفظ وبيفلتر القاموس والقواعد على صفّك.";
+      ? "مرحلتك الحالية: " + gradeLabel(state.grade) + " — القاموس والقواعد مفلترين عليها، وتقدر تغيّرها أي وقت."
+      : "مرحلتك من تسجيلك، وتقدر تصفح مراحل تانية من فلاتر القاموس والقواعد.";
     var wod = Core.wordOfDay(DATA.words, state.grade, new Date());
     var wodEl = $("#word-of-day");
     wodEl.innerHTML = wod ? wordCard(wod) : "";
@@ -277,7 +766,7 @@
   // ---- القواعد ----
   var grammarFilter = { grade: state.grade || "all" };
   function gradeChips(el, current, onPick) {
-    var items = [{ id: "all", label: "كل الصفوف" }].concat(DATA.grades);
+    var items = [{ id: "all", label: "كل المراحل" }].concat(DATA.grades);
     el.innerHTML = items.map(function (g) {
       return '<button class="chip' + (current === g.id ? " active" : "") +
         '" data-chip="' + g.id + '">' + esc(g.label) + "</button>";
@@ -295,7 +784,7 @@
     });
     var list = $("#lesson-list");
     if (!lessons.length) {
-      list.innerHTML = '<div class="empty-state"><div class="big">مفيش دروس عينة للصف ده لسه</div>جرّب «كل الصفوف».</div>';
+      list.innerHTML = '<div class="empty-state"><div class="big">مفيش دروس عينة للمرحلة دي لسه</div>جرّب «كل المراحل».</div>';
       return;
     }
     list.innerHTML = lessons.map(function (l) {
@@ -441,7 +930,7 @@
     if (!words.length) {
       list.innerHTML = favOnly && !state.favorites.length
         ? '<div class="empty-state"><div class="big">لسه مفيش كلمات مفضلة</div>دوس على نجمة أي كلمة عشان تتحفظ هنا.</div>'
-        : '<div class="empty-state"><div class="big">مفيش نتائج مطابقة</div>جرّب كلمة تانية، أو غيّر فلتر الصف والوحدة.</div>';
+        : '<div class="empty-state"><div class="big">مفيش نتائج مطابقة</div>جرّب كلمة تانية، أو غيّر فلتر المرحلة والوحدة.</div>';
       return;
     }
     list.innerHTML = words.map(wordCard).join("");
@@ -549,7 +1038,7 @@
     flash = { queue: queue, idx: 0, flipped: false, knownCount: 0, learningCount: 0, requeues: {} };
     $("#flash-sub").textContent = state.grade
       ? "كلمات " + gradeLabel(state.grade) + " (" + queue.length + " كلمة عينة). الكلمات اللي لسه بتحفظها هترجع لك أكثر."
-      : "لسه ما اخترتش صفّك، فدي كلمات كل الصفوف (" + queue.length + " كلمة عينة). اختر صفّك من الرئيسية عشان تراجع كلماته بس.";
+      : "لسه ما حددتش مرحلتك، فدي كلمات كل المراحل (" + queue.length + " كلمة عينة). حدد مرحلتك من حسابي عشان تراجع كلماتها بس.";
     renderFlash();
   }
   function renderFlash() {
@@ -581,7 +1070,7 @@
       (w.synonym ? '<div class="flash-hint">مرادف: <span class="ltr">' + esc(w.synonym) + "</span>" +
         (w.antonym ? ' · عكس: <span class="ltr">' + esc(w.antonym) + "</span>" : "") + "</div>" : "");
     body.innerHTML =
-      '<div class="quiz-meta"><span>فلاش كاردز — ' + esc(state.grade ? gradeLabel(state.grade) : "كل الصفوف") +
+      '<div class="quiz-meta"><span>فلاش كاردز — ' + esc(state.grade ? gradeLabel(state.grade) : "كل المراحل") +
       '</span><span>بطاقة ' + (flash.idx + 1) + " من " + flash.queue.length + "</span></div>" +
       '<div class="quiz-progress"><div style="width:' + pct + '%"></div></div>' +
       '<div class="flash-card" id="flash-card" role="button" tabindex="0" aria-label="بطاقة ' + esc(w.word) + '، دوس لقلبها">' +
@@ -714,9 +1203,20 @@
 
   // ---- حسابي ----
   function renderAccount() {
-    $("#account-name").value = state.name || "";
+    renderStudentCards();
+    applyTheme();
+    var prof = state.profile;
+    $("#account-sub").textContent = !prof
+      ? "لسه ما سجّلتش بياناتك."
+      : prof.provider === "google"
+        ? "مسجل بحساب Google، وملفك بيتحفظ على المنصة."
+        : "تسجيل تجريبي على الجهاز — بياناتك على موبايلك بس. سجّل بحساب Google عشان ملفك يتحفظ على المنصة.";
+    $("#account-google-link").hidden = !(prof && prof.provider !== "google" && googleConfigured());
+    $("#account-email").value = prof ? prof.email : "";
+    $("#account-email").readOnly = !!(prof && prof.provider === "google");
+    $("#account-name").value = prof ? prof.fullName : (state.name || "");
     var sel = $("#account-grade");
-    sel.innerHTML = '<option value="">اختر صفّك…</option>' + DATA.grades.map(function (g) {
+    sel.innerHTML = '<option value="">اختر مرحلتك…</option>' + DATA.grades.map(function (g) {
       return '<option value="' + g.id + '"' + (state.grade === g.id ? " selected" : "") + ">" + esc(g.label) + "</option>";
     }).join("");
     renderProgress($("#account-progress"));
@@ -725,7 +1225,7 @@
       return '<div class="attribution-row"><span class="en">' + esc(w.word) + "</span>" +
         '<span class="by">' + esc(w.audioBy || "") + " · " + esc(w.audioLicense || "") + "</span></div>";
     }).join("");
-    var v = "0.2.1";
+    var v = "0.3";
     if (window.KonozAndroid && typeof window.KonozAndroid.getVersionName === "function") {
       try { v = window.KonozAndroid.getVersionName() || v; } catch (e) { /* الافتراضي */ }
     }
@@ -753,16 +1253,70 @@
   $("#dict-fav-only").addEventListener("change", renderDictionary);
   $("#exam-start").addEventListener("click", startExam);
   $("#account-save").addEventListener("click", function () {
-    state.name = $("#account-name").value.trim();
-    var g = $("#account-grade").value;
-    if (g) {
-      state.grade = g;
-      dictFilter.grade = g; dictFilter.unit = "all";
-      grammarFilter.grade = g;
+    var old = state.profile || {};
+    var v = Core.validateRegistration({
+      fullName: $("#account-name").value,
+      email: $("#account-email").value,
+      grade: $("#account-grade").value,
+      photo: old.photo || "", provider: old.provider || "local",
+      uid: old.uid || "", registeredAt: old.registeredAt || Date.now(),
+      lastLoginAt: old.lastLoginAt || Date.now()
+    });
+    var err = $("#account-error");
+    if (!v.ok) {
+      err.textContent = v.error; err.hidden = false;
+      $("#account-save-note").hidden = true;
+      return;
     }
+    err.hidden = true;
+    state.profile = v.profile;
+    state.name = v.profile.fullName;
+    state.grade = v.profile.grade;
+    dictFilter.grade = state.grade; dictFilter.unit = "all";
+    grammarFilter.grade = state.grade;
     saveState();
+    renderStudentCards();
+    syncProfileToCloud();
     $("#account-save-note").hidden = false;
-    toast("اتحفظت بياناتك على الجهاز.");
+    toast("اتحفظت بياناتك. مرحلتك: " + gradeLabel(state.grade) + ".");
+  });
+  $("#account-logout").addEventListener("click", logoutStudent);
+  // طالب مسجل محليًا من قبل: ينقل تسجيله لجوجل من غير ما تقدمه يضيع.
+  $("#account-google-link").addEventListener("click", function () {
+    var old = state.profile;
+    showRegisterGate(old ? { email: old.email, fullName: old.fullName, grade: old.grade } : {});
+    toast("سجّل بحساب Google، وتقدمك ومفضلتك هيفضلوا زي ما هما.");
+  });
+
+  // ---- v0.3: ربط السايدبار والثيم والتسجيل ----
+  $("#menu-btn").addEventListener("click", openSidebar);
+  $("#sidebar-close").addEventListener("click", closeSidebar);
+  $("#sidebar-backdrop").addEventListener("click", closeSidebar);
+  $all(".sidebar-link[data-side-nav]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      closeSidebar();
+      nav(b.getAttribute("data-side-nav"));
+    });
+  });
+  $("#sidebar-update").addEventListener("click", function () {
+    closeSidebar();
+    checkForUpdate(true);
+  });
+  $("#sidebar-about").addEventListener("click", function () {
+    closeSidebar();
+    nav("account");
+    setTimeout(function () {
+      var el = $("#audio-attribution");
+      if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 80);
+  });
+  $all(".theme-btn").forEach(function (b) {
+    b.addEventListener("click", function () { setTheme(b.getAttribute("data-theme")); });
+  });
+  $("#register-google").addEventListener("click", startGoogleSignIn);
+  $("#register-submit").addEventListener("click", submitRegistration);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && sidebarOpen) closeSidebar();
   });
   $("#reset-progress").addEventListener("click", function () {
     $("#modal-backdrop").hidden = false;
@@ -782,7 +1336,7 @@
   });
 
   // ---- التحديث داخل التطبيق (أندرويد عبر الجسر، آيفون PWA عبر Service Worker) ----
-  var CURRENT_VERSION_CODE = 3;
+  var CURRENT_VERSION_CODE = 4;
   var updateInfo = null;      // {version, versionCode, notes, sha256}
   var updateState = "none";   // none | available | downloading | ready | pwa
   function seenUpdateVc() {
@@ -799,11 +1353,14 @@
     }
     return CURRENT_VERSION_CODE;
   }
-  function showUpdateBanner(state, info, progress, statusText) {
+  function showUpdateBanner(state, info, progress, statusText, focusBanner) {
     updateState = state;
     if (info) updateInfo = info;
     var banner = $("#update-banner");
     banner.hidden = false;
+    if (focusBanner && banner.scrollIntoView) {
+      try { banner.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { /* تجاهل */ }
+    }
     var v = updateInfo && updateInfo.version ? " " + updateInfo.version : "";
     $("#update-title").textContent =
       state === "ready" ? "التحديث جاهز للتثبيت" + v
@@ -836,8 +1393,12 @@
   window.onKonozUpdateCheck = function (json, manual) {
     var decision = Core.updateDecision(currentVersionCode(), json, seenUpdateVc(), !!manual);
     if (decision.action === "banner") {
-      markUpdateSeen(decision.update.versionCode);
-      showUpdateBanner("available", decision.update);
+      // ما نعلّمش «شوفته» بمجرد ظهور البانر: لو الطالب قفل التطبيق أو
+      // البانر كان ورا بوابة التسجيل، الفحص الهادئ اللي بعده لازم يظهره
+      // تاني. التعليم بيحصل بس لما يدوس «بعدين» بنفسه.
+      showUpdateBanner("available", decision.update, 0, "", true);
+      if (manual) toast("فيه تحديث جديد " + (decision.update.version || "") +
+                        "، دوس «نزّل التحديث» فوق.");
     } else if (manual && decision.action === "none") {
       toast("نسختك هي أحدث نسخة، مفيش تحديث جديد.");
     } else if (manual && decision.action === "error") {
@@ -862,6 +1423,9 @@
   };
 
   function checkForUpdate(manual) {
+    // رد فوري على الفحص اليدوي، عشان الطالب يعرف إن دوسه وصلت حتى لو
+    // الشبكة أخدت وقتها قبل النتيجة الصريحة.
+    if (manual) toast("جاري فحص التحديثات…");
     if (window.KonozAndroid && typeof window.KonozAndroid.checkForUpdate === "function") {
       try { window.KonozAndroid.checkForUpdate(!!manual); return; }
       catch (e) { if (manual) toast("معرفناش نفحص التحديثات دلوقتي."); return; }
@@ -871,12 +1435,16 @@
       if (manual) toast("فحص التحديثات بيشتغل في نسخة الآيفون المنشورة أو تطبيق الأندرويد.");
       return;
     }
-    fetch("../update.json", { cache: "no-store" })
+    // كسر كاش صريح: query متغير + no-store، عشان GitHub Pages ما يرجّعش
+    // update.json قديم بعد نشر نسخة جديدة على نفس اللينك الثابت.
+    fetch("../update.json?t=" + Date.now(), { cache: "no-store" })
       .then(function (r) { return r.json(); })
       .then(function (u) {
-        var decision = Core.updateDecision(CURRENT_VERSION_CODE, u, 0, true);
+        var decision = Core.updateDecision(CURRENT_VERSION_CODE, u, seenUpdateVc(), !!manual);
         if (decision.action === "banner") {
-          showUpdateBanner("pwa", decision.update);
+          showUpdateBanner("pwa", decision.update, 0, "", true);
+          if (manual) toast("فيه تحديث جديد " + (decision.update.version || "") +
+                            "، دوس «فعّل التحديث» فوق.");
           if (typeof window.KonozPwaCheckForUpdate === "function") window.KonozPwaCheckForUpdate();
         } else if (manual) {
           toast(decision.action === "error"
@@ -926,5 +1494,20 @@
   })();
 
   // الواجهة تظهر حتى لو أي مكوّن جانبي فشل قبلها.
+  try { applyTheme(); } catch (e) { /* الثيم لا يمنع الفتح */ }
+  try { renderStudentCards(); } catch (e) { /* تجاهل */ }
+  if (state.profile) {
+    // آخر دخول يتحدّث مع كل فتح (لملف الطالب والداشبورد بعدين).
+    state.profile.lastLoginAt = Date.now();
+    saveState();
+    syncProfileToCloud();
+  }
   try { route(); } catch (e) { show("home"); }
+  if (!state.profile) {
+    // بوابة أول فتح (أو ترقية من نسخة قديمة): الاسم والمرحلة القدام
+    // يتمليوا جاهزين، والتقدم والمفضلة والأخطاء زي ما هما.
+    try { showRegisterGate({}); } catch (e) { hideRegisterGate(); }
+    // لو رجعنا من تحويل تسجيل Google على الويب، كمّل من هناك.
+    try { checkWebGoogleRedirect(); } catch (e) { /* تجاهل */ }
+  }
 })();

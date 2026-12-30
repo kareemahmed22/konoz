@@ -1,4 +1,4 @@
-// KONOZ v0.2 — pure logic, shared by the app UI and the Node test suite.
+// KONOZ v0.3 — pure logic, shared by the app UI and the Node test suite.
 var KonozCore = (function () {
   "use strict";
 
@@ -111,10 +111,124 @@ var KonozCore = (function () {
   // v0.2 adds flashcards + mistakes to the SAME stored state object
   // (same localStorage key), so upgrading from v0.1 keeps name, grade,
   // favorites and progress, and the new fields simply start empty.
+  // ---- v0.3: المراحل الست + ملف الطالب + الوضع الليلي ----
+  var STAGES = [
+    { id: "p1", label: "أولى إعدادي" }, { id: "p2", label: "تانية إعدادي" },
+    { id: "p3", label: "تالتة إعدادي" }, { id: "g1", label: "أولى ثانوي" },
+    { id: "g2", label: "تانية ثانوي" }, { id: "g3", label: "تالتة ثانوي" }
+  ];
+  function isStage(id) {
+    return STAGES.some(function (g) { return g.id === id; });
+  }
+  function stageLabel(id) {
+    for (var i = 0; i < STAGES.length; i++) if (STAGES[i].id === id) return STAGES[i].label;
+    return "";
+  }
+  // ترقية صف قديم (v0.2.1 وما قبلها): «إعدادي» العام أقرب مرحلة له
+  // تانية إعدادي (الوسط)، وصفوف الثانوي زي ما هي.
+  function migrateGrade(grade) {
+    if (grade === "prep") return "p2";
+    return isStage(grade) ? grade : "";
+  }
+  function nameParts(name) {
+    return String(name || "").trim().split(/\s+/).filter(function (x) { return x.length >= 2; });
+  }
+  function validateFullName(name) {
+    var parts = nameParts(name);
+    if (parts.length >= 3) return { ok: true, value: parts.join(" "), parts: parts.length, error: "" };
+    return { ok: false, value: String(name || "").trim(), parts: parts.length,
+      error: "اكتب اسمك ثلاثيًا على الأقل (الاسم الأول واسم الأب واسم العيلة)، زي: أحمد محمد علي." };
+  }
+  function validateEmail(email) {
+    var v = String(email || "").trim().toLowerCase();
+    var ok = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
+    return { ok: ok, value: v,
+      error: ok ? "" : "اكتب بريد Gmail صحيح، زي: name@gmail.com" };
+  }
+  // تحقق تسجيل كامل قبل الحفظ (محلي تجريبي أو Google).
+  function validateRegistration(input) {
+    input = input || {};
+    var name = validateFullName(input.fullName);
+    if (!name.ok) return { ok: false, field: "fullName", error: name.error };
+    var email = validateEmail(input.email);
+    if (!email.ok) return { ok: false, field: "email", error: email.error };
+    if (!isStage(input.grade)) {
+      return { ok: false, field: "grade",
+        error: "اختر مرحلتك الدراسية من أولى إعدادي لحد تالتة ثانوي." };
+    }
+    return { ok: true, error: "", profile: {
+      fullName: name.value, email: email.value, grade: input.grade,
+      photo: typeof input.photo === "string" ? input.photo : "",
+      provider: input.provider === "google" ? "google" : "local",
+      uid: typeof input.uid === "string" ? input.uid : "",
+      registeredAt: typeof input.registeredAt === "number" ? input.registeredAt : 0,
+      lastLoginAt: typeof input.lastLoginAt === "number" ? input.lastLoginAt : 0
+    } };
+  }
+  function sanitizeProfile(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    var v = validateRegistration(raw);
+    return v.ok ? v.profile : null;
+  }
+  function resolveTheme(pref, systemDark) {
+    if (pref === "dark") return "dark";
+    if (pref === "light") return "light";
+    return systemDark ? "dark" : "light"; // system / أي قيمة تانية
+  }
+  function sanitizeTheme(pref) {
+    return (pref === "dark" || pref === "light" || pref === "system") ? pref : "system";
+  }
+  // إعدادات Firebase/Google: التسجيل الحقيقي لا يعمل إلا لما تتملأ كلها
+  // (authDomain لازم لتسجيل الويب على الآيفون PWA).
+  function firebaseConfigured(config) {
+    if (!config || typeof config !== "object") return false;
+    var fb = config.firebase || {};
+    return !!(String(config.googleWebClientId || "").trim() &&
+              String(fb.apiKey || "").trim() &&
+              String(fb.projectId || "").trim() &&
+              String(fb.authDomain || "").trim());
+  }
+  // مستند ملف الطالب في Firestore (REST) — حقول عادية فقط، بلا أسرار.
+  function firestoreProfileFields(profile) {
+    var p = sanitizeProfile(profile) || {};
+    function str(v) { return { stringValue: String(v || "") }; }
+    function ts(ms) {
+      var d = (typeof ms === "number" && ms > 0) ? new Date(ms) : new Date();
+      return { timestampValue: d.toISOString() };
+    }
+    return { fields: {
+      fullName: str(p.fullName), email: str(p.email), grade: str(p.grade),
+      gradeLabel: str(stageLabel(p.grade)), photo: str(p.photo),
+      provider: str(p.provider), uid: str(p.uid),
+      registeredAt: ts(p.registeredAt), lastLoginAt: ts(p.lastLoginAt),
+      updatedAt: { timestampValue: new Date().toISOString() }
+    } };
+  }
+  // قراءة مستند طالب راجع من Firestore REST (طالب راجع يسجل من جديد):
+  // الاسم والمرحلة يتمليوا جاهزين وتاريخ التسجيل الأصلي يفضل زي ما هو.
+  function firestoreProfileFromDoc(doc) {
+    if (!doc || typeof doc !== "object" || !doc.fields) return null;
+    var f = doc.fields;
+    function str(k) { return (f[k] && typeof f[k].stringValue === "string") ? f[k].stringValue : ""; }
+    function ms(k) {
+      var v = f[k] && f[k].timestampValue;
+      var t = v ? Date.parse(v) : NaN;
+      return isFinite(t) && t > 0 ? t : 0;
+    }
+    var profile = {
+      fullName: str("fullName"), email: str("email"), grade: str("grade"),
+      photo: str("photo"), provider: str("provider") === "google" ? "google" : "local",
+      uid: str("uid"), registeredAt: ms("registeredAt"), lastLoginAt: ms("lastLoginAt")
+    };
+    if (!profile.fullName && !profile.email && !profile.grade) return null;
+    return profile;
+  }
+
   function defaultState() {
     return { name: "", grade: "", favorites: [], completed: [],
              quizAttempts: 0, bestScore: null, lastScore: null,
-             flashcards: {}, mistakes: [] };
+             flashcards: {}, mistakes: [],
+             profile: null, theme: "system" };
   }
 
   function sanitizeFlashcards(raw) {
@@ -165,7 +279,10 @@ var KonozCore = (function () {
     var s = defaultState();
     if (!raw || typeof raw !== "object") return s;
     if (typeof raw.name === "string") s.name = raw.name;
-    if (typeof raw.grade === "string") s.grade = raw.grade;
+    if (typeof raw.grade === "string") s.grade = migrateGrade(raw.grade);
+    s.profile = sanitizeProfile(raw.profile);
+    if (s.profile) { s.name = s.profile.fullName; s.grade = s.profile.grade; }
+    s.theme = sanitizeTheme(raw.theme);
     if (Array.isArray(raw.favorites)) s.favorites = raw.favorites.filter(function (x) { return typeof x === "string"; });
     if (Array.isArray(raw.completed)) s.completed = raw.completed.filter(function (x) { return typeof x === "string"; });
     if (typeof raw.quizAttempts === "number" && raw.quizAttempts >= 0) s.quizAttempts = Math.floor(raw.quizAttempts);
@@ -307,7 +424,14 @@ var KonozCore = (function () {
     buildFlashQueue: buildFlashQueue, recordFlash: recordFlash,
     flashStats: flashStats, flashWeight: flashWeight,
     mistakeKey: mistakeKey, addMistake: addMistake, removeMistake: removeMistake,
-    sanitizeMistakes: sanitizeMistakes, sanitizeFlashcards: sanitizeFlashcards
+    sanitizeMistakes: sanitizeMistakes, sanitizeFlashcards: sanitizeFlashcards,
+    STAGES: STAGES, isStage: isStage, stageLabel: stageLabel,
+    migrateGrade: migrateGrade, validateFullName: validateFullName,
+    validateEmail: validateEmail, validateRegistration: validateRegistration,
+    sanitizeProfile: sanitizeProfile, resolveTheme: resolveTheme,
+    sanitizeTheme: sanitizeTheme, firebaseConfigured: firebaseConfigured,
+    firestoreProfileFields: firestoreProfileFields,
+    firestoreProfileFromDoc: firestoreProfileFromDoc
   };
 })();
 if (typeof module !== "undefined" && module.exports) { module.exports = KonozCore; }

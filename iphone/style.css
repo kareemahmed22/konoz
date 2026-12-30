@@ -315,3 +315,136 @@ main{max-width:640px; margin:0 auto; padding:16px 16px 8px}
 .update-actions{display:flex;gap:10px;margin-top:10px}
 .update-actions .btn-primary{flex:2}
 .update-actions .btn-ghost{flex:1;background:transparent;color:var(--ivory);border-color:#33477A}
+
+/* v0.3: سايدبار + تسجيل الطالب + دارك مود */
+:root{--soft:#FBF8F0;--tag:#F0EAD8;--example:#F8F6F0;--input-bg:#FFFFFF;--heading:#101C35}
+html[data-theme="dark"]{
+  --card:#13233F; --ink:#EDF1F8; --muted:#A9B4CC; --border:#2A3C63;
+  --soft:#182A4A; --tag:#1D3055; --example:#0F1E38; --input-bg:#0F1E38;
+  --heading:#E7D3A1; color-scheme:dark;
+}
+html[data-theme="dark"] body{background:#0A1428}
+html[data-theme="dark"] .card-soft{background:#16263F}
+html[data-theme="dark"] .page-title,html[data-theme="dark"] .section-title,
+html[data-theme="dark"] .card-title,html[data-theme="dark"] .quick-label,
+html[data-theme="dark"] .progress-num,html[data-theme="dark"] .word-en,
+html[data-theme="dark"] .word-extra .k,html[data-theme="dark"] .lesson-title-en,
+html[data-theme="dark"] .empty-state .big,html[data-theme="dark"] .back-btn,
+html[data-theme="dark"] .lesson-h,html[data-theme="dark"] .field-label,
+html[data-theme="dark"] .version-line,html[data-theme="dark"] .attribution summary,
+html[data-theme="dark"] .attribution-row .en,html[data-theme="dark"] .score-num,
+html[data-theme="dark"] .review-label,html[data-theme="dark"] .modal h2{color:var(--gold-soft)}
+html[data-theme="dark"] .icon-btn,html[data-theme="dark"] .slow-btn{
+  background:var(--soft);color:var(--gold-soft)}
+html[data-theme="dark"] .meta-tag,html[data-theme="dark"] .signal-tag{
+  background:var(--tag);color:var(--gold-soft)}
+html[data-theme="dark"] .word-example,html[data-theme="dark"] .example-item{background:var(--example)}
+html[data-theme="dark"] .chip.active{background:var(--gold);border-color:var(--gold);color:var(--navy-deep)}
+html[data-theme="dark"] .quick-card:active,html[data-theme="dark"] .lesson-card:active,
+html[data-theme="dark"] .review-card:active{background:var(--soft)}
+html[data-theme="dark"] .opt-btn.selected{background:#2A2410}
+html[data-theme="dark"] .opt-btn.correct{background:#10362A}
+html[data-theme="dark"] .opt-btn.wrong{background:#3D1B1B}
+html[data-theme="dark"] .feedback.ok{background:#10362A;color:#9FE3C8;border-color:#1E5C46}
+html[data-theme="dark"] .feedback.no{background:#3D1B1B;color:#F3B8B5;border-color:#6E2B28}
+html[data-theme="dark"] .mistake-box{background:#2A1A22;border-color:#6E2B28}
+html[data-theme="dark"] .quiz-progress{background:#22345C}
+html[data-theme="dark"] .btn-learning{background:var(--soft);color:var(--gold-soft)}
+html[data-theme="dark"] .modal{background:#101E38}
+html[data-theme="dark"] .card{box-shadow:0 1px 3px rgba(0,0,0,.35)}
+html[data-theme="dark"] .word-card,html[data-theme="dark"] .lesson-card{box-shadow:0 1px 3px rgba(0,0,0,.35)}
+.card input[type=email]{width:100%;min-height:52px;padding:11px 14px;font-size:16px;
+  border:1.5px solid var(--border);border-radius:13px;background:var(--input-bg);color:var(--ink)}
+.card input[type=text],.card select{background:var(--input-bg)}
+.card input[type=email]:focus{outline:2px solid var(--gold);border-color:var(--gold)}
+
+.menu-btn{flex:0 0 auto;width:46px;height:46px;border-radius:13px;border:1.5px solid #33477A;
+  background:rgba(245,243,238,.06);color:var(--gold-soft);display:flex;align-items:center;justify-content:center}
+.menu-btn svg{width:24px;height:24px}
+.app-header .brand{flex:1}
+
+/* الدرج الجانبي: ينزلق من اليمين (RTL) */
+.sidebar-backdrop{position:fixed;inset:0;z-index:65;background:rgba(4,10,22,.6);
+  opacity:0;transition:opacity .28s ease}
+.sidebar-backdrop.open{opacity:1}
+.sidebar{position:fixed;top:0;right:0;bottom:0;z-index:70;width:min(324px,87vw);
+  background:linear-gradient(180deg,var(--navy) 0%,var(--navy-deep) 100%);color:var(--ivory);
+  border-inline-end:2px solid var(--gold);padding:16px 16px calc(18px + env(safe-area-inset-bottom,0px));
+  overflow-y:auto;transform:translateX(106%);transition:transform .3s cubic-bezier(.32,.72,.24,1);
+  box-shadow:-18px 0 44px rgba(0,0,0,.4);visibility:hidden}
+.sidebar.open{transform:translateX(0);visibility:visible}
+.sidebar-head{display:flex;align-items:center;gap:11px;margin-bottom:14px}
+.sidebar-head .brand-name{font-size:17px}
+.sidebar-head .brand-mark{width:42px;height:42px;font-size:24px}
+.sidebar-close{margin-inline-start:auto;width:42px;height:42px;border-radius:12px;
+  border:1.5px solid #33477A;background:transparent;color:var(--gold-soft);font-size:24px;line-height:1}
+.student-card{display:flex;align-items:center;gap:12px;border:1.5px solid var(--gold);
+  background:rgba(245,243,238,.06);border-radius:16px;padding:13px 14px;margin-bottom:14px}
+.student-avatar{flex:0 0 auto;width:52px;height:52px;border-radius:50%;overflow:hidden;
+  background:var(--gold);color:var(--navy-deep);display:flex;align-items:center;justify-content:center;
+  font-size:22px;font-weight:800}
+.student-avatar img{width:100%;height:100%;object-fit:cover}
+.student-name{font-weight:800;font-size:16.5px;line-height:1.45}
+.student-meta{font-size:13px;color:#C7CEDD;line-height:1.55;overflow-wrap:anywhere}
+.student-meta .ltr{font-size:12.5px}
+.provider-tag{display:inline-block;font-size:11px;font-weight:800;color:var(--navy-deep);
+  background:var(--gold-soft);border-radius:999px;padding:1px 9px;margin-top:3px}
+.account-student{background:linear-gradient(160deg,var(--navy) 0%,var(--navy-deep) 100%);color:var(--ivory)}
+.sidebar-nav{display:flex;flex-direction:column;gap:4px}
+.sidebar-link{display:flex;align-items:center;gap:8px;width:100%;text-align:right;min-height:50px;
+  padding:11px 14px;border-radius:13px;border:none;background:transparent;color:var(--ivory);
+  font-size:16px;font-weight:700}
+.sidebar-link:active,.sidebar-link.active{background:rgba(201,164,76,.18);color:var(--gold-soft)}
+.sidebar-section{margin-top:16px;border-top:1px solid #26365A;padding-top:14px}
+.sidebar-section-title{font-weight:800;color:var(--gold-soft);margin-bottom:9px;font-size:14.5px}
+.sidebar-actions{margin-top:16px;border-top:1px solid #26365A;padding-top:10px;
+  display:flex;flex-direction:column;gap:4px}
+.sidebar-foot{color:#8E9BB8;font-size:12.5px;text-align:center;margin:16px 0 0}
+.theme-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.theme-btn{min-height:48px;border-radius:13px;border:1.5px solid var(--border);
+  background:var(--card);color:var(--ink);font-size:14.5px;font-weight:800;padding:9px 4px}
+.theme-btn.active{background:var(--gold);border-color:var(--gold);color:var(--navy-deep)}
+.sidebar .theme-btn{background:rgba(245,243,238,.06);border-color:#33477A;color:var(--ivory)}
+.sidebar .theme-btn.active{background:var(--gold);border-color:var(--gold);color:var(--navy-deep)}
+
+/* بوابة التسجيل */
+body.gate-open{overflow:hidden}
+.register-gate{position:fixed;inset:0;z-index:80;overflow-y:auto;
+  background:radial-gradient(700px 420px at 85% -10%,#22345C 0%,transparent 60%),
+    linear-gradient(165deg,var(--navy) 0%,var(--navy-deep) 100%);
+  padding:22px 16px calc(26px + env(safe-area-inset-bottom,0px))}
+.register-card{max-width:470px;margin:0 auto;background:var(--card);color:var(--ink);
+  border:1.5px solid var(--gold);border-radius:22px;padding:24px 20px 20px;
+  box-shadow:0 22px 54px rgba(0,0,0,.45);animation:fadeIn .25s ease}
+.register-title{text-align:center;font-size:27px;margin:0;color:var(--heading)}
+.register-slogan{text-align:center;font-weight:800;color:var(--gold);margin:2px 0 0}
+.register-sub{text-align:center;color:var(--muted);font-size:14.5px;margin:10px 0 16px}
+.btn-google{display:flex;align-items:center;justify-content:center;gap:11px;width:100%;
+  min-height:56px;border-radius:14px;border:1.5px solid var(--border);
+  background:#F5F3EE;color:#1B2436;font-size:16.5px;font-weight:800;padding:12px}
+.btn-google:active{transform:scale(.99)}
+.btn-google:disabled{opacity:.55}
+.g-mark{flex:0 0 auto;width:30px;height:30px;border-radius:50%;border:1.5px solid #D8D2C2;
+  background:#fff;color:#4285F4;display:flex;align-items:center;justify-content:center;
+  font-family:Georgia,serif;font-size:19px;font-weight:800}
+.register-note{color:var(--muted);font-size:13px;text-align:center;margin:10px 0 0}
+.register-divider{display:flex;align-items:center;gap:12px;color:var(--muted);
+  font-size:13.5px;font-weight:700;margin:18px 0 12px}
+.register-divider:before,.register-divider:after{content:"";flex:1;height:1px;background:var(--border)}
+.register-local-tag{background:var(--soft);border:1px solid var(--gold-soft);border-radius:12px;
+  padding:10px 13px;font-size:13.5px;margin:0 0 6px}
+html[data-theme="dark"] .register-local-tag{border-color:#5A4A22}
+.register-card input[type=text],.register-card input[type=email]{
+  width:100%;min-height:52px;padding:11px 14px;font-size:16px;
+  border:1.5px solid var(--border);border-radius:13px;background:var(--input-bg);color:var(--ink)}
+.register-card input:focus{outline:2px solid var(--gold);border-color:var(--gold)}
+.register-card .field-label{color:var(--heading)}
+.stage-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:6px}
+.stage-btn{min-height:54px;border-radius:14px;border:1.5px solid var(--border);
+  background:var(--input-bg);color:var(--ink);font-size:15.5px;font-weight:800;padding:11px 6px}
+.stage-btn.active{background:var(--gold);border-color:var(--gold);color:var(--navy-deep)}
+.form-error{background:#FDF0EF;color:#8F2B28;border:1px solid #F3CFCD;border-radius:12px;
+  padding:11px 14px;font-size:14.5px;font-weight:700;margin:12px 0 0}
+html[data-theme="dark"] .form-error{background:#3D1B1B;color:#F3B8B5;border-color:#6E2B28}
+.register-card .btn-primary{margin-top:16px}
+@media (max-width:360px){.stage-grid{grid-template-columns:1fr 1fr}.register-card{padding:20px 15px 16px}}
