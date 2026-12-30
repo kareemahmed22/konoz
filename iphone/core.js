@@ -1,4 +1,4 @@
-// KONOZ v0.6 — pure logic, shared by the app UI and the Node test suite.
+// KONOZ v0.7 — pure logic (unchanged from v0.6; UI polish release), shared by the app UI and the Node test suite.
 var KonozCore = (function () {
   "use strict";
 
