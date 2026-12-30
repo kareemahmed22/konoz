@@ -9,7 +9,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="iphone/icon-192.png">
 <style>
   :root{--navy:#101C35;--navy-deep:#091426;--gold:#C9A44C;--gold-soft:#E7D3A1;
-    --ivory:#F5F3EE;--muted:#5C6577;--border:#E4DFD2;--ink:#1B2436}
+    --ivory:#F5F3EE;--muted:#4F5A70;--border:#E3DCC8;--ink:#1B2436}
   *{box-sizing:border-box}
   html{scroll-behavior:smooth}
   body{margin:0;font-family:"Segoe UI",Tahoma,"Noto Kufi Arabic","Noto Sans Arabic",system-ui,sans-serif;
@@ -19,12 +19,12 @@
   /* هيرو */
   .hero{background:radial-gradient(900px 480px at 85% -10%,#22345C 0%,transparent 60%),
     linear-gradient(165deg,var(--navy) 0%,var(--navy-deep) 100%);
-    color:var(--ivory);border-bottom:3px solid var(--gold);text-align:center;
-    padding:52px 20px 44px}
-  .mark{width:92px;height:92px;margin:0 auto 18px;border-radius:24px;background:var(--navy-deep);
+    color:#F5F3EE;border-bottom:3px solid var(--gold);text-align:center;
+    padding:44px 20px 40px}
+  .mark{width:84px;height:84px;margin:0 auto 16px;border-radius:24px;background:var(--navy-deep);
     border:2px solid var(--gold);color:var(--gold);display:flex;align-items:center;justify-content:center;
-    font-size:56px;font-weight:800;font-family:Georgia,serif;box-shadow:0 14px 34px rgba(0,0,0,.4)}
-  .hero h1{margin:0;font-size:42px;line-height:1.25}
+    font-size:50px;font-weight:800;font-family:Georgia,serif;box-shadow:0 14px 34px rgba(0,0,0,.4)}
+  .hero h1{margin:0;font-size:42px;line-height:1.25;color:#F5F3EE}
   .hero h1 .ar{color:var(--gold-soft)}
   .teacher{margin:8px 0 0;font-size:20px;font-weight:800;color:var(--gold-soft)}
   .slogan{margin:2px 0 0;color:#C7CEDD;font-size:16px}
@@ -36,8 +36,8 @@
   .downloads{display:flex;flex-direction:column;gap:12px;max-width:460px;margin:28px auto 0}
   .dl{display:flex;align-items:center;gap:14px;text-align:right;text-decoration:none;
     border-radius:18px;padding:16px 20px;border:1.5px solid #33477A;background:rgba(245,243,238,.06);
-    color:var(--ivory);transition:transform .15s ease}
-  .dl:active{transform:scale(.985)}
+    color:#F5F3EE;transition:transform .15s ease}
+  .dl:active{transform:translateY(1px)}
   .dl .dl-icon{flex:0 0 auto;width:46px;height:46px;border-radius:13px;display:flex;
     align-items:center;justify-content:center;background:var(--navy-deep);border:1.5px solid var(--gold);color:var(--gold)}
   .dl .dl-icon svg{width:26px;height:26px}
@@ -58,7 +58,7 @@
   /* المزايا */
   .features{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
   .feature{background:#fff;border:1px solid var(--border);border-inline-start:4px solid var(--gold);
-    border-radius:16px;padding:18px;box-shadow:0 2px 6px rgba(16,28,53,.05)}
+    border-radius:18px;padding:18px;box-shadow:0 2px 6px rgba(16,28,53,.05)}
   .feature h3{margin:0 0 6px;font-size:17.5px;color:var(--navy)}
   .feature p{margin:0;color:var(--muted);font-size:14.5px}
   /* لقطات في إطار موبايل */
@@ -81,15 +81,20 @@
     padding:6px 18px;margin-bottom:10px}
   details.faq summary{font-weight:800;color:var(--navy);cursor:pointer;padding:12px 0;min-height:48px}
   details.faq p{margin:0 0 14px;color:var(--muted)}
-  .cta{background:linear-gradient(160deg,var(--navy),var(--navy-deep));color:var(--ivory);
+  .cta{background:linear-gradient(160deg,var(--navy),var(--navy-deep));color:#F5F3EE;
     border:1.5px solid var(--gold);border-radius:20px;text-align:center;padding:30px 20px}
   .cta h2{margin:0 0 6px;color:var(--gold-soft);font-size:24px}
   .cta p{margin:0 auto;color:#D8DEEB;max-width:560px}
   footer{text-align:center;color:var(--muted);font-size:13.5px;padding:10px 18px 40px}
-  @media (max-width:420px){.hero h1{font-size:34px}.phone{width:205px}}
+  @media (max-width:420px){.hero h1{font-size:33px}.phone{width:205px}
+    .hero{padding:36px 16px 34px}.teacher{font-size:18px}
+    .badges{gap:6px}.badge{font-size:12.5px;padding:4px 11px}
+    main{padding:28px 14px 10px}h2.sec{font-size:23px}}
+  :focus-visible{outline:2.5px solid var(--gold);outline-offset:2px}
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.dl{transition:none}}
   /* وضع ليلي حسب جهاز الزائر */
   @media (prefers-color-scheme:dark){
-    :root{--ivory:#0A1428;--muted:#A9B4CC;--border:#2A3C63;--ink:#EDF1F8}
+    :root{--ivory:#0A1428;--muted:#B7C2D9;--border:#2B4068;--ink:#EDF1F8}
     h2.sec,.feature h3,.steps h3,details.faq summary{color:var(--gold-soft)}
     .feature,.steps,details.faq{background:#13233F;box-shadow:0 2px 6px rgba(0,0,0,.35)}
     .steps .honest{background:#182A4A;border-color:#5A4A22}
@@ -107,7 +112,7 @@
   <p class="lead">قاموس مستر خالد الباز بقى «محطات كنوز»: 100 محطة متسلسلة تمشيها محطة محطة وتمتحن على كل واحدة،
     مع قواعد ونطق بشري وامتحانات وواجبات وتقرير تقدم وفلاش كاردز وبنك أخطاء في تطبيق واحد خفيف.</p>
   <div class="badges">
-    <span class="badge">النسخة <span id="version">0.6</span></span>
+    <span class="badge">النسخة <span id="version">0.7</span></span>
     <span class="badge">من أولى إعدادي لتالتة ثانوي</span>
     <span class="badge">تسجيل Google الحقيقي</span>
     <span class="badge">محطات كنوز: أول 20 محطة جاهزة</span>
@@ -160,6 +165,7 @@
       <div class="feature"><h3>كود طالب فريد</h3><p>أول ما تسجل بجوجل بيتصدر لك كود خاص بيك بصيغة KZ-XXXXXX مفيش طالب تاني معاه نفس الكود، والمستر يقدر يوصلك بيه. ومحافظتك ومدينتك بتكتبهم بنفسك من غير تتبع موقع.</p></div>
       <div class="feature"><h3>بيشتغل دون اتصال</h3><p>بعد التنزيل التطبيق والصوت والتقدم كله على جهازك، ذاكر في أي وقت ومكان من غير ما تستنى النت.</p></div>
       <div class="feature"><h3>تسجيل طالب بمرحلته</h3><p>سجّل بحساب Google الحقيقي واسمك ثلاثيًا واختر مرحلتك من أولى إعدادي لحد تالتة ثانوي، وملفك هيتحفظ على المنصة والقاموس والقواعد وكلمة اليوم والفلاش كاردز هيتظبطوا على مرحلتك.</p></div>
+      <div class="feature"><h3>واجهة ملمّعة في 0.7</h3><p>تلميع شامل لكل الشاشات بهوية كحلي ودهبي: رئيسية أخف، بطاقات وأزرار موحّدة، سايدبار بأيقونات، تباين أوضح في الليلي، وأرقام ونتائج مظبوطة الاتجاه — من غير أي تغيير في بياناتك أو تقدمك.</p></div>
       <div class="feature"><h3>وضع ليلي وقائمة جانبية</h3><p>وضع ليلي كامل بهوية كنوز الكحلي والدهبي (فاتح / ليلي / حسب الجهاز)، وقائمة جانبية فيها بطاقة الطالب وكل أقسام التطبيق.</p></div>
       <div class="feature"><h3>تحديث من جوه التطبيق</h3><p>لما تنزل نسخة جديدة التطبيق هيعرفك وينزّلها من جواه مع تقدم ظاهر وإشعار، ولو وقف التنزيل هيقولك السبب بالعربي مع زرار إعادة وبديل تنزيل من المتصفح، ويتحقق من الملف قبل التثبيت.</p></div>
     </div>
@@ -256,7 +262,7 @@
 </main>
 
 <footer>
-  KONOZ | كنوز — النسخة <span id="version-foot">0.6</span> · محطات من كتاب المستر وقواعد عينة ·
+  KONOZ | كنوز — النسخة <span id="version-foot">0.7</span> · محطات من كتاب المستر وقواعد عينة ·
   مع مستر خالد الباز.. العلم كنز
   <br><a href="dashboard/" style="color:inherit">لوحة تحكم المدير</a>
 </footer>
