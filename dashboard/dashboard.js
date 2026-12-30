@@ -562,11 +562,13 @@
       "<h3>تحكم المدير</h3>" +
       '<label class="field-label" for="edit-name">الاسم ثلاثيًا</label>' +
       '<input id="edit-name" type="text" value="' + esc(s.fullName || "") + '">' +
-      '<label class="field-label" for="edit-grade">المرحلة</label>' +
+      '<label class="field-label" for="edit-grade">المرحلة (المالك/المستر بس يقدر يغيّرها)</label>' +
       '<select id="edit-grade">' + STAGES.map(function (g) {
         return '<option value="' + g.id + '"' +
           (s.grade === g.id ? " selected" : "") + ">" + g.label + "</option>";
       }).join("") + "</select>" +
+      '<p class="muted-note">مرحلة الطالب مقفولة في تطبيقه من ساعة التسجيل؛ ' +
+      "تغييرها من هنا هينعكس على تطبيقه عند الفتح/المزامنة.</p>" +
       '<label class="field-label" for="edit-gov">المحافظة</label>' +
       '<select id="edit-gov"><option value="">غير محددة</option>' +
       GOVERNORATES.map(function (g) {
@@ -676,7 +678,11 @@
       governorate: strField($("#edit-gov").value),
       city: strField($("#edit-city").value.trim())
     }).then(function () {
-      toast("اتحفظت تعديلات " + name + ".");
+      toast("اتحفظت تعديلات " + name + "." +
+        (grade !== s.grade
+          ? " مرحلته بقت " + stageLabel(grade) +
+            " وهتنعكس على تطبيقه عند الفتح/المزامنة."
+          : ""));
       return loadStudents();
     }).then(function () { selectStudent(s.uid); })
       .catch(function () { toast("معرفناش نحفظ التعديلات. جرّب تاني."); });
