@@ -218,3 +218,37 @@ td{overflow-wrap:anywhere}
   padding:11px 13px;min-height:48px;font-size:15px;cursor:pointer}
 .word-result-row.selected{border-color:var(--gold);background:var(--soft)}
 .edited-tag{color:var(--gold)}
+
+/* ---------- v1.0: إشعارات + ترتيب + توجيه مراحل ---------- */
+.bell-btn{position:relative;display:inline-flex;align-items:center;justify-content:center}
+.bell-btn svg{width:21px;height:21px}
+.bell-badge{position:absolute;top:-6px;inset-inline-end:-6px;min-width:21px;height:21px;
+  padding:0 5px;border-radius:999px;background:#C0392B;color:#fff;font-size:12px;
+  font-weight:800;display:inline-flex;align-items:center;justify-content:center}
+.bell-badge.inline{position:static;vertical-align:middle}
+.rank-badge{display:inline-flex;align-items:center;justify-content:center;width:34px;
+  height:34px;border-radius:50%;background:var(--navy,#101C35);
+  border:1.5px solid var(--gold,#C9A44C);color:var(--gold-soft,#E8D5A3);
+  font-weight:800;font-variant-numeric:tabular-nums}
+.chip-row{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0}
+.chip{min-height:42px;padding:8px 14px;border-radius:999px;border:1.5px solid var(--border);
+  background:var(--card);color:var(--ink);font-weight:700;cursor:pointer}
+.chip.active{background:var(--gold,#C9A44C);border-color:var(--gold,#C9A44C);
+  color:var(--navy-deep,#091426)}
+.exam-progress{display:flex;flex-direction:column;gap:6px;margin-top:8px;min-width:min(520px,100%)}
+.progress-row{display:grid;grid-template-columns:minmax(0,1fr) 110px 46px;align-items:center;
+  gap:9px;font-size:13px}
+.progress-row .bar-track{margin:0}
+.results-box{border:1.5px solid var(--gold,#C9A44C);border-radius:14px;
+  padding:14px;margin-top:14px;scroll-margin-top:90px}
+.notif-row{display:flex;align-items:flex-start;justify-content:space-between;gap:11px;
+  width:100%;text-align:right;border:1.5px solid var(--border);background:var(--card);
+  color:var(--ink);border-radius:12px;padding:12px 13px;min-height:52px;margin-top:9px;
+  cursor:pointer}
+.notif-row.unread{border-color:var(--gold,#C9A44C);background:var(--soft)}
+.notif-main{display:flex;flex-direction:column;gap:2px;min-width:0;line-height:1.6;
+  overflow-wrap:anywhere}
+.tag-progress{background:rgba(201,164,76,.22);color:var(--ink)}
+@media (max-width:560px){
+  .progress-row{grid-template-columns:minmax(0,1fr) 70px 42px}
+}

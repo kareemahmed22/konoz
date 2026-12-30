@@ -1,5 +1,5 @@
-// KONOZ dashboard v0.9 — لوحة تحكم المدير (مستر خالد الباز / كريم):
-// طلاب + امتحانات محطات + تعديل كلمات القاموس (wordEdits، للمدير بس).
+// KONOZ dashboard v1.0 — لوحة تحكم المدير (مستر خالد الباز / كريم):
+// طلاب مرتبين + امتحانات موجهة لمراحل + إشعارات إكمال + تعديل كلمات.
 // دخول Google، ولا يدخل إلا إيميلات المدير في config.js (adminEmails)،
 // وقواعد Firestore هي الحماية الفعلية: غير المدير لا يقرأ أي طالب.
 (function () {
@@ -217,6 +217,9 @@
       durationMin: fsValue(exam.durationMin),
       passPercent: fsValue(exam.passPercent),
       published: fsValue(exam.published === true),
+      targetStages: fsValue(sanitizeTargetStages(exam.targetStages)),
+      completionPercent: fsValue(
+        sanitizeCompletionPercent(exam.completionPercent)),
       wordKeys: fsValue(exam.wordKeys || []),
       questions: fsValue((exam.questions || []).map(function (q) {
         return { q: q.q, options: q.options, answer: q.answer,
@@ -225,6 +228,12 @@
       updatedBy: fsValue(adminEmail || ""),
       updatedAt: { timestampValue: new Date().toISOString() }
     };
+    if (exam.published === true) {
+      var publishedAt = (typeof exam.publishedAt === "number" &&
+                         exam.publishedAt > 0) ? exam.publishedAt : Date.now();
+      fields.publishedAt = {
+        timestampValue: new Date(publishedAt).toISOString() };
+    }
     return fields;
   }
   function parseTeacherExamDoc(doc) {
@@ -233,7 +242,13 @@
     Object.keys(doc.fields).forEach(function (k) {
       s[k] = parseValue(doc.fields[k]);
     });
-    return s.station ? s : null;
+    if (!s.station) return null;
+    s.targetStages = sanitizeTargetStages(s.targetStages);
+    s.completionPercent = sanitizeCompletionPercent(s.completionPercent);
+    s.publishedAt = (typeof s.publishedAt === "number" && s.publishedAt > 0)
+      ? s.publishedAt : 0;
+    s.published = s.published === true;
+    return s;
   }
 
   // ---- v0.9: تعديل كلمات القاموس للمالك/المستر بس (wordEdits) ----
@@ -401,6 +416,351 @@
     };
   }
 
+  function isStage(id) {
+    return STAGES.some(function (g) { return g.id === id; });
+  }
+  function percentOf(score, total) {
+    return total > 0 ? Math.round(score / total * 100) : 0;
+  }
+
+  // ---- v1.0: امتحان مستر موجه لمراحل + إشعارات إكمال + ترتيب ----
+  // targetStages فاضية/غايبة = كل المراحل (الامتحانات القديمة زي ما هي).
+  // اختيار الست مراحل كلهم بيتنظّم لفاضية برضه، فمفيش فرق بين «الكل»
+  // صراحة وبين امتحان قديم من غير تحديد.
+  function sanitizeTargetStages(raw) {
+    if (!Array.isArray(raw)) return [];
+    var wanted = {};
+    raw.forEach(function (g) { if (isStage(g)) wanted[g] = true; });
+    var out = STAGES.map(function (g) { return g.id; })
+      .filter(function (g) { return wanted[g]; });
+    return out.length === STAGES.length ? [] : out;
+  }
+  function sanitizeCompletionPercent(raw) {
+    var n = Math.floor(+raw || 0);
+    return (n >= 1 && n <= 100) ? n : 100;
+  }
+  function examTargetStages(exam) {
+    return sanitizeTargetStages(exam && exam.targetStages);
+  }
+  // الامتحان المنشور يبان بس لطالب مرحلته مستهدفة؛ غير المستهدف ما
+  // يشوفوش ولا يدخله (وبياخد الامتحان الذكي مكانه في المحطة).
+  function examVisibleToStage(exam, stage) {
+    if (!exam || exam.published !== true) return false;
+    var targets = examTargetStages(exam);
+    return !targets.length || targets.indexOf(stage) !== -1;
+  }
+  function targetStagesLabel(exam) {
+    var targets = examTargetStages(exam);
+    if (!targets.length) return "كل المراحل";
+    return targets.map(stageLabel).join(" + ");
+  }
+  // بداية جولة النشر: تعديل امتحان منشور يحافظ عليها، والتحويل من
+  // مسودة لمنشور (أو أول نشر) يبدأ جولة جديدة من دلوقتي.
+  function nextPublishedAt(existing, published, now) {
+    if (!published) return 0;
+    if (existing && existing.published === true &&
+        typeof existing.publishedAt === "number" && existing.publishedAt > 0) {
+      return existing.publishedAt;
+    }
+    return (typeof now === "number" && now > 0) ? now : Date.now();
+  }
+  function round1(n) { return Math.round((+n || 0) * 10) / 10; }
+  // درجة الطالب للترتيب العام: متوسط أفضل نسبة في كل محطة امتحنها
+  // (درجة = مجموع أفضل درجات المحطات / مجموع أسئلتها). اللي ما امتحنش
+  // محطات يترتب بدرجة امتحان المرحلة لو عنده، واللي ما امتحنش خالص آخر.
+  function studentScoreSummary(student) {
+    var s = student || {};
+    var bestByStation = {};
+    (Array.isArray(s.stationAttempts) ? s.stationAttempts : [])
+      .forEach(function (a) {
+        if (!a || !(+a.total > 0)) return;
+        var station = Math.floor(+a.station || 0);
+        if (station < 1 || station > 100) return;
+        var percent = (typeof a.percent === "number")
+          ? a.percent : percentOf(+a.score || 0, +a.total);
+        var cur = bestByStation[station];
+        if (!cur || percent > cur.percent ||
+            (percent === cur.percent && (+a.score || 0) > cur.score)) {
+          bestByStation[station] = { station: station,
+            score: Math.floor(+a.score || 0), total: Math.floor(+a.total),
+            percent: percent, at: +a.at || 0 };
+        }
+      });
+    var stations = Object.keys(bestByStation).map(function (k) {
+      return bestByStation[k];
+    });
+    if (stations.length) {
+      var score = 0, total = 0, percentSum = 0, lastAt = 0;
+      stations.forEach(function (b) {
+        score += b.score; total += b.total;
+        percentSum += b.percent; lastAt = Math.max(lastAt, b.at);
+      });
+      return { hasScore: true, source: "stations",
+        percent: round1(percentSum / stations.length),
+        score: score, total: total, stationsExamined: stations.length,
+        lastAt: lastAt };
+    }
+    if (+s.examAttempts > 0) {
+      return { hasScore: true, source: "stage-exam",
+        percent: round1(+s.bestExamPercent || 0),
+        score: Math.floor(+s.lastExamScore || 0),
+        total: Math.floor(+s.lastExamTotal || 0),
+        stationsExamined: 0, lastAt: +s.lastExamAt || 0 };
+    }
+    return { hasScore: false, source: "none", percent: 0, score: 0,
+      total: 0, stationsExamined: 0, lastAt: 0 };
+  }
+  function studentNameKey(s) { return normalizeAr(s && s.fullName); }
+  // ترتيب الطلاب من الأعلى للأقل افتراضيًا. المركز بدرجة الطالب
+  // (النسبة) ومراكز مشتركة عند التعادل (1، 2، 2، 4)، وترتيب العرض
+  // الثانوي: محطات مخلصة أكتر، محطة حالية أعلى، الاسم أبجديًا.
+  // بدائل: recent (آخر نشاط/دخول) وname وstation — والمركز يفضل
+  // مركز الدرجة حتى مع البدائل عشان ما يتلخبطش.
+  function rankStudents(students, opts) {
+    opts = opts || {};
+    var rows = (students || []).filter(function (s) {
+      return !opts.grade || opts.grade === "all" || s.grade === opts.grade;
+    }).map(function (s) {
+      var summary = studentScoreSummary(s);
+      return { student: s, rank: 0, percent: summary.percent,
+        score: summary.score, total: summary.total,
+        hasScore: summary.hasScore, source: summary.source,
+        stationsExamined: summary.stationsExamined,
+        stationCurrent: Math.max(1, Math.floor(+s.stationCurrent || 1)),
+        stationDone: Math.max(0, Math.floor(+s.stationDoneCount || 0)),
+        recentAt: Math.max(+s.lastLoginAt || 0, summary.lastAt,
+                           +s.registeredAt || 0) };
+    });
+    function scoreKey(r) { return r.hasScore ? r.percent : -1; }
+    var byScore = rows.slice().sort(function (a, b) {
+      return scoreKey(b) - scoreKey(a) ||
+        b.stationDone - a.stationDone ||
+        b.stationCurrent - a.stationCurrent ||
+        (studentNameKey(a.student) < studentNameKey(b.student) ? -1 :
+         studentNameKey(a.student) > studentNameKey(b.student) ? 1 : 0);
+    });
+    byScore.forEach(function (r, i) {
+      r.rank = (i > 0 && scoreKey(r) === scoreKey(byScore[i - 1]))
+        ? byScore[i - 1].rank : i + 1;
+    });
+    var sort = opts.sort || "score";
+    if (sort === "recent") {
+      rows.sort(function (a, b) {
+        return b.recentAt - a.recentAt || a.rank - b.rank;
+      });
+    } else if (sort === "name") {
+      rows.sort(function (a, b) {
+        var ka = studentNameKey(a.student), kb = studentNameKey(b.student);
+        return ka < kb ? -1 : ka > kb ? 1 : a.rank - b.rank;
+      });
+    } else if (sort === "station") {
+      rows.sort(function (a, b) {
+        return b.stationCurrent - a.stationCurrent ||
+          b.stationDone - a.stationDone || a.rank - b.rank;
+      });
+    } else {
+      rows = byScore;
+    }
+    return rows;
+  }
+  // محاولات طالب في امتحان مستر بعينه داخل جولة النشر الحالية.
+  function teacherAttemptsFor(student, exam) {
+    if (!student || !exam) return [];
+    var since = (typeof exam.publishedAt === "number" && exam.publishedAt > 0)
+      ? exam.publishedAt : 0;
+    return (Array.isArray(student.stationAttempts)
+      ? student.stationAttempts : []).filter(function (a) {
+      return a && a.examType === "teacher" &&
+        Math.floor(+a.station || 0) === exam.station &&
+        (!a.examId || a.examId === "station-" + exam.station) &&
+        (+a.at || 0) >= since && +a.total > 0;
+    }).map(function (a) {
+      return { station: exam.station, score: Math.floor(+a.score || 0),
+        total: Math.floor(+a.total),
+        percent: (typeof a.percent === "number")
+          ? a.percent : percentOf(+a.score || 0, +a.total),
+        passed: a.passed === true, at: +a.at || 0,
+        attemptNo: Math.max(1, Math.floor(+a.attemptNo || 1)) };
+    }).sort(function (a, b) { return a.at - b.at; });
+  }
+  function isCountedStudent(s, excludeEmails) {
+    if (!s || s.blocked === true) return false;
+    var email = String(s.email || "").trim().toLowerCase();
+    return (excludeEmails || []).indexOf(email) === -1;
+  }
+  // نتائج امتحان مرتبة من الأعلى للأقل (أفضل محاولة لكل طالب) +
+  // اللي لسه ما سلّمش. فلترة مرحلة اختيارية فوق مراحل الامتحان.
+  function examResultsRanked(students, exam, opts) {
+    opts = opts || {};
+    var targets = examTargetStages(exam);
+    var rows = [], pending = [];
+    (students || []).forEach(function (s) {
+      if (!isCountedStudent(s, opts.excludeEmails)) return;
+      if (targets.length && targets.indexOf(s.grade) === -1) return;
+      if (opts.grade && opts.grade !== "all" && s.grade !== opts.grade) return;
+      var attempts = teacherAttemptsFor(s, exam);
+      if (!attempts.length) { pending.push(s); return; }
+      var best = attempts[0];
+      attempts.forEach(function (a) {
+        if (a.percent > best.percent ||
+            (a.percent === best.percent && a.score > best.score)) best = a;
+      });
+      rows.push({ student: s, rank: 0, percent: round1(best.percent),
+        score: best.score, total: best.total, passed: best.passed,
+        attempts: attempts.length,
+        lastAt: attempts[attempts.length - 1].at,
+        stationCurrent: Math.max(1, Math.floor(+s.stationCurrent || 1)) });
+    });
+    var byScore = rows.slice().sort(function (a, b) {
+      return b.percent - a.percent || b.score - a.score ||
+        a.lastAt - b.lastAt ||
+        (studentNameKey(a.student) < studentNameKey(b.student) ? -1 : 1);
+    });
+    byScore.forEach(function (r, i) {
+      r.rank = (i > 0 && r.percent === byScore[i - 1].percent)
+        ? byScore[i - 1].rank : i + 1;
+    });
+    var sort = opts.sort || "score";
+    if (sort === "recent") {
+      rows.sort(function (a, b) { return b.lastAt - a.lastAt || a.rank - b.rank; });
+    } else if (sort === "name") {
+      rows.sort(function (a, b) {
+        var ka = studentNameKey(a.student), kb = studentNameKey(b.student);
+        return ka < kb ? -1 : ka > kb ? 1 : a.rank - b.rank;
+      });
+    } else if (sort === "station") {
+      rows.sort(function (a, b) {
+        return b.stationCurrent - a.stationCurrent || a.rank - b.rank;
+      });
+    } else {
+      rows = byScore;
+    }
+    pending.sort(function (a, b) {
+      var ka = studentNameKey(a), kb = studentNameKey(b);
+      return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
+    return { rows: rows, pending: pending };
+  }
+  // تقدم إكمال كل مرحلة مستهدفة: x/y ومتوسط الدرجات وهل وصلت حد
+  // الإكمال اللي حدده المالك (الكل افتراضيًا). المحظور وملف المالك
+  // القديم ما يتحسبوش في المقام.
+  function examStageProgress(students, exam, opts) {
+    opts = opts || {};
+    var targets = examTargetStages(exam);
+    var stages = targets.length ? targets
+      : STAGES.map(function (g) { return g.id; });
+    var threshold = sanitizeCompletionPercent(exam && exam.completionPercent);
+    return stages.map(function (grade) {
+      var inStage = (students || []).filter(function (s) {
+        return s.grade === grade && isCountedStudent(s, opts.excludeEmails);
+      });
+      var result = examResultsRanked(inStage, exam,
+        { excludeEmails: opts.excludeEmails });
+      var done = result.rows.length, total = inStage.length;
+      var percentSum = 0;
+      result.rows.forEach(function (r) { percentSum += r.percent; });
+      return { grade: grade, gradeLabel: stageLabel(grade),
+        done: done, total: total,
+        percent: total ? Math.round(done / total * 100) : 0,
+        avgPercent: done ? round1(percentSum / done) : 0,
+        threshold: threshold,
+        complete: total > 0 && done / total * 100 >= threshold,
+        rows: result.rows, pending: result.pending };
+    });
+  }
+  function attemptKey(student, attempt) {
+    return String(student.uid || student.email || "") + ":" +
+      attempt.station + ":" + attempt.at + ":" + attempt.attemptNo;
+  }
+  // توليد إشعارات المالك عند الفحص (فتح التطبيق/تحديث الداشبورد):
+  // إكمال مرحلة مرة واحدة لكل جولة نشر وعدد طلاب وحد إكمال، وتسليم
+  // جديد اختياريًا. seenAttemptKeys بتتحدث دايمًا حتى لو التسليم
+  // مقفول، وأول فحص بيبني خط أساس من غير إغراق بتسليمات قديمة.
+  // مفيش دفع فوري والتطبيق مقفول من غير خادم دفع — الإشعار بيظهر
+  // أول ما المالك يفتح التطبيق أو يحدّث الداشبورد.
+  function generateOwnerNotifications(students, exams, existing, opts) {
+    opts = opts || {};
+    var now = (typeof opts.now === "number" && opts.now > 0)
+      ? opts.now : Date.now();
+    var known = {};
+    (existing || []).forEach(function (n) { if (n && n.id) known[n.id] = true; });
+    var firstCheck = !Array.isArray(opts.seenAttemptKeys);
+    var seen = {};
+    (opts.seenAttemptKeys || []).forEach(function (k) { seen[k] = true; });
+    var fresh = [];
+    (exams || []).filter(function (e) { return e && e.published === true; })
+      .forEach(function (exam) {
+        examStageProgress(students, exam,
+          { excludeEmails: opts.excludeEmails }).forEach(function (p) {
+          if (!p.complete) return;
+          var id = "complete:station-" + exam.station + ":" + p.grade +
+            ":" + (exam.publishedAt || 0) + ":" + p.threshold + ":" + p.total;
+          if (known[id]) return;
+          known[id] = true;
+          fresh.push({ id: id, type: "complete", station: exam.station,
+            examTitle: exam.title || ("امتحان المحطة " + exam.station),
+            grade: p.grade, gradeLabel: p.gradeLabel,
+            done: p.done, total: p.total, avgPercent: p.avgPercent,
+            threshold: p.threshold, at: now, read: false,
+            title: "مرحلة " + p.gradeLabel + " خلّصت امتحانها",
+            body: "«" + (exam.title || ("امتحان المحطة " + exam.station)) +
+              "» — " + p.gradeLabel + ": سلّم " + p.done + " من " +
+              p.total + " طالب، ومتوسط الدرجات " + p.avgPercent + "٪." });
+        });
+        (students || []).forEach(function (s) {
+          if (!isCountedStudent(s, opts.excludeEmails)) return;
+          if (!examVisibleToStage(exam, s.grade)) return;
+          teacherAttemptsFor(s, exam).forEach(function (a) {
+            var key = attemptKey(s, a);
+            var isNew = !seen[key];
+            seen[key] = true;
+            if (firstCheck || !isNew || opts.notifyEachSubmission !== true) {
+              return;
+            }
+            var id = "submission:" + key;
+            if (known[id]) return;
+            known[id] = true;
+            fresh.push({ id: id, type: "submission", station: exam.station,
+              examTitle: exam.title || ("امتحان المحطة " + exam.station),
+              grade: s.grade, gradeLabel: stageLabel(s.grade),
+              studentName: s.fullName || "", done: 0, total: 0,
+              avgPercent: round1(a.percent), threshold: 0,
+              at: now, read: false,
+              title: "تسليم جديد في «" +
+                (exam.title || ("امتحان المحطة " + exam.station)) + "»",
+              body: (s.fullName || "طالب") + " (" + stageLabel(s.grade) +
+                ") سلّم وجاب " + a.score + " من " + a.total +
+                " (" + round1(a.percent) + "٪)." });
+          });
+        });
+      });
+    return { notifications: fresh,
+      seenAttemptKeys: Object.keys(seen).slice(-2000) };
+  }
+  function sanitizeOwnerNotifications(raw) {
+    var out = [], seen = {};
+    (Array.isArray(raw) ? raw : []).forEach(function (n) {
+      if (!n || typeof n.id !== "string" || !n.id || seen[n.id]) return;
+      seen[n.id] = true;
+      out.push({ id: n.id.slice(0, 200),
+        type: n.type === "submission" ? "submission" : "complete",
+        station: Math.max(0, Math.min(100, Math.floor(+n.station || 0))),
+        examTitle: String(n.examTitle || "").slice(0, 120),
+        grade: isStage(n.grade) ? n.grade : "",
+        gradeLabel: String(n.gradeLabel || stageLabel(n.grade)).slice(0, 40),
+        studentName: String(n.studentName || "").slice(0, 120),
+        done: Math.max(0, Math.floor(+n.done || 0)),
+        total: Math.max(0, Math.floor(+n.total || 0)),
+        avgPercent: round1(+n.avgPercent || 0),
+        threshold: Math.max(0, Math.floor(+n.threshold || 0)),
+        at: (typeof n.at === "number" && n.at > 0) ? n.at : 0,
+        read: n.read === true,
+        title: String(n.title || "").slice(0, 160),
+        body: String(n.body || "").slice(0, 320) });
+    });
+    return out.sort(function (a, b) { return b.at - a.at; }).slice(0, 100);
+  }
+
   var Pure = { STAGES: STAGES, GOVERNORATES: GOVERNORATES,
     stageLabel: stageLabel, normalizeCode: normalizeCode,
     adminEmails: adminEmails, isAdminEmail: isAdminEmail,
@@ -416,7 +776,20 @@
     parseWordEditDoc: parseWordEditDoc, catalogWords: catalogWords,
     searchEditableWords: searchEditableWords,
     validateWordEdit: validateWordEdit, wordEditFields: wordEditFields,
-    wordEditHistoryFields: wordEditHistoryFields };
+    wordEditHistoryFields: wordEditHistoryFields,
+    sanitizeTargetStages: sanitizeTargetStages,
+    sanitizeCompletionPercent: sanitizeCompletionPercent,
+    examTargetStages: examTargetStages,
+    examVisibleToStage: examVisibleToStage,
+    targetStagesLabel: targetStagesLabel,
+    nextPublishedAt: nextPublishedAt,
+    studentScoreSummary: studentScoreSummary,
+    rankStudents: rankStudents,
+    teacherAttemptsFor: teacherAttemptsFor,
+    examResultsRanked: examResultsRanked,
+    examStageProgress: examStageProgress,
+    generateOwnerNotifications: generateOwnerNotifications,
+    sanitizeOwnerNotifications: sanitizeOwnerNotifications };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = Pure;
     return;
@@ -427,6 +800,246 @@
   var students = [];
   var selectedUid = "";
   var authUser = null, idToken = "";
+  // ---- v1.0: إشعارات مالك + ترتيب + توجيه مراحل (داشبورد الويب) ----
+  var studentsLoaded = false, examsLoaded = false;
+  var studentSort = "score";
+  var seTargets = [];
+  var resultsStation = 0, resultsGrade = "all", resultsSort = "score";
+  var NOTIF_KEY = "konoz_owner_notifications_v1";
+  function loadNotifStore() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(NOTIF_KEY) || "null");
+      if (raw && typeof raw === "object") {
+        return { notifications: sanitizeOwnerNotifications(raw.notifications),
+          notifyEachSubmission: raw.notifyEachSubmission === true,
+          seenAttemptKeys: Array.isArray(raw.seenAttemptKeys)
+            ? raw.seenAttemptKeys.filter(function (k) {
+                return typeof k === "string"; }).slice(-2000)
+            : null };
+      }
+    } catch (e) { /* مخزن تالف */ }
+    return { notifications: [], notifyEachSubmission: false,
+             seenAttemptKeys: null };
+  }
+  var notifStore = loadNotifStore();
+  function saveNotifStore() {
+    try { localStorage.setItem(NOTIF_KEY, JSON.stringify(notifStore)); }
+    catch (e) { /* تجاهل */ }
+  }
+  function unreadCount() {
+    return notifStore.notifications.filter(function (n) {
+      return !n.read;
+    }).length;
+  }
+  function renderNotifBadge() {
+    var count = unreadCount();
+    ["#notif-badge", "#notif-badge-2"].forEach(function (sel) {
+      var badge = $(sel);
+      if (badge) { badge.hidden = !count; badge.textContent = count; }
+    });
+  }
+  function showBrowserNotification(n) {
+    try {
+      if ("Notification" in window && Notification.permission === "granted") {
+        var notif = new Notification(n.title, { body: n.body, tag: n.id });
+        notif.onclick = function () {
+          window.focus();
+          openExamResults(n.station, n.grade);
+        };
+      }
+    } catch (e) { /* مركز الإشعارات هو الأساس */ }
+  }
+  function processNotifications() {
+    if (!studentsLoaded || !examsLoaded) return;
+    var result = generateOwnerNotifications(
+      students, stationExams, notifStore.notifications, {
+        now: Date.now(),
+        notifyEachSubmission: notifStore.notifyEachSubmission,
+        seenAttemptKeys: notifStore.seenAttemptKeys,
+        excludeEmails: adminEmails(CONFIG) });
+    notifStore.seenAttemptKeys = result.seenAttemptKeys;
+    if (result.notifications.length) {
+      notifStore.notifications = sanitizeOwnerNotifications(
+        result.notifications.concat(notifStore.notifications));
+      result.notifications.slice(0, 5).forEach(showBrowserNotification);
+    }
+    saveNotifStore();
+    renderNotifBadge();
+    renderNotifications();
+  }
+  function openExamResults(station, grade) {
+    if (station >= 1 && station <= 100) resultsStation = station;
+    resultsGrade = grade && isStage(grade) ? grade : "all";
+    resultsSort = "score";
+    renderExamResults();
+    var panel = $("#station-exam-results");
+    if (panel && panel.scrollIntoView) {
+      panel.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+  function renderNotifications() {
+    var el = $("#notifications-list");
+    if (!el) return;
+    var toggle = $("#notify-each");
+    if (toggle) toggle.checked = notifStore.notifyEachSubmission;
+    var list = notifStore.notifications;
+    el.innerHTML = list.length ? list.map(function (n) {
+      return '<button type="button" class="notif-row' +
+        (n.read ? "" : " unread") + '" data-notif="' + esc(n.id) + '">' +
+        '<span class="notif-main"><strong>' + esc(n.title) + "</strong>" +
+        "<span>" + esc(n.body) + "</span>" +
+        '<span class="muted small">' + esc(fmtDate(n.at)) +
+        (n.read ? "" : " · جديد") + "</span></span>" +
+        '<span class="tag ' +
+        (n.type === "complete" ? "tag-active" : "tag-progress") + '">' +
+        (n.type === "complete" ? "إكمال مرحلة" : "تسليم") +
+        "</span></button>";
+    }).join("")
+      : '<p class="muted">لسه مفيش إشعارات. لما مرحلة مستهدفة تخلّص ' +
+        "امتحان منشور هيوصلك إشعار هنا، ودوسه يفتح النتائج مرتبة.</p>";
+    el.querySelectorAll("[data-notif]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var id = b.getAttribute("data-notif"), found = null;
+        notifStore.notifications.forEach(function (n) {
+          if (n.id === id) { n.read = true; found = n; }
+        });
+        saveNotifStore();
+        renderNotifBadge();
+        renderNotifications();
+        if (found) openExamResults(found.station, found.grade);
+      });
+    });
+  }
+  function examProgressHtml(exam) {
+    if (!exam.published) {
+      return '<div class="muted small">مسودة — انشره عشان يظهر تقدم المراحل.</div>';
+    }
+    var progress = examStageProgress(students, exam,
+      { excludeEmails: adminEmails(CONFIG) });
+    return '<div class="exam-progress">' + progress.map(function (pr) {
+      return '<div class="progress-row"><span>' + esc(pr.gradeLabel) +
+        ": <strong>" + pr.done + "/" + pr.total + "</strong> سلّموا" +
+        (pr.done ? " · متوسط " + pr.avgPercent + "٪" : "") +
+        (pr.complete ? " · اكتملت ✓" : "") +
+        '</span><div class="bar-track"><div class="bar-fill" data-w="' +
+        pr.percent + '"></div></div><strong>' + pr.percent +
+        "٪</strong></div>";
+    }).join("") + "</div>";
+  }
+  function renderExamResults() {
+    var el = $("#station-exam-results");
+    if (!el) return;
+    var exam = null;
+    stationExams.forEach(function (e) {
+      if (e.station === resultsStation) exam = e;
+    });
+    if (!exam) { el.innerHTML = ""; return; }
+    var result = examResultsRanked(students, exam, {
+      grade: resultsGrade, sort: resultsSort,
+      excludeEmails: adminEmails(CONFIG) });
+    var progress = examStageProgress(students, exam,
+      { excludeEmails: adminEmails(CONFIG) });
+    var targets = examTargetStages(exam);
+    var gradeOptions = ['<option value="all"' +
+      (resultsGrade === "all" ? " selected" : "") +
+      ">كل المراحل المستهدفة</option>"]
+      .concat((targets.length ? targets
+        : STAGES.map(function (g) { return g.id; })).map(function (g) {
+        return '<option value="' + g + '"' +
+          (resultsGrade === g ? " selected" : "") + ">" +
+          esc(stageLabel(g)) + "</option>";
+      })).join("");
+    el.innerHTML =
+      '<div class="results-box"><h3>نتائج «' + esc(exam.title || "") +
+      "» — " + esc(stationTitle(exam.station)) + "</h3>" +
+      '<p class="muted small">موجه لـ: ' + esc(targetStagesLabel(exam)) +
+      " · مرتبة من الأعلى للأقل بالدرجة (أفضل محاولة لكل طالب، " +
+      "والتعادل مركز مشترك). " +
+      progress.map(function (pr) {
+        return esc(pr.gradeLabel) + ": " + pr.done + "/" + pr.total +
+          (pr.done ? " (متوسط " + pr.avgPercent + "٪)" : "");
+      }).join(" · ") + "</p>" +
+      '<div class="filters">' +
+      '<select id="results-grade" aria-label="فلترة النتائج بالمرحلة">' +
+      gradeOptions + "</select>" +
+      '<select id="results-sort" aria-label="ترتيب النتائج">' +
+      [["score", "الأعلى درجة"], ["recent", "الأحدث تسليمًا"],
+       ["name", "الاسم"], ["station", "المحطة الحالية"]].map(function (o) {
+        return '<option value="' + o[0] + '"' +
+          (resultsSort === o[0] ? " selected" : "") + ">" + o[1] +
+          "</option>";
+      }).join("") + "</select></div>" +
+      (result.rows.length
+        ? '<div class="table-wrap"><table class="mini-table"><thead><tr>' +
+          "<th>المركز</th><th>الطالب</th><th>المرحلة</th><th>الدرجة</th>" +
+          "<th>النسبة</th><th>المحطة</th><th>محاولات</th><th>آخر تسليم</th>" +
+          "</tr></thead><tbody>" +
+          result.rows.map(function (r) {
+            return "<tr><td><strong>" + r.rank + "</strong></td><td>" +
+              esc(r.student.fullName || "طالب") +
+              ' <span class="muted small" dir="ltr">' +
+              esc(r.student.studentCode || "") + "</span></td><td>" +
+              esc(r.student.gradeLabel || stageLabel(r.student.grade)) +
+              "</td><td><strong>" + r.score + " من " + r.total +
+              "</strong></td><td>" + r.percent + "٪ " +
+              (r.passed ? "ناجح ✓" : "راسب") + "</td><td>" +
+              r.stationCurrent + "</td><td>" + r.attempts + "</td><td>" +
+              esc(fmtDate(r.lastAt)) + "</td></tr>";
+          }).join("") + "</tbody></table></div>"
+        : '<p class="muted">لسه مفيش تسليمات في النطاق ده.</p>') +
+      (result.pending.length
+        ? '<p class="muted small">لسه ما سلّمش (' + result.pending.length +
+          "): " + result.pending.map(function (s) {
+            return esc(s.fullName || "طالب") + " (" +
+              esc(s.gradeLabel || stageLabel(s.grade)) + ")";
+          }).join("، ") + "</p>"
+        : '<p class="muted small">كل المستهدفين في النطاق ده سلّموا ✓</p>') +
+      "</div>";
+    $("#results-grade").addEventListener("change", function () {
+      resultsGrade = this.value;
+      renderExamResults();
+    });
+    $("#results-sort").addEventListener("change", function () {
+      resultsSort = this.value;
+      renderExamResults();
+    });
+  }
+  function renderSeTargets() {
+    var box = $("#se-targets");
+    if (!box) return;
+    var targets = sanitizeTargetStages(seTargets);
+    box.innerHTML =
+      '<button type="button" class="chip' + (!targets.length ? " active" : "") +
+      '" data-se-target="all">كل المراحل</button>' +
+      STAGES.map(function (g) {
+        return '<button type="button" class="chip' +
+          (targets.indexOf(g.id) !== -1 ? " active" : "") +
+          '" data-se-target="' + g.id + '">' + esc(g.label) + "</button>";
+      }).join("");
+    box.querySelectorAll("[data-se-target]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var value = b.getAttribute("data-se-target");
+        if (value === "all") {
+          seTargets = [];
+        } else {
+          var next = sanitizeTargetStages(seTargets);
+          var idx = next.indexOf(value);
+          if (idx === -1) next.push(value); else next.splice(idx, 1);
+          seTargets = sanitizeTargetStages(next);
+        }
+        renderSeTargets();
+      });
+    });
+    var note = $("#se-targets-note");
+    if (note) {
+      note.textContent = targets.length
+        ? "الامتحان هيظهر بس لطلاب: " +
+          targetStagesLabel({ targetStages: targets }) +
+          ". باقي المراحل ما تشوفوش وتاخد الامتحان الذكي في المحطة."
+        : "الامتحان هيظهر لكل المراحل الست.";
+    }
+  }
+
 
   function $(sel) { return document.querySelector(sel); }
   function esc(s) {
@@ -529,7 +1142,11 @@
       });
       $("#students-status").textContent =
         "اتحمّل " + students.length + " طالب من المنصة.";
+      studentsLoaded = true;
       renderAll();
+      renderStationExams();
+      renderExamResults();
+      processNotifications();
     }).catch(function () {
       $("#students-status").textContent =
         "معرفناش نحمّل الطلاب. اتأكد إن قواعد Firestore الجديدة اتنشرت وإن إيميلك في قائمة المديرين، وجرّب تاني.";
@@ -592,17 +1209,23 @@
     animateBars($("#distributions"));
   }
   function renderTable() {
-    var list = filterStudents(students, currentFilters());
+    var filtered = filterStudents(students, currentFilters());
+    var list = rankStudents(filtered, { sort: studentSort });
     $("#result-count").textContent = "الظاهر: " + list.length +
-      " من " + students.length + " طالب";
+      " من " + students.length + " طالب · مرتبين " +
+      (studentSort === "score"
+        ? "من الأعلى للأقل بالدرجة (متوسط أفضل محطات، والتعادل مركز مشترك)"
+        : "حسب اختيارك، وعمود المركز هو مركز الدرجة");
     var body = $("#students-body");
     if (!list.length) {
-      body.innerHTML = '<tr><td colspan="9" class="empty">مفيش طلاب مطابقين للبحث والفلاتر.</td></tr>';
+      body.innerHTML = '<tr><td colspan="10" class="empty">مفيش طلاب مطابقين للبحث والفلاتر.</td></tr>';
       return;
     }
-    body.innerHTML = list.map(function (s) {
+    body.innerHTML = list.map(function (row) {
+      var s = row.student;
       return '<tr data-uid="' + esc(s.uid) + '" class="' +
         (s.uid === selectedUid ? "selected" : "") + '">' +
+        '<td><span class="rank-badge">' + row.rank + "</span></td>" +
         '<td><div class="student-cell">' +
         (s.photo ? '<img src="' + esc(s.photo) + '" alt="">'
                  : '<span class="avatar">' + esc((s.fullName || "ط").charAt(0)) + "</span>") +
@@ -611,7 +1234,13 @@
         '<td><span class="code-chip" dir="ltr">' + esc(s.studentCode || "—") + "</span></td>" +
         "<td>" + esc(s.gradeLabel || stageLabel(s.grade)) + "</td>" +
         "<td>" + esc([s.governorate, s.city].filter(Boolean).join(" · ") || "—") + "</td>" +
-        "<td>الحالية: <strong>" + (s.stationCurrent || 1) + "</strong> · خلّص " +
+        "<td>الدرجة: <strong>" +
+        (row.hasScore
+          ? row.percent + "٪" + (row.total
+              ? " (" + row.score + " من " + row.total + ")" : "")
+          : "لسه ما امتحنش") +
+        "</strong><br>الحالية: <strong>" + (s.stationCurrent || 1) +
+        "</strong> · خلّص " +
         (s.stationDoneCount || 0) +
         (s.stationAttemptsCount
           ? " · آخر " + (s.stationLastPercent || 0) + "٪ (" +
@@ -948,7 +1577,10 @@
       stationExams = (data.documents || []).map(parseTeacherExamDoc)
         .filter(Boolean)
         .sort(function (a, b) { return a.station - b.station; });
+      examsLoaded = true;
       renderStationExams();
+      renderExamResults();
+      processNotifications();
     }).catch(function () {
       $("#station-exams-list").innerHTML =
         '<p class="muted">معرفناش نحمّل امتحانات المحطات. اتأكد إن قواعد ' +
@@ -972,14 +1604,25 @@
             ((e.wordKeys || []).length
               ? " من " + e.wordKeys.length + " كلمة مختارة" : " عشوائي")) +
         " · " + (e.durationMin || 15) + " دقيقة · النجاح من " +
-        (e.passPercent || 70) + "٪ · " +
+        (e.passPercent || 70) + "٪ · موجه لـ: <strong>" +
+        esc(targetStagesLabel(e)) + "</strong> · إشعار الإكمال عند " +
+        (e.completionPercent || 100) + "٪ · " +
         (e.published ? "منشور للطلاب ✓" : "مسودة (مش منشور)") +
         (e.updatedBy ? " · آخر تعديل: " + esc(e.updatedBy) : "") +
-        '</div></div><div class="actions">' +
+        "</div>" + examProgressHtml(e) +
+        '</div><div class="actions">' +
+        '<button class="btn" data-se-results="' + e.station +
+        '">النتائج مرتبة</button>' +
         '<button class="btn" data-se-edit="' + e.station + '">تعديل</button>' +
         '<button class="btn btn-danger" data-se-delete="' + e.station +
         '">حذف</button></div></div>';
     }).join("");
+    animateBars(el);
+    el.querySelectorAll("[data-se-results]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        openExamResults(+b.getAttribute("data-se-results"), "");
+      });
+    });
     el.querySelectorAll("[data-se-edit]").forEach(function (b) {
       b.addEventListener("click", function () {
         editStationExam(+b.getAttribute("data-se-edit"));
@@ -1043,16 +1686,19 @@
   }
   function resetSeForm() {
     sePickedWords = {};
+    seTargets = [];
     $("#se-title").value = "";
     $("#se-mode").value = "words";
     $("#se-count").value = 20;
     $("#se-duration").value = 15;
     $("#se-pass").value = 70;
+    $("#se-completion").value = 100;
     $("#se-manual").value = "";
     $("#se-word-search").value = "";
     $("#se-published").checked = true;
     $("#se-error").hidden = true;
     $("#station-exam-form-title").textContent = "امتحان محطة جديد";
+    renderSeTargets();
     renderSeMode();
   }
   function editStationExam(n) {
@@ -1065,6 +1711,8 @@
     $("#se-count").value = exam.questionCount || 20;
     $("#se-duration").value = exam.durationMin || 15;
     $("#se-pass").value = exam.passPercent || 70;
+    seTargets = examTargetStages(exam);
+    $("#se-completion").value = exam.completionPercent || 100;
     $("#se-published").checked = exam.published === true;
     sePickedWords = {};
     (exam.wordKeys || []).forEach(function (k) {
@@ -1073,6 +1721,7 @@
     $("#se-manual").value = manualQuestionsToText(exam.questions || []);
     $("#station-exam-form-title").textContent =
       "تعديل امتحان " + stationTitle(n);
+    renderSeTargets();
     renderSeMode();
     $("#station-exams-card").scrollIntoView({ behavior: "smooth" });
   }
@@ -1109,9 +1758,18 @@
       questionCount: Math.max(1, Math.min(60, +$("#se-count").value || 20)),
       durationMin: Math.max(1, Math.min(180, +$("#se-duration").value || 15)),
       passPercent: Math.max(1, Math.min(100, +$("#se-pass").value || 70)),
+      targetStages: sanitizeTargetStages(seTargets),
+      completionPercent: sanitizeCompletionPercent(
+        +$("#se-completion").value || 100),
       published: $("#se-published").checked,
       wordKeys: wordKeys, questions: questions
     };
+    var existingExam = null;
+    stationExams.forEach(function (e) {
+      if (e.station === station) existingExam = e;
+    });
+    exam.publishedAt = nextPublishedAt(existingExam, exam.published,
+                                       Date.now());
     fsFetch("/stationExams/station-" + station, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -1120,13 +1778,14 @@
     }).then(function (r) {
       if (!r.ok) throw new Error("http " + r.status);
       toast((exam.published ? "اتنشر امتحان " : "اتحفظت مسودة امتحان ") +
-            stationTitle(station) + ".");
+            stationTitle(station) + " لـ" + targetStagesLabel(exam) + ".");
       return loadStationExams();
     }).catch(function () {
       fail("معرفناش نحفظ الامتحان. اتأكد إن قواعد Firestore الجديدة اتنشرت وجرّب تاني.");
     });
   }
   function deleteStationExam(n) {
+    if (resultsStation === n) resultsStation = 0;
     if (!window.confirm("حذف امتحان " + stationTitle(n) +
         "؟ الطلاب هيرجعوا للامتحان الذكي التلقائي في المحطة دي.")) return;
     fsFetch("/stationExams/station-" + n, { method: "DELETE" })
@@ -1410,6 +2069,7 @@
     $("#se-manual").addEventListener("input", updateManualCount);
     $("#se-save").addEventListener("click", saveStationExam);
     $("#se-reset-form").addEventListener("click", resetSeForm);
+    renderSeTargets();
     renderSeMode();
   }
 
@@ -1419,6 +2079,42 @@
     $("#" + id).addEventListener("change", renderTable);
   });
   $("#search").addEventListener("change", searchByCodeIfNeeded);
+  $("#student-sort").addEventListener("change", function () {
+    studentSort = this.value;
+    renderTable();
+  });
+  $("#notif-bell").addEventListener("click", function () {
+    var card = $("#notifications-card");
+    if (card && card.scrollIntoView) {
+      card.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  });
+  $("#notify-each").addEventListener("change", function () {
+    notifStore.notifyEachSubmission = this.checked;
+    saveNotifStore();
+    toast(this.checked
+      ? "هيوصلك إشعار عند كل تسليم امتحان مستر جديد عند التحقق."
+      : "اتقفل إشعار كل تسليم، وإشعار إكمال المرحلة شغال زي ما هو.");
+  });
+  $("#notif-read-all").addEventListener("click", function () {
+    notifStore.notifications.forEach(function (n) { n.read = true; });
+    saveNotifStore();
+    renderNotifBadge();
+    renderNotifications();
+  });
+  $("#notif-permission").addEventListener("click", function () {
+    if ("Notification" in window) {
+      Notification.requestPermission().then(function (perm) {
+        toast(perm === "granted"
+          ? "إشعارات المتصفح مفعّلة."
+          : "الإشعارات مقفولة من المتصفح، ومركز الإشعارات شغال في الداشبورد.");
+      });
+    } else {
+      toast("المتصفح ده ما يدعمش إشعارات نظام، ومركز الإشعارات شغال في الداشبورد.");
+    }
+  });
+  renderNotifications();
+  renderNotifBadge();
   $("#export-csv").addEventListener("click", function () {
     var list = filterStudents(students, currentFilters());
     var blob = new Blob([studentsToCsv(list)],

@@ -23,6 +23,10 @@
       <button class="theme-btn" data-theme-btn="dark">ليلي</button>
       <button class="theme-btn" data-theme-btn="system">حسب الجهاز</button>
     </div>
+    <button class="btn btn-ghost-light bell-btn" id="notif-bell" type="button" aria-label="مركز الإشعارات">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg>
+      <span class="bell-badge" id="notif-badge" hidden>0</span>
+    </button>
     <button class="btn btn-ghost-light" id="logout">تسجيل الخروج</button>
   </div>
 </header>
@@ -54,6 +58,19 @@
     </div>
   </div>
 
+  <section class="card" id="notifications-card" aria-label="مركز إشعارات المالك">
+    <h2>مركز إشعارات المالك <span class="bell-badge inline" id="notif-badge-2" hidden>0</span></h2>
+    <p class="muted">لما كل طلاب مرحلة مستهدفة يخلّصوا امتحانًا منشورًا (أو النسبة اللي حددتها في الامتحان) هيوصلك إشعار هنا فيه الامتحان والمرحلة وعدد اللي سلّموا ومتوسط الدرجات، ودوسه يفتح النتائج مرتبة من الأعلى للأقل.</p>
+    <p class="muted small">بصراحة: الإشعار بيتحقق عند فتح الداشبورد وتحديث البيانات. مفيش إشعار فوري والداشبورد مقفولة من غير خادم دفع — اللي يخلص وهي مقفولة يبان أول ما تفتح/تحدّث.</p>
+    <label class="check-row"><input type="checkbox" id="notify-each">
+      <span>إشعار عند كل تسليم امتحان مستر جديد</span></label>
+    <div class="actions">
+      <button class="btn" id="notif-permission" type="button">فعّل إشعارات المتصفح</button>
+      <button class="btn" id="notif-read-all" type="button">تعليم الكل كمقروء</button>
+    </div>
+    <div id="notifications-list"><p class="muted">لسه مفيش إشعارات.</p></div>
+  </section>
+
   <section id="stats" class="stats-grid" aria-label="إحصائيات"></section>
   <section id="distributions" class="dist-grid" aria-label="التوزيعات"></section>
 
@@ -64,6 +81,12 @@
              aria-label="بحث عن طالب">
       <select id="filter-grade" aria-label="فلترة بالمرحلة"></select>
       <select id="filter-gov" aria-label="فلترة بالمحافظة"></select>
+      <select id="student-sort" aria-label="ترتيب الطلاب">
+        <option value="score">الترتيب: الأعلى درجة</option>
+        <option value="recent">الترتيب: الأحدث</option>
+        <option value="name">الترتيب: الاسم</option>
+        <option value="station">الترتيب: المحطة الحالية</option>
+      </select>
       <select id="filter-status" aria-label="فلترة بالحالة">
         <option value="all">كل الحالات</option>
         <option value="active">نشطين</option>
@@ -74,7 +97,7 @@
     <div class="table-wrap">
       <table class="students-table">
         <thead><tr>
-          <th>الطالب</th><th>الكود</th><th>المرحلة</th><th>المكان</th>
+          <th>المركز</th><th>الطالب</th><th>الكود</th><th>المرحلة</th><th>المكان</th>
           <th>المحطات</th><th>الامتحانات</th><th>الواجبات</th><th>آخر دخول</th><th>الحالة</th>
         </tr></thead>
         <tbody id="students-body"></tbody>
@@ -87,8 +110,9 @@
 
   <section class="card" id="station-exams-card" aria-label="امتحانات المحطات">
     <h2>امتحانات محطات كنوز (امتحان المستر)</h2>
-    <p class="muted">انشر امتحانًا رسميًا لأي محطة، وهيظهر للطالب كامتحان المحطة بدل الامتحان الذكي التلقائي. لو مفيش امتحان منشور، التطبيق بيولّد امتحانًا ذكيًا من كلمات المحطة ونتيجته بتوصلك برضه.</p>
+    <p class="muted">انشر امتحانًا رسميًا لأي محطة وحدد يتبعت لأي مرحلة: هيظهر بس لطلاب المراحل المستهدفة كامتحان المحطة، وباقي المراحل ما تشوفوش وتاخد الامتحان الذكي. وتحت كل امتحان تقدم كل مرحلة وتقدر تفتح نتائجه مرتبة من الأعلى للأقل.</p>
     <div id="station-exams-list"><p class="muted">جاري تحميل امتحانات المحطات…</p></div>
+    <div id="station-exam-results"></div>
     <h3 id="station-exam-form-title">امتحان محطة جديد</h3>
     <div class="exam-form-grid">
       <div>
@@ -118,7 +142,14 @@
         <label class="field-label" for="se-pass">حد النجاح ٪</label>
         <input id="se-pass" type="number" min="1" max="100" value="70">
       </div>
+      <div>
+        <label class="field-label" for="se-completion">إشعار إكمال المرحلة عند تسليم ٪ من طلابها (100 = الكل)</label>
+        <input id="se-completion" type="number" min="1" max="100" value="100">
+      </div>
     </div>
+    <span class="field-label">الامتحان يتبعت لأي مرحلة؟</span>
+    <div class="chip-row" id="se-targets" role="group" aria-label="المراحل المستهدفة"></div>
+    <p class="muted small" id="se-targets-note"></p>
     <div id="se-words-box">
       <label class="field-label" for="se-word-search">اختيار كلمات من المحطة (اختياري — من غير اختيار الأسئلة عشوائية من المحطة كلها)</label>
       <input id="se-word-search" type="search" placeholder="ابحث في كلمات المحطة…">
