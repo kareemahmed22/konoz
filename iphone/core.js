@@ -1,4 +1,4 @@
-// KONOZ v0.3 — pure logic, shared by the app UI and the Node test suite.
+// KONOZ v0.4 — pure logic, shared by the app UI and the Node test suite.
 var KonozCore = (function () {
   "use strict";
 
@@ -162,7 +162,11 @@ var KonozCore = (function () {
       provider: input.provider === "google" ? "google" : "local",
       uid: typeof input.uid === "string" ? input.uid : "",
       registeredAt: typeof input.registeredAt === "number" ? input.registeredAt : 0,
-      lastLoginAt: typeof input.lastLoginAt === "number" ? input.lastLoginAt : 0
+      lastLoginAt: typeof input.lastLoginAt === "number" ? input.lastLoginAt : 0,
+      studentCode: normalizeStudentCode(input.studentCode),
+      governorate: isGovernorate(input.governorate) ? input.governorate : "",
+      city: typeof input.city === "string" ? input.city.trim().slice(0, 60) : "",
+      blocked: input.blocked === true
     } };
   }
   function sanitizeProfile(raw) {
@@ -189,20 +193,72 @@ var KonozCore = (function () {
               String(fb.authDomain || "").trim());
   }
   // مستند ملف الطالب في Firestore (REST) — حقول عادية فقط، بلا أسرار.
-  function firestoreProfileFields(profile) {
+  function firestoreProfileFields(profile, summary) {
     var p = sanitizeProfile(profile) || {};
     function str(v) { return { stringValue: String(v || "") }; }
+    function num(v) { return { integerValue: String(Math.max(0, Math.floor(+v || 0))) }; }
     function ts(ms) {
       var d = (typeof ms === "number" && ms > 0) ? new Date(ms) : new Date();
       return { timestampValue: d.toISOString() };
     }
-    return { fields: {
+    var fields = {
       fullName: str(p.fullName), email: str(p.email), grade: str(p.grade),
       gradeLabel: str(stageLabel(p.grade)), photo: str(p.photo),
       provider: str(p.provider), uid: str(p.uid),
       registeredAt: ts(p.registeredAt), lastLoginAt: ts(p.lastLoginAt),
+      studentCode: str(p.studentCode), governorate: str(p.governorate),
+      city: str(p.city), blocked: { booleanValue: p.blocked === true },
       updatedAt: { timestampValue: new Date().toISOString() }
-    } };
+    };
+    // v0.4: ملخص الامتحانات والواجبات في نفس مستند الطالب students/{uid}
+    // (نفس قواعد الأمان: المالك يكتب ملفه، ولا مستندات جديدة).
+    if (summary && typeof summary === "object") {
+      var ex = summary.exams || {};
+      fields.examAttempts = num(ex.attempts);
+      fields.bestExamPercent = num(ex.bestPercent);
+      fields.lastExamPercent = num(ex.lastPercent);
+      fields.lastExamScore = num(ex.lastScore);
+      fields.lastExamTotal = num(ex.lastTotal);
+      if (ex.lastAt) fields.lastExamAt = ts(ex.lastAt);
+      fields.examSummary = { mapValue: { fields: {
+        attempts: num(ex.attempts), bestPercent: num(ex.bestPercent),
+        lastPercent: num(ex.lastPercent), lastScore: num(ex.lastScore),
+        lastTotal: num(ex.lastTotal),
+        lastExamId: str(ex.lastExamId), lastExamTitle: str(ex.lastExamTitle)
+      } } };
+      var hw = summary.homework || {};
+      fields.homeworkSubmitted = num(hw.submitted);
+      fields.homeworkTotal = num(hw.total);
+      var hwFields = {};
+      var statuses = (hw.statuses && typeof hw.statuses === "object") ? hw.statuses : {};
+      Object.keys(statuses).slice(0, 40).forEach(function (id) {
+        if (statuses[id] === "submitted" || statuses[id] === "in_progress") {
+          hwFields[id] = str(statuses[id]);
+        }
+      });
+      fields.homeworkStatus = { mapValue: { fields: hwFields } };
+      var pr = summary.progress || {};
+      fields.wordsKnown = num(pr.wordsKnown);
+      fields.wordsTotal = num(pr.wordsTotal);
+      fields.masteryPercent = num(pr.masteryPercent);
+      fields.lessonsDone = num(pr.lessonsDone);
+      fields.lessonsTotal = num(pr.lessonsTotal);
+      fields.streakDays = num(pr.streak);
+      fields.dailyGoal = num(pr.dailyGoal);
+      fields.todayActivity = num(pr.todayCount);
+      fields.mistakesCount = num(pr.mistakes);
+      fields.favoritesCount = num(pr.favorites);
+      var history = Array.isArray(summary.examResults) ? summary.examResults.slice(-20) : [];
+      fields.examResults = { arrayValue: { values: history.map(function (r) {
+        return { mapValue: { fields: {
+          examId: str(r.examId), title: str(r.title), grade: str(r.grade),
+          score: num(r.score), total: num(r.total), percent: num(r.percent),
+          at: ts(r.at), durationSec: num(r.durationSec)
+        } } };
+      }) } };
+      fields.progressUpdatedAt = { timestampValue: new Date().toISOString() };
+    }
+    return { fields: fields };
   }
   // قراءة مستند طالب راجع من Firestore REST (طالب راجع يسجل من جديد):
   // الاسم والمرحلة يتمليوا جاهزين وتاريخ التسجيل الأصلي يفضل زي ما هو.
@@ -218,17 +274,70 @@ var KonozCore = (function () {
     var profile = {
       fullName: str("fullName"), email: str("email"), grade: str("grade"),
       photo: str("photo"), provider: str("provider") === "google" ? "google" : "local",
-      uid: str("uid"), registeredAt: ms("registeredAt"), lastLoginAt: ms("lastLoginAt")
+      uid: str("uid"), registeredAt: ms("registeredAt"), lastLoginAt: ms("lastLoginAt"),
+      studentCode: normalizeStudentCode(str("studentCode")),
+      governorate: isGovernorate(str("governorate")) ? str("governorate") : "",
+      city: str("city"),
+      blocked: !!(f.blocked && f.blocked.booleanValue === true)
     };
     if (!profile.fullName && !profile.email && !profile.grade) return null;
     return profile;
+  }
+
+
+  // ---- كود الطالب الفريد + المحافظة (من غير GPS) ----
+  // حروف/أرقام بلا التباس: من غير I وL وO و0 و1.
+  var CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  function generateStudentCode(rand) {
+    var r = rand || Math.random, out = "KZ-";
+    for (var i = 0; i < 6; i++) {
+      out += CODE_ALPHABET.charAt(Math.floor(r() * CODE_ALPHABET.length) %
+                                  CODE_ALPHABET.length);
+    }
+    return out;
+  }
+  function normalizeStudentCode(code) {
+    var v = String(code || "").trim().toUpperCase().replace(/\s+/g, "");
+    if (/^[A-Z0-9]{6}$/.test(v)) v = "KZ-" + v;
+    return isValidStudentCode(v) ? v : "";
+  }
+  function isValidStudentCode(code) {
+    return /^KZ-[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/.test(String(code || ""));
+  }
+  var GOVERNORATES = ["القاهرة", "الجيزة", "الإسكندرية", "الدقهلية",
+    "البحر الأحمر", "البحيرة", "الفيوم", "الغربية", "الإسماعيلية",
+    "المنوفية", "المنيا", "القليوبية", "الوادي الجديد", "السويس",
+    "أسوان", "أسيوط", "بني سويف", "بورسعيد", "دمياط", "الشرقية",
+    "جنوب سيناء", "كفر الشيخ", "مطروح", "الأقصر", "قنا",
+    "شمال سيناء", "سوهاج"];
+  function isGovernorate(name) {
+    return GOVERNORATES.indexOf(String(name || "")) !== -1;
+  }
+  // إيميلات المدير من الإعدادات (مكان واحد: config.js adminEmails).
+  function adminEmails(config) {
+    var list = (config && Array.isArray(config.adminEmails)) ? config.adminEmails : [];
+    if (config && typeof config.adminEmail === "string" && config.adminEmail) {
+      list = list.concat([config.adminEmail]);
+    }
+    var seen = {}, out = [];
+    list.forEach(function (e) {
+      var v = String(e || "").trim().toLowerCase();
+      if (v && !seen[v]) { seen[v] = true; out.push(v); }
+    });
+    return out;
+  }
+  function isAdminEmail(config, email) {
+    return adminEmails(config).indexOf(String(email || "").trim().toLowerCase()) !== -1;
   }
 
   function defaultState() {
     return { name: "", grade: "", favorites: [], completed: [],
              quizAttempts: 0, bestScore: null, lastScore: null,
              flashcards: {}, mistakes: [],
-             profile: null, theme: "system" };
+             profile: null, theme: "system",
+             examResults: [], homework: {}, activityDays: [],
+             dailyCounts: {}, dailyGoal: 10,
+             reminder: { enabled: false, hour: 19, minute: 0 } };
   }
 
   function sanitizeFlashcards(raw) {
@@ -290,6 +399,12 @@ var KonozCore = (function () {
     if (typeof raw.lastScore === "number") s.lastScore = raw.lastScore;
     s.flashcards = sanitizeFlashcards(raw.flashcards);
     s.mistakes = sanitizeMistakes(raw.mistakes);
+    s.examResults = sanitizeExamResults(raw.examResults);
+    s.homework = sanitizeHomeworkState(raw.homework);
+    s.activityDays = sanitizeActivityDays(raw.activityDays);
+    s.dailyCounts = sanitizeDailyCounts(raw.dailyCounts);
+    s.dailyGoal = sanitizeDailyGoal(raw.dailyGoal);
+    s.reminder = sanitizeReminder(raw.reminder);
     return s;
   }
 
@@ -298,6 +413,8 @@ var KonozCore = (function () {
     s.favorites = []; s.completed = [];
     s.quizAttempts = 0; s.bestScore = null; s.lastScore = null;
     s.flashcards = {}; s.mistakes = [];
+    s.examResults = []; s.homework = {};
+    s.activityDays = []; s.dailyCounts = {};
     return s;
   }
 
@@ -414,6 +531,299 @@ var KonozCore = (function () {
       String(expected).toLowerCase() === String(actual).toLowerCase();
   }
 
+
+  // ---- v0.4: امتحانات مرحلة الطالب + واجبات + تقدم + تذكير ----
+  // المحركات عامة: التعريفات في data.js (exams/homework) عينة موسومة
+  // دلوقتي، ولما يوصل محتوى المستر الحقيقي تتبدل التعريفات بس.
+  function examsForGrade(data, grade) {
+    return (data.exams || []).filter(function (e) { return e.grade === grade; });
+  }
+  function homeworkForGrade(data, grade) {
+    return (data.homework || []).filter(function (h) { return h.grade === grade; });
+  }
+  function lessonById(data, id) {
+    var found = null;
+    (data.lessons || []).forEach(function (l) { if (l.id === id) found = l; });
+    return found;
+  }
+  function wordByIdCore(data, id) {
+    var found = null;
+    (data.words || []).forEach(function (w) { if (w.id === id) found = w; });
+    return found;
+  }
+  // سؤال كلمة: mode=meaning «ما معنى كلمة X؟» أو mode=word «إيه الكلمة
+  // اللي معناها كذا؟». المشتتات من نفس المرحلة الأول.
+  function vocabQuestion(data, word, mode, rand) {
+    var r = rand || Math.random;
+    var sameGrade = data.words.filter(function (x) {
+      return x.id !== word.id && x.grade === word.grade;
+    });
+    var others = shuffle(sameGrade.length >= 3 ? sameGrade
+      : data.words.filter(function (x) { return x.id !== word.id; }), r).slice(0, 3);
+    if (mode === "word") {
+      var wopts = shuffle([word.word].concat(others.map(function (x) { return x.word; })), r);
+      return { kind: "vocab", source: "قاموس", wordId: word.id,
+        key: "vocab-word:" + word.id,
+        q: "إيه الكلمة الإنجليزية اللي معناها «" + word.meaning + "»؟",
+        options: wopts, answer: wopts.indexOf(word.word), optionsEn: true,
+        why: word.word + " تعني: " + word.meaning + ". مثال: " + word.example };
+    }
+    var mopts = shuffle([word.meaning].concat(others.map(function (x) { return x.meaning; })), r);
+    return { kind: "vocab", source: "قاموس", wordId: word.id,
+      key: "vocab:" + word.id,
+      q: "ما معنى كلمة «" + word.word + "»؟",
+      options: mopts, answer: mopts.indexOf(word.meaning), optionsEn: false,
+      why: word.word + " تعني: " + word.meaning + ". مثال: " + word.example };
+  }
+  function grammarQuestions(data, lessonId) {
+    var lesson = lessonById(data, lessonId);
+    if (!lesson) return [];
+    return lesson.quiz.map(function (q) {
+      return { kind: "grammar", source: lesson.title, lessonId: lesson.id,
+        key: "grammar:" + lesson.id + ":" + q.q,
+        q: q.q, options: q.options.slice(), answer: q.answer, why: q.why,
+        optionsEn: true };
+    });
+  }
+  // أسئلة امتحان/واجب من تعريفه: قواعد الدرس المرتبط + كلماته.
+  function buildDefinedQuestions(data, def, rand) {
+    var r = rand || Math.random;
+    var qs = grammarQuestions(data, def.lessonId);
+    (def.wordIds || []).forEach(function (id) {
+      var w = wordByIdCore(data, id);
+      if (w) qs.push(vocabQuestion(data, w, def.mode === "word" ? "word" : "meaning", r));
+    });
+    return shuffle(qs, r);
+  }
+  function percentOf(score, total) {
+    return total > 0 ? Math.round((score / total) * 100) : 0;
+  }
+  function sanitizeExamResults(raw) {
+    if (!Array.isArray(raw)) return [];
+    var out = [];
+    raw.forEach(function (r) {
+      if (!r || typeof r !== "object") return;
+      if (typeof r.examId !== "string" || !r.examId) return;
+      var total = Math.floor(+r.total || 0), score = Math.floor(+r.score || 0);
+      if (total <= 0 || score < 0 || score > total) return;
+      out.push({ examId: r.examId,
+        title: typeof r.title === "string" ? r.title : "",
+        grade: isStage(r.grade) ? r.grade : "",
+        score: score, total: total, percent: percentOf(score, total),
+        at: (typeof r.at === "number" && r.at > 0) ? r.at : 0,
+        durationSec: Math.max(0, Math.floor(+r.durationSec || 0)) });
+    });
+    return out.slice(-50);
+  }
+  function recordExamResult(results, result) {
+    var list = sanitizeExamResults(results);
+    var clean = sanitizeExamResults([result]);
+    if (clean.length) list.push(clean[0]);
+    return list.slice(-50);
+  }
+  function examSummary(results, examId) {
+    var list = sanitizeExamResults(results).filter(function (r) {
+      return !examId || r.examId === examId;
+    });
+    if (!list.length) {
+      return { attempts: 0, bestPercent: 0, lastPercent: 0, lastScore: 0,
+               lastTotal: 0, lastAt: 0, lastExamId: "", lastExamTitle: "",
+               averagePercent: 0 };
+    }
+    var best = 0, sum = 0;
+    list.forEach(function (r) { if (r.percent > best) best = r.percent; sum += r.percent; });
+    var last = list[list.length - 1];
+    return { attempts: list.length, bestPercent: best,
+             lastPercent: last.percent, lastScore: last.score,
+             lastTotal: last.total, lastAt: last.at,
+             lastExamId: last.examId, lastExamTitle: last.title,
+             averagePercent: Math.round(sum / list.length) };
+  }
+  function sanitizeHomeworkState(raw) {
+    var out = {};
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+    Object.keys(raw).slice(0, 60).forEach(function (id) {
+      var e = raw[id];
+      if (!e || typeof e !== "object") return;
+      var status = (e.status === "submitted" || e.status === "in_progress")
+        ? e.status : "new";
+      out[id] = { status: status,
+        assignedAt: (typeof e.assignedAt === "number" && e.assignedAt > 0) ? e.assignedAt : 0,
+        dueAt: (typeof e.dueAt === "number" && e.dueAt > 0) ? e.dueAt : 0,
+        startedAt: (typeof e.startedAt === "number" && e.startedAt > 0) ? e.startedAt : 0,
+        submittedAt: (typeof e.submittedAt === "number" && e.submittedAt > 0) ? e.submittedAt : 0,
+        score: (typeof e.score === "number" && e.score >= 0) ? Math.floor(e.score) : null,
+        total: (typeof e.total === "number" && e.total > 0) ? Math.floor(e.total) : null };
+    });
+    return out;
+  }
+  // موعد التسليم يتحسب من أول ظهور الواجب للطالب ويتثبت بعدها.
+  function ensureHomeworkAssigned(homework, def, now) {
+    var out = sanitizeHomeworkState(homework);
+    var at = (typeof now === "number" && now > 0) ? now : Date.now();
+    if (!out[def.id] || !out[def.id].assignedAt) {
+      var prev = out[def.id] || { status: "new", startedAt: 0, submittedAt: 0,
+                                   score: null, total: null };
+      prev.assignedAt = at;
+      prev.dueAt = at + Math.max(1, Math.floor(+def.dueInDays || 3)) * 86400000;
+      out[def.id] = prev;
+    }
+    return out;
+  }
+  function startHomework(homework, def, now) {
+    var out = ensureHomeworkAssigned(homework, def, now);
+    var at = (typeof now === "number" && now > 0) ? now : Date.now();
+    if (out[def.id].status !== "submitted") {
+      out[def.id].status = "in_progress";
+      if (!out[def.id].startedAt) out[def.id].startedAt = at;
+    }
+    return out;
+  }
+  function submitHomework(homework, def, score, total, now) {
+    var out = ensureHomeworkAssigned(homework, def, now);
+    var at = (typeof now === "number" && now > 0) ? now : Date.now();
+    out[def.id].status = "submitted";
+    out[def.id].submittedAt = at;
+    if (!out[def.id].startedAt) out[def.id].startedAt = at;
+    out[def.id].score = Math.max(0, Math.floor(+score || 0));
+    out[def.id].total = Math.max(0, Math.floor(+total || 0)) || null;
+    return out;
+  }
+  function homeworkSummary(data, grade, homework) {
+    var defs = homeworkForGrade(data, grade);
+    var state = sanitizeHomeworkState(homework);
+    var submitted = 0, inProgress = 0, statuses = {};
+    defs.forEach(function (d) {
+      var st = state[d.id] ? state[d.id].status : "new";
+      statuses[d.id] = st;
+      if (st === "submitted") submitted++;
+      else if (st === "in_progress") inProgress++;
+    });
+    return { total: defs.length, submitted: submitted,
+             inProgress: inProgress, pending: defs.length - submitted,
+             statuses: statuses };
+  }
+  // ---- نشاط يومي وسلسلة مذاكرة وهدف يومي ----
+  function dayKey(date) {
+    var d = date || new Date();
+    function pad(n) { return (n < 10 ? "0" : "") + n; }
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  }
+  function sanitizeActivityDays(raw) {
+    if (!Array.isArray(raw)) return [];
+    var seen = {}, out = [];
+    raw.forEach(function (k) {
+      if (typeof k === "string" && /^\d{4}-\d{2}-\d{2}$/.test(k) && !seen[k]) {
+        seen[k] = true; out.push(k);
+      }
+    });
+    out.sort();
+    return out.slice(-366);
+  }
+  function sanitizeDailyCounts(raw) {
+    var out = {};
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+    Object.keys(raw).sort().slice(-60).forEach(function (k) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(k) && typeof raw[k] === "number" && raw[k] > 0) {
+        out[k] = Math.min(999, Math.floor(raw[k]));
+      }
+    });
+    return out;
+  }
+  function sanitizeDailyGoal(raw) {
+    var n = Math.floor(+raw || 0);
+    return (n >= 1 && n <= 100) ? n : 10;
+  }
+  // تسجيل نشاط مذاكرة: يحدّث أيام السلسلة وعدّاد اليوم في نسخة جديدة.
+  function recordActivity(state, amount, date) {
+    var s = sanitizeState(state);
+    var key = dayKey(date || new Date());
+    if (s.activityDays.indexOf(key) === -1) {
+      s.activityDays.push(key); s.activityDays.sort();
+      s.activityDays = s.activityDays.slice(-366);
+    }
+    var add = Math.max(1, Math.floor(+amount || 1));
+    s.dailyCounts[key] = Math.min(999, (s.dailyCounts[key] || 0) + add);
+    return s;
+  }
+  function streakDays(activityDays, today) {
+    var days = sanitizeActivityDays(activityDays);
+    if (!days.length) return 0;
+    var cursor = new Date((today || new Date()).getFullYear(),
+                          (today || new Date()).getMonth(),
+                          (today || new Date()).getDate());
+    // السلسلة ما تنكسرش لو لسه ما ذاكرش النهاردة: تبدأ من امبارح.
+    if (days.indexOf(dayKey(cursor)) === -1) cursor.setDate(cursor.getDate() - 1);
+    var streak = 0;
+    while (days.indexOf(dayKey(cursor)) !== -1) {
+      streak++; cursor.setDate(cursor.getDate() - 1);
+    }
+    return streak;
+  }
+  function progressReport(data, state, date) {
+    var s = sanitizeState(state);
+    var grade = s.grade || "";
+    var fs = flashStats(data.words, grade || "all", s.flashcards);
+    var gradeLessons = (data.lessons || []).filter(function (l) {
+      return !grade || l.grade === grade;
+    });
+    var doneLessons = gradeLessons.filter(function (l) {
+      return s.completed.indexOf(l.id) !== -1;
+    }).length;
+    var todayKey = dayKey(date || new Date());
+    var todayCount = s.dailyCounts[todayKey] || 0;
+    return {
+      grade: grade,
+      wordsKnown: fs.known, wordsLearning: fs.learning,
+      wordsTotal: fs.total, wordsUnseen: fs.unseen,
+      masteryPercent: percentOf(fs.known, fs.total),
+      lessonsDone: doneLessons, lessonsTotal: gradeLessons.length,
+      lessonsPercent: percentOf(doneLessons, gradeLessons.length),
+      exams: examSummary(s.examResults),
+      examResults: s.examResults.slice(),
+      homework: homeworkSummary(data, grade, s.homework),
+      streak: streakDays(s.activityDays, date || new Date()),
+      studiedToday: s.activityDays.indexOf(todayKey) !== -1,
+      todayCount: todayCount, dailyGoal: s.dailyGoal,
+      dailyPercent: Math.min(100, percentOf(todayCount, s.dailyGoal)),
+      mistakes: s.mistakes.length, favorites: s.favorites.length
+    };
+  }
+  // ملخص يترفع لملف الطالب (امتحانات + واجبات) — بلا تفاصيل أسئلة.
+  function cloudProgressSummary(data, state) {
+    var s = sanitizeState(state);
+    var report = progressReport(data, s, new Date());
+    return { exams: examSummary(s.examResults),
+             homework: homeworkSummary(data, s.grade, s.homework),
+             progress: report, examResults: s.examResults.slice(-20) };
+  }
+  // ---- تذكير مذاكرة يومي ----
+  function sanitizeReminder(raw) {
+    var r = (raw && typeof raw === "object") ? raw : {};
+    var hour = Math.floor(+r.hour), minute = Math.floor(+r.minute);
+    if (!(hour >= 0 && hour <= 23)) hour = 19;
+    if (!(minute >= 0 && minute <= 59)) minute = 0;
+    return { enabled: r.enabled === true, hour: hour, minute: minute };
+  }
+  function nextReminderAt(reminder, now) {
+    var r = sanitizeReminder(reminder);
+    if (!r.enabled) return 0;
+    var base = now ? new Date(now) : new Date();
+    var next = new Date(base.getFullYear(), base.getMonth(), base.getDate(),
+                        r.hour, r.minute, 0, 0);
+    if (next.getTime() <= base.getTime()) next.setDate(next.getDate() + 1);
+    return next.getTime();
+  }
+  function reminderDueNow(reminder, state, date) {
+    var r = sanitizeReminder(reminder);
+    if (!r.enabled) return false;
+    var now = date || new Date();
+    var mins = now.getHours() * 60 + now.getMinutes();
+    if (mins < r.hour * 60 + r.minute) return false;
+    var s = sanitizeState(state);
+    return s.activityDays.indexOf(dayKey(now)) === -1;
+  }
+
   return {
     normalizeAr: normalizeAr, searchWords: searchWords, filterWords: filterWords,
     parseUpdate: parseUpdate, updateDecision: updateDecision, hashMatches: hashMatches,
@@ -428,6 +838,26 @@ var KonozCore = (function () {
     STAGES: STAGES, isStage: isStage, stageLabel: stageLabel,
     migrateGrade: migrateGrade, validateFullName: validateFullName,
     validateEmail: validateEmail, validateRegistration: validateRegistration,
+    examsForGrade: examsForGrade, homeworkForGrade: homeworkForGrade,
+    buildDefinedQuestions: buildDefinedQuestions, vocabQuestion: vocabQuestion,
+    percentOf: percentOf, sanitizeExamResults: sanitizeExamResults,
+    recordExamResult: recordExamResult, examSummary: examSummary,
+    sanitizeHomeworkState: sanitizeHomeworkState,
+    ensureHomeworkAssigned: ensureHomeworkAssigned,
+    startHomework: startHomework, submitHomework: submitHomework,
+    homeworkSummary: homeworkSummary, dayKey: dayKey,
+    sanitizeActivityDays: sanitizeActivityDays,
+    sanitizeDailyCounts: sanitizeDailyCounts,
+    sanitizeDailyGoal: sanitizeDailyGoal, recordActivity: recordActivity,
+    streakDays: streakDays, progressReport: progressReport,
+    cloudProgressSummary: cloudProgressSummary,
+    sanitizeReminder: sanitizeReminder, nextReminderAt: nextReminderAt,
+    reminderDueNow: reminderDueNow,
+    CODE_ALPHABET: CODE_ALPHABET, generateStudentCode: generateStudentCode,
+    normalizeStudentCode: normalizeStudentCode,
+    isValidStudentCode: isValidStudentCode,
+    GOVERNORATES: GOVERNORATES, isGovernorate: isGovernorate,
+    adminEmails: adminEmails, isAdminEmail: isAdminEmail,
     sanitizeProfile: sanitizeProfile, resolveTheme: resolveTheme,
     sanitizeTheme: sanitizeTheme, firebaseConfigured: firebaseConfigured,
     firestoreProfileFields: firestoreProfileFields,

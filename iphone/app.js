@@ -1,4 +1,4 @@
-// KONOZ v0.3 — واجهة التطبيق: تسجيل طالب + دارك مود + سايدبار. محتوى عينة.
+// KONOZ v0.4 — واجهة التطبيق: امتحانات وواجبات وتقدم وتذكير + تسجيل طالب ودارك مود وسايدبار وأنيميشن ناعم. محتوى عينة.
 // نطق الكلمات تسجيلات بشرية مضمّنة (audio/)، لا نطق جهاز ولا صوت مولّد.
 (function () {
   "use strict";
@@ -27,6 +27,98 @@
   function gradeLabel(id) {
     for (var i = 0; i < DATA.grades.length; i++) if (DATA.grades[i].id === id) return DATA.grades[i].label;
     return "";
+  }
+
+  // ---- v0.4: أنيميشن خفيف يحترم تقليل الحركة ----
+  function reducedMotion() {
+    try { return !!(window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches); }
+    catch (e) { return false; }
+  }
+  // دخول متدرج لبطاقات قائمة (أول 12 بس، عشان الموبايلات الضعيفة).
+  function stagger(container) {
+    if (!container || reducedMotion()) return;
+    var kids = container.children;
+    for (var i = 0; i < kids.length && i < 12; i++) {
+      kids[i].classList.add("anim-in");
+      kids[i].style.animationDelay = (i * 45) + "ms";
+    }
+  }
+  // أشرطة تقدم تنمو من صفر لعرضها الحقيقي.
+  function animateBars(container) {
+    if (!container) return;
+    var bars = container.querySelectorAll(".bar-fill[data-w], .chart-bar[data-h]");
+    Array.prototype.forEach.call(bars, function (b) {
+      var target = b.getAttribute("data-w") || b.getAttribute("data-h");
+      if (reducedMotion()) {
+        if (b.classList.contains("chart-bar")) b.style.height = target + "%";
+        else b.style.width = target + "%";
+        return;
+      }
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          if (b.classList.contains("chart-bar")) b.style.height = target + "%";
+          else b.style.width = target + "%";
+        });
+      });
+    });
+  }
+  // عدّاد درجة بيعدّ لحد الدرجة الحقيقية (أو يظهر فورًا مع تقليل الحركة).
+  function countUp(el, target, suffix) {
+    if (!el) return;
+    suffix = suffix || "";
+    if (reducedMotion() || !target) { el.textContent = target + suffix; return; }
+    var start = null, dur = 750;
+    function step(ts) {
+      if (!start) start = ts;
+      var t = Math.min(1, (ts - start) / dur);
+      var eased = 1 - Math.pow(1 - t, 3);
+      el.textContent = Math.round(target * eased) + suffix;
+      if (t < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+  // احتفال بسيط عند النجاح: قصاصات دهبية/كحلية خفيفة بتتشال لوحدها.
+  function celebrate(hero) {
+    if (!hero || reducedMotion()) return;
+    var colors = ["#C9A44C", "#E7D3A1", "#101C35", "#2E9B72"];
+    for (var i = 0; i < 26; i++) {
+      var piece = document.createElement("span");
+      piece.className = "confetti";
+      piece.style.left = (4 + Math.random() * 92) + "%";
+      piece.style.background = colors[i % colors.length];
+      piece.style.animationDelay = (Math.random() * 0.35) + "s";
+      hero.appendChild(piece);
+    }
+    setTimeout(function () {
+      Array.prototype.forEach.call(hero.querySelectorAll(".confetti"), function (c) {
+        if (c.parentNode) c.parentNode.removeChild(c);
+      });
+    }, 2300);
+  }
+  function fmtDate(ms) {
+    if (!ms) return "";
+    try {
+      return new Date(ms).toLocaleDateString("ar-EG",
+        { weekday: "long", day: "numeric", month: "long" });
+    } catch (e) { return new Date(ms).toDateString(); }
+  }
+  function fmtDateTime(ms) {
+    if (!ms) return "";
+    try {
+      return new Date(ms).toLocaleString("ar-EG",
+        { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
+    } catch (e) { return new Date(ms).toDateString(); }
+  }
+  function fmtClock(totalSec) {
+    var sec = Math.max(0, Math.ceil(totalSec));
+    var m = Math.floor(sec / 60), r = sec % 60;
+    return m + ":" + (r < 10 ? "0" : "") + r;
+  }
+  // نشاط مذاكرة فعلي: سلسلة الأيام + عدّاد الهدف اليومي.
+  function touchActivity(amount) {
+    state = Core.recordActivity(state, amount || 1, new Date());
+    saveState();
   }
 
   // ---- الحالة المحلية ----
@@ -79,18 +171,51 @@
     var avatar = p.photo
       ? '<div class="student-avatar"><img src="' + esc(p.photo) + '" alt=""></div>'
       : '<div class="student-avatar" aria-hidden="true">' + initial + "</div>";
+    var place = [p.governorate, p.city].filter(Boolean).join(" · ");
     return avatar + "<div><div class=\"student-name\">" + esc(p.fullName) + "</div>" +
       '<div class="student-meta">' + esc(gradeLabel(p.grade)) +
+      (place ? " · " + esc(place) : "") +
       ' · <span class="ltr">' + esc(p.email) + "</span></div>" +
       '<span class="provider-tag">' +
       (p.provider === "google" ? "مسجل بحساب Google" : "تسجيل تجريبي على الجهاز") +
-      "</span></div>";
+      "</span>" +
+      (p.studentCode
+        ? '<br><span class="sidebar-code" dir="ltr">' + esc(p.studentCode) + "</span>"
+        : "") +
+      "</div>";
   }
   function renderStudentCards() {
     var side = $("#sidebar-student"); if (side) side.innerHTML = studentCardHtml();
     var acc = $("#account-student"); if (acc) acc.innerHTML = studentCardHtml();
     var badge = $("#sidebar-mistakes-count");
     if (badge) { badge.hidden = !state.mistakes.length; badge.textContent = state.mistakes.length; }
+    var hwBadge = $("#sidebar-homework-count");
+    if (hwBadge) {
+      var pending = Core.homeworkSummary(DATA, state.grade, state.homework).pending;
+      hwBadge.hidden = !pending; hwBadge.textContent = pending;
+    }
+  }
+
+  function fillGovernorateOptions(select, current) {
+    if (!select) return;
+    select.innerHTML = '<option value="">اختر المحافظة (اختياري)…</option>' +
+      Core.GOVERNORATES.map(function (g) {
+        return '<option value="' + esc(g) + '"' +
+          (current === g ? " selected" : "") + ">" + esc(g) + "</option>";
+      }).join("");
+  }
+  function showBlockedOverlay() {
+    var el = $("#blocked-overlay");
+    if (!el) return;
+    var code = $("#blocked-code");
+    if (code) code.textContent = (state.profile && state.profile.studentCode) || "";
+    el.hidden = false;
+    document.body.classList.add("gate-open");
+  }
+  function hideBlockedOverlay() {
+    var el = $("#blocked-overlay");
+    if (el) el.hidden = true;
+    if ($("#register-gate").hidden) document.body.classList.remove("gate-open");
   }
 
   // ---- v0.3: السايدبار ----
@@ -121,6 +246,11 @@
   window.KonozHandleBack = function () {
     if (sidebarOpen) { closeSidebar(); return true; }
     if (!$("#register-gate").hidden) return true;
+    if (!$("#blocked-overlay").hidden) return true;
+    if (typeof examRun !== "undefined" && examRun) { quitStageExam(); return true; }
+    if (typeof homeworkRun !== "undefined" && homeworkRun) {
+      homeworkRun = null; nav("homework"); return true;
+    }
     return false;
   };
 
@@ -186,6 +316,10 @@
     $("#register-email").readOnly = false;
     $("#register-name").value = prefill.fullName || state.name || "";
     registerStage = prefill.grade || state.grade || "";
+    fillGovernorateOptions($("#register-governorate"),
+      prefill.governorate || (state.profile && state.profile.governorate) || "");
+    $("#register-city").value = prefill.city ||
+      (state.profile && state.profile.city) || "";
     registerError("");
     $("#register-google-note").textContent = googleConfigured()
       ? "ده المسار الأساسي: سجّل بجوجل وبعدين أكّد اسمك ثلاثيًا ومرحلتك، وملفك هيتحفظ على المنصة."
@@ -211,6 +345,7 @@
     saveState();
     hideRegisterGate();
     renderStudentCards();
+    if (profile.blocked) showBlockedOverlay();
     syncProfileToCloud();
     nav("home");
     renderHome();
@@ -229,7 +364,11 @@
       photo: pendingGoogle ? pendingGoogle.photo : "",
       provider: pendingGoogle ? "google" : "local",
       uid: pendingGoogle ? pendingGoogle.uid : "",
-      registeredAt: pendingGoogle ? (pendingGoogle.registeredAt || 0) : 0
+      registeredAt: pendingGoogle ? (pendingGoogle.registeredAt || 0) : 0,
+      governorate: $("#register-governorate").value,
+      city: $("#register-city").value,
+      studentCode: pendingGoogle ? (pendingGoogle.studentCode || "") : "",
+      blocked: pendingGoogle ? pendingGoogle.blocked === true : false
     };
     var v = Core.validateRegistration(input);
     if (!v.ok) {
@@ -298,6 +437,12 @@
         renderRegisterStages();
       }
       if (existing.photo && !pendingGoogle.photo) pendingGoogle.photo = existing.photo;
+      if (existing.studentCode) pendingGoogle.studentCode = existing.studentCode;
+      pendingGoogle.blocked = existing.blocked === true;
+      if (existing.governorate) {
+        fillGovernorateOptions($("#register-governorate"), existing.governorate);
+      }
+      if (existing.city) $("#register-city").value = existing.city;
     });
   }
   function saveAuth(auth) {
@@ -473,9 +618,48 @@
       done(data.user_id || auth.uid, data.id_token);
     }).catch(function () { done(null, null); });
   }
-  // رفع ملف الطالب على Firestore (students/{uid}: الاسم الثلاثي والمرحلة
-  // والإيميل والصورة وتاريخ التسجيل وآخر دخول) — للمسجل بجوجل بس؛
-  // المحلي الاحتياطي يفضل على الجهاز ومبيترفعش.
+  // حجز كود طالب فريد ذريًا: إنشاء مستند codes/{code} بشرط عدم وجوده
+  // (currentDocument.exists=false) — لو الكود محجوز لطالب تاني الطلب
+  // يفشل ونولّد كود غيره، فيستحيل تكرار الكود بين طالبين.
+  function reserveStudentCode(uid, idToken, done) {
+    var attempts = 0;
+    function tryOnce() {
+      attempts++;
+      var code = Core.generateStudentCode();
+      var url = "https://firestore.googleapis.com/v1/projects/" +
+        encodeURIComponent(CONFIG.firebase.projectId) +
+        "/databases/(default)/documents/codes/" + encodeURIComponent(code) +
+        "?currentDocument.exists=false";
+      fetch(url, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json",
+                   "Authorization": "Bearer " + idToken },
+        body: JSON.stringify({ fields: {
+          uid: { stringValue: uid },
+          email: { stringValue: (state.profile && state.profile.email) || "" },
+          code: { stringValue: code },
+          createdAt: { timestampValue: new Date().toISOString() }
+        } })
+      }).then(function (r) {
+        if (r.ok) { done(code); return; }
+        // محجوز قبل كده (409) أو تعارض: جرّب كود جديد.
+        if ((r.status === 409 || r.status === 400) && attempts < 10) { tryOnce(); return; }
+        done("");
+      }).catch(function () { done(""); });
+    }
+    tryOnce();
+  }
+  function releaseStudentCode(code, idToken) {
+    if (!code) return;
+    fetch("https://firestore.googleapis.com/v1/projects/" +
+      encodeURIComponent(CONFIG.firebase.projectId) +
+      "/databases/(default)/documents/codes/" + encodeURIComponent(code), {
+      method: "DELETE", headers: { "Authorization": "Bearer " + idToken }
+    }).catch(function () { /* كود يتيم لنفس الطالب لا يضر */ });
+  }
+  // رفع ملف الطالب على Firestore (students/{uid}) — للمسجل بجوجل بس.
+  // قبل الرفع: نقرأ الملاف الحالي عشان الكود وتاريخ التسجيل والحظر
+  // ما يتصفّروش، ولو مفيش كود نحجز واحد فريد (طالب قديم أو جديد).
   function syncProfileToCloud() {
     if (!googleConfigured() || !state.profile || state.profile.provider !== "google") return;
     freshIdToken(function (uid, idToken) {
@@ -483,22 +667,78 @@
       var url = firestoreStudentUrl(uid);
       var headers = { "Content-Type": "application/json",
                       "Authorization": "Bearer " + idToken };
-      // تاريخ التسجيل الأصلي على المنصة ما يتصفّرش عند إعادة الدخول.
       fetch(url, { headers: { "Authorization": "Bearer " + idToken } })
-        .then(function (r) { return r.ok ? r.json() : null; })
-        .catch(function () { return null; })
-        .then(function (doc) {
-          var existing = Core.firestoreProfileFromDoc(doc);
-          if (existing && existing.registeredAt && state.profile &&
-              (!state.profile.registeredAt ||
-               existing.registeredAt < state.profile.registeredAt)) {
-            state.profile.registeredAt = existing.registeredAt;
-            saveState();
+        .then(function (r) {
+          return r.ok ? r.json().then(function (doc) {
+            return { reached: true, doc: doc };
+          }) : { reached: r.status === 404, doc: null };
+        })
+        .catch(function () { return { reached: false, doc: null }; })
+        .then(function (result) {
+          var existing = Core.firestoreProfileFromDoc(result.doc);
+          // وصلنا للمنصة ومفيش حظر (أو الملاف اتمسح): شيل شاشة الوقف.
+          // فشل الشبكة ما يفكش الحظر لوحده.
+          if (result.reached && !(existing && existing.blocked)) {
+            if (state.profile) state.profile.blocked = false;
+            hideBlockedOverlay();
           }
           if (!state.profile || state.profile.provider !== "google") return null;
-          return fetch(url, {
-            method: "PATCH", headers: headers,
-            body: JSON.stringify(Core.firestoreProfileFields(state.profile))
+          if (existing) {
+            if (existing.registeredAt &&
+                (!state.profile.registeredAt ||
+                 existing.registeredAt < state.profile.registeredAt)) {
+              state.profile.registeredAt = existing.registeredAt;
+            }
+            if (existing.studentCode) state.profile.studentCode = existing.studentCode;
+            // تعديلات المدير (الاسم/المرحلة/المحافظة) من الداشبورد تنعكس هنا
+            // لو الطالب ما غيّرهاش محليًا من آخر مزامنة: ناخد قيمة المنصة
+            // للمحافظة والمدينة لو المحلي فاضي.
+            if (!state.profile.governorate && existing.governorate) {
+              state.profile.governorate = existing.governorate;
+            }
+            if (!state.profile.city && existing.city) {
+              state.profile.city = existing.city;
+            }
+            state.profile.blocked = existing.blocked === true;
+            saveState();
+            renderStudentCards();
+            if (state.profile.blocked) { showBlockedOverlay(); return null; }
+            hideBlockedOverlay();
+          }
+          function patchProfile() {
+            if (!state.profile || state.profile.provider !== "google") return null;
+            return fetch(url, {
+              method: "PATCH", headers: headers,
+              body: JSON.stringify(Core.firestoreProfileFields(state.profile,
+                Core.cloudProgressSummary(DATA, state)))
+            }).then(function () {
+              renderStudentCards();
+              if (currentView === "account") renderAccount();
+            });
+          }
+          if (state.profile.studentCode) return patchProfile();
+          // أول تسجيل أو طالب قديم من غير كود: احجز كود فريد الأول.
+          return new Promise(function (resolve) {
+            reserveStudentCode(uid, idToken, function (code) {
+              if (!code || !state.profile) { resolve(patchProfile()); return; }
+              // جهاز تاني ممكن يكون حجز كود في نفس اللحظة: لو الملاف
+              // بقى فيه كود، سيب حجزنا وخد الموجود.
+              fetch(url, { headers: { "Authorization": "Bearer " + idToken } })
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .catch(function () { return null; })
+                .then(function (doc2) {
+                  var ex2 = Core.firestoreProfileFromDoc(doc2);
+                  if (ex2 && ex2.studentCode && ex2.studentCode !== code) {
+                    releaseStudentCode(code, idToken);
+                    state.profile.studentCode = ex2.studentCode;
+                  } else {
+                    state.profile.studentCode = code;
+                  }
+                  saveState();
+                  renderStudentCards();
+                  resolve(patchProfile());
+                });
+            });
           });
         })
         .catch(function () { /* المزامنة هتتعاد مع أي تعديل أو فتح جاي */ });
@@ -523,10 +763,11 @@
 
   // ---- التنقل ----
   var VIEWS = ["home", "grammar", "lesson", "dictionary", "exams", "quiz", "account",
-               "flashcards", "mistakes"];
+               "flashcards", "mistakes", "homework", "homework-run", "progress"];
   var NAV_OF = { home: "home", grammar: "grammar", lesson: "grammar",
                  dictionary: "dictionary", exams: "exams", quiz: "exams", account: "account",
-                 flashcards: "dictionary", mistakes: "exams" };
+                 flashcards: "dictionary", mistakes: "exams",
+                 homework: "exams", "homework-run": "exams", progress: "account" };
   var currentView = "home";
 
   function show(view) {
@@ -551,12 +792,16 @@
       if (openLesson(id, true)) { show("lesson"); return; }
       h = "grammar";
     }
-    if (VIEWS.indexOf(h) === -1 || h === "lesson" || h === "quiz") h = "home";
+    if (VIEWS.indexOf(h) === -1 || h === "lesson" || h === "quiz" ||
+        h === "homework-run") h = "home";
+    if (h !== "quiz" && typeof stopExamTimer === "function") stopExamTimer();
     show(h);
     if (h === "home") renderHome();
     if (h === "grammar") renderGrammar();
     if (h === "dictionary") renderDictionary();
     if (h === "exams") renderExams();
+    if (h === "homework") renderHomework();
+    if (h === "progress") renderProgressView();
     if (h === "account") renderAccount();
     if (h === "flashcards") startFlashcards();
     if (h === "mistakes") renderMistakes();
@@ -760,7 +1005,11 @@
     wodEl.innerHTML = wod ? wordCard(wod) : "";
     bindWordCards(wodEl);
     renderReviewSummary("home");
+    renderHomeHomework();
+    renderHomeProgressCard();
     renderProgress($("#home-progress"));
+    stagger($("#view-home .quick-grid"));
+    stagger($("#view-home .review-grid"));
   }
 
   // ---- القواعد ----
@@ -802,6 +1051,7 @@
     list.querySelectorAll("[data-lesson]").forEach(function (b) {
       b.addEventListener("click", function () { location.hash = "lesson/" + b.getAttribute("data-lesson"); });
     });
+    stagger(list);
   }
 
   // ---- درس + تدريبه ----
@@ -872,7 +1122,7 @@
           q: q.q, options: q.options, answer: q.answer, why: q.why };
         if (oi === q.answer) state.mistakes = Core.removeMistake(state.mistakes, entry);
         else state.mistakes = Core.addMistake(state.mistakes, entry, oi);
-        saveState();
+        touchActivity(1);
         renderLessonQuiz();
         maybeCompleteLesson();
       });
@@ -937,6 +1187,213 @@
     bindWordCards(list);
   }
 
+  // ---- v0.4: امتحانات المرحلة + واجبات + تقدم + تذكير ----
+  function homeworkStatusTag(status, dueAt) {
+    if (status === "submitted") return '<span class="status-tag status-done">اتسلّم ✓</span>';
+    if (dueAt && dueAt < Date.now()) return '<span class="status-tag status-overdue">فات موعده</span>';
+    if (status === "in_progress") return '<span class="status-tag status-progress">جاري</span>';
+    return '<span class="status-tag status-new">جديد</span>';
+  }
+  function ensureHomeworkAssignedAll() {
+    var changed = false;
+    Core.homeworkForGrade(DATA, state.grade).forEach(function (def) {
+      if (!state.homework[def.id] || !state.homework[def.id].assignedAt) {
+        state.homework = Core.ensureHomeworkAssigned(state.homework, def, Date.now());
+        changed = true;
+      }
+    });
+    if (changed) saveState();
+  }
+  function homeworkCardHtml(def) {
+    var entry = state.homework[def.id] || { status: "new" };
+    var lesson = null;
+    DATA.lessons.forEach(function (l) { if (l.id === def.lessonId) lesson = l; });
+    var words = (def.wordIds || []).map(function (id) {
+      var w = wordById(id); return w ? w.word : "";
+    }).filter(Boolean);
+    return '<div class="card homework-card" data-homework-id="' + esc(def.id) + '">' +
+      '<div class="card-head-row"><h3 class="card-title" style="margin:0">' + esc(def.title) + "</h3>" +
+      homeworkStatusTag(entry.status, entry.dueAt) + "</div>" +
+      '<div class="word-meta"><span class="meta-tag">' + esc(gradeLabel(def.grade)) + '</span>' +
+      '<span class="meta-tag">محتوى عينة</span>' +
+      (lesson ? '<span class="meta-tag">درس: ' + esc(lesson.titleAr) + "</span>" : "") +
+      (words.length ? '<span class="meta-tag"><span class="ltr">' + esc(words.join(", ")) + "</span></span>" : "") +
+      "</div>" +
+      '<p class="due-line">موعد التسليم: ' + esc(fmtDateTime(entry.dueAt)) +
+      (entry.status === "submitted" && entry.score != null
+        ? " · نتيجتك: " + entry.score + " من " + entry.total +
+          " (" + Core.percentOf(entry.score, entry.total) + "٪)" : "") + "</p>" +
+      '<button class="btn-primary' + (entry.status === "submitted" ? "" : " btn-gold") +
+      '" data-homework-start="' + esc(def.id) + '">' +
+      (entry.status === "submitted" ? "أعد التدريب" :
+       entry.status === "in_progress" ? "كمّل الواجب وسلّمه" : "ابدأ الواجب") +
+      "</button></div>";
+  }
+  function bindHomeworkCards(container) {
+    if (!container) return;
+    container.querySelectorAll("[data-homework-start]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        startHomeworkRun(b.getAttribute("data-homework-start"));
+      });
+    });
+  }
+  function renderHomeHomework() {
+    var el = $("#home-homework");
+    if (!el) return;
+    if (!state.grade) {
+      el.innerHTML = '<div class="card"><p style="margin:0">سجّل مرحلتك عشان واجباتها تظهر هنا.</p></div>';
+      return;
+    }
+    ensureHomeworkAssignedAll();
+    var defs = Core.homeworkForGrade(DATA, state.grade);
+    el.innerHTML = defs.map(homeworkCardHtml).join("") +
+      '<button class="btn-ghost" id="home-homework-all" style="width:100%">كل واجباتي</button>';
+    bindHomeworkCards(el);
+    $("#home-homework-all").addEventListener("click", function () { nav("homework"); });
+    stagger(el);
+    renderStudentCards();
+  }
+  function renderHomeProgressCard() {
+    var el = $("#home-progress-card");
+    if (!el) return;
+    var r = Core.progressReport(DATA, state, new Date());
+    el.innerHTML =
+      '<div class="progress-hero"><div class="card-head-row"><div>' +
+      '<div class="big-num"><span id="home-mastery-num">0</span>٪</div>' +
+      "<div>إتقان كلمات " + esc(state.grade ? gradeLabel(state.grade) : "مرحلتك") +
+      " (" + r.wordsKnown + " من " + r.wordsTotal + ")</div></div>" +
+      '<div class="streak-flame" style="color:var(--gold-soft)">سلسلة مذاكرة: ' +
+      r.streak + (r.streak === 1 ? " يوم" : " أيام") + "</div></div>" +
+      '<div class="bar-track"><div class="bar-fill" data-w="' + r.masteryPercent + '"></div></div>' +
+      "<div>هدف اليوم: " + r.todayCount + " من " + r.dailyGoal + " نشاط" +
+      (r.dailyPercent >= 100 ? " — حققته، أحسنت!" : "") + "</div>" +
+      '<div class="bar-track"><div class="bar-fill green" data-w="' + r.dailyPercent + '"></div></div>' +
+      '<p class="muted-note">دروس مكتملة: ' + r.lessonsDone + " من " + r.lessonsTotal +
+      " · واجبات اتسلّمت: " + r.homework.submitted + " من " + r.homework.total +
+      (r.exams.attempts ? " · أفضل امتحان: " + r.exams.bestPercent + "٪" : "") + "</p>" +
+      '<button class="btn-primary btn-gold" id="home-progress-open">افتح تقرير تقدّمي</button></div>';
+    countUp($("#home-mastery-num"), r.masteryPercent);
+    animateBars(el);
+    $("#home-progress-open").addEventListener("click", function () { nav("progress"); });
+  }
+  function renderHomework() {
+    ensureHomeworkAssignedAll();
+    var sub = $("#homework-sub");
+    if (sub) sub.textContent = state.grade
+      ? "واجبات عينة على مرحلتك (" + gradeLabel(state.grade) +
+        ")، والتسليم بإكمال التدريب المرتبط بكل واجب."
+      : "سجّل مرحلتك عشان واجباتها تظهر هنا.";
+    var list = $("#homework-list");
+    var defs = Core.homeworkForGrade(DATA, state.grade);
+    list.innerHTML = defs.length ? defs.map(homeworkCardHtml).join("")
+      : '<div class="empty-state"><div class="big">مفيش واجبات للمرحلة دي لسه</div></div>';
+    bindHomeworkCards(list);
+    stagger(list);
+    renderStudentCards();
+  }
+  var homeworkRun = null; // {def, questions, answers, idx}
+  function startHomeworkRun(id) {
+    var def = null;
+    (DATA.homework || []).forEach(function (h) { if (h.id === id) def = h; });
+    if (!def) return;
+    state.homework = Core.startHomework(state.homework, def, Date.now());
+    saveState();
+    renderStudentCards();
+    homeworkRun = { def: def, questions: Core.buildDefinedQuestions(DATA, def),
+                    answers: [], idx: 0 };
+    show("homework-run");
+    renderHomeworkQuestion();
+  }
+  function questionHtml(q, picked) {
+    var enQ = q.kind === "grammar";
+    return '<p class="quiz-q' + (enQ ? " q-en" : "") + '">' +
+      (enQ ? '<span class="en">' + esc(q.q) + "</span>" : esc(q.q)) + "</p>" +
+      q.options.map(function (opt, oi) {
+        var en = q.optionsEn || q.kind === "grammar";
+        return '<button class="opt-btn' + (en ? " opt-en" : "") +
+          (picked === oi ? " selected" : "") + '" data-o="' + oi + '">' +
+          (en ? '<span class="en">' + esc(opt) + "</span>" : esc(opt)) + "</button>";
+      }).join("");
+  }
+  function renderHomeworkQuestion() {
+    var body = $("#homework-run-body");
+    var run = homeworkRun, q = run.questions[run.idx];
+    var pct = Math.round((run.idx / run.questions.length) * 100);
+    body.innerHTML =
+      '<div class="quiz-meta"><span>' + esc(run.def.title) + "</span><span>سؤال " +
+      (run.idx + 1) + " من " + run.questions.length + "</span></div>" +
+      '<div class="quiz-progress"><div style="width:' + pct + '%"></div></div>' +
+      '<div class="card anim-in">' + questionHtml(q, run.answers[run.idx]) +
+      '<div class="exam-nav"><button class="btn-ghost" id="hw-prev"' +
+      (run.idx === 0 ? " disabled" : "") + ">السابق</button>" +
+      '<button class="btn-primary" id="hw-next">' +
+      (run.idx === run.questions.length - 1 ? "سلّم الواجب" : "التالي") + "</button></div>" +
+      '<button class="btn-ghost" id="hw-quit" style="width:100%;margin-top:10px">خروج (الواجب هيفضل «جاري»)</button></div>';
+    body.querySelectorAll(".opt-btn").forEach(function (b) {
+      b.addEventListener("click", function () {
+        run.answers[run.idx] = +b.getAttribute("data-o");
+        renderHomeworkQuestion();
+      });
+    });
+    $("#hw-prev").addEventListener("click", function () {
+      if (run.idx > 0) { run.idx--; renderHomeworkQuestion(); }
+    });
+    $("#hw-next").addEventListener("click", function () {
+      if (run.answers[run.idx] == null) { toast("اختر إجابة الأول عشان تكمل."); return; }
+      if (run.idx < run.questions.length - 1) { run.idx++; renderHomeworkQuestion(); }
+      else finishHomeworkRun();
+    });
+    $("#hw-quit").addEventListener("click", function () {
+      homeworkRun = null; nav("homework");
+    });
+  }
+  function finishHomeworkRun() {
+    var run = homeworkRun;
+    var res = Core.scoreExam(run.questions, run.answers);
+    run.questions.forEach(function (q, i) {
+      if (run.answers[i] === q.answer) state.mistakes = Core.removeMistake(state.mistakes, q);
+      else state.mistakes = Core.addMistake(state.mistakes, q, run.answers[i]);
+    });
+    state.homework = Core.submitHomework(state.homework, run.def,
+                                         res.correct, res.total, Date.now());
+    touchActivity(res.total);
+    renderStudentCards();
+    syncProfileToCloud();
+    var percent = Core.percentOf(res.correct, res.total);
+    $("#homework-run-body").innerHTML =
+      '<div class="card score-hero anim-in" id="hw-score-hero">' +
+      '<div class="score-num"><span id="hw-score-num">0</span>' +
+      '<span class="of"> / ' + res.total + "</span></div>" +
+      '<div class="score-percent">' + percent + "٪</div>" +
+      "<p>اتسلّم الواجب وحالته اتحفظت عندك" +
+      (state.profile && state.profile.provider === "google"
+        ? " وفي ملفك على المنصة" : "") + ".</p></div>" +
+      reviewAnswersHtml(run.questions, run.answers) +
+      '<button class="btn-primary btn-gold" id="hw-done">رجوع لواجباتي</button>';
+    countUp($("#hw-score-num"), res.correct);
+    if (percent >= 50) celebrate($("#hw-score-hero"));
+    window.scrollTo(0, 0);
+    $("#hw-done").addEventListener("click", function () {
+      homeworkRun = null; nav("homework"); renderHomework();
+    });
+    homeworkRun = null;
+  }
+  function reviewAnswersHtml(questions, answers) {
+    return '<h2 class="section-title">مراجعة الإجابات بالشرح</h2><div class="card">' +
+      questions.map(function (q, i) {
+        var ok = answers[i] === q.answer;
+        var enQ = q.kind === "grammar";
+        return '<div class="review-item"><div class="q">' + (i + 1) + ". " +
+          (enQ ? '<span class="ltr">' + esc(q.q) + "</span>" : esc(q.q)) +
+          (ok ? ' <span class="status-tag status-done">صح ✓</span>'
+              : ' <span class="status-tag status-overdue">غلط</span>') + "</div>" +
+          (ok ? "" : '<div class="yours">إجابتك: ' +
+            esc(answers[i] == null ? "من غير إجابة" : q.options[answers[i]]) + "</div>") +
+          '<div class="right">الصح: ' + esc(q.options[q.answer]) + "</div>" +
+          '<div class="why">' + esc(q.why) + "</div></div>";
+      }).join("") + "</div>";
+  }
+
   // ---- الامتحانات / التدريب السريع ----
   function renderExams() {
     var badge = $("#exam-mistakes-count");
@@ -944,7 +1401,7 @@
     badge.textContent = state.mistakes.length;
     $("#exam-mistakes-note").textContent = state.mistakes.length
       ? "عندك " + state.mistakes.length + " سؤال في بنك أخطائي. حلّ كل سؤال صح عشان يتشال من البنك."
-      : "أي سؤال تغلط فيه في تدريبات القواعد أو التدريب السريع بيتحفظ هنا بشرحه، وبيتشال لما تحله صح. دلوقتي البنك فاضي، أحسنت!";
+      : "أي سؤال تغلط فيه في الامتحانات أو تدريبات القواعد أو التدريب السريع بيتحفظ هنا بشرحه، وبيتشال لما تحله صح. دلوقتي البنك فاضي، أحسنت!";
     var el = $("#exam-stats");
     if (!state.quizAttempts) {
       el.textContent = "لسه ما عملتش تدريب سريع. أول محاولة هتتسجل في تقدّمك.";
@@ -953,7 +1410,389 @@
         (state.bestScore != null ? " · أفضل نتيجة: " + state.bestScore + " من 10" : "") +
         (state.lastScore != null ? " · آخر نتيجة: " + state.lastScore + " من 10" : "");
     }
+    var sub = $("#exams-sub");
+    if (sub) sub.textContent = state.grade
+      ? "امتحانات عينة على مرحلتك (" + gradeLabel(state.grade) +
+        ") بمؤقّت وتنقل بين الأسئلة ومراجعة قبل التسليم وتصحيح فوري."
+      : "سجّل مرحلتك عشان امتحاناتها تظهر هنا.";
+    var list = $("#exam-list");
+    var defs = Core.examsForGrade(DATA, state.grade);
+    list.innerHTML = defs.length ? defs.map(function (def) {
+      var sum = Core.examSummary(state.examResults, def.id);
+      var qCount = (def.wordIds || []).length + 3;
+      return '<div class="card exam-card" data-exam-id="' + esc(def.id) + '">' +
+        '<div class="card-head-row"><h3 class="card-title" style="margin:0">' +
+        esc(def.title) + "</h3>" +
+        (sum.attempts ? '<span class="status-tag status-done">أفضل: ' +
+          sum.bestPercent + "٪</span>" : '<span class="status-tag status-new">جديد</span>') +
+        "</div>" +
+        '<div class="word-meta"><span class="meta-tag">' + esc(gradeLabel(def.grade)) +
+        '</span><span class="meta-tag">محتوى عينة</span>' +
+        '<span class="meta-tag">' + qCount + " أسئلة</span>" +
+        '<span class="meta-tag">المدة: ' + def.durationMin + " دقائق</span></div>" +
+        '<p class="due-line">' + (sum.attempts
+          ? "محاولاتك: " + sum.attempts + " · آخر نتيجة: " + sum.lastScore +
+            " من " + sum.lastTotal + " (" + sum.lastPercent + "٪) · " + fmtDateTime(sum.lastAt)
+          : "لسه ما دخلتش الامتحان ده.") + "</p>" +
+        '<button class="btn-primary btn-gold" data-exam-start="' + esc(def.id) + '">' +
+        (sum.attempts ? "إعادة المحاولة" : "ابدأ الامتحان") + "</button></div>";
+    }).join("")
+      : '<div class="empty-state"><div class="big">مفيش امتحانات للمرحلة دي لسه</div></div>';
+    list.querySelectorAll("[data-exam-start]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        startStageExam(b.getAttribute("data-exam-start"));
+      });
+    });
+    stagger(list);
+    var hist = $("#exam-history");
+    var results = state.examResults.slice().reverse();
+    hist.innerHTML = results.length
+      ? '<div class="card">' + results.slice(0, 10).map(function (r) {
+          return '<div class="history-row"><span>' + esc(r.title || r.examId) +
+            '</span><span><strong>' + r.score + " من " + r.total +
+            " (" + r.percent + "٪)</strong> · " + esc(fmtDateTime(r.at)) + "</span></div>";
+        }).join("") + "</div>"
+      : '<div class="card"><p style="margin:0">لسه ما فيش نتائج امتحانات. أول امتحان تخلصه نتيجته هتظهر هنا وتتحفظ في ملفك.</p></div>';
   }
+  var examRun = null; // {def, questions, answers, idx, startedAt, deadline, timerId, reviewing}
+  function stopExamTimer() {
+    if (examRun && examRun.timerId) {
+      clearInterval(examRun.timerId); examRun.timerId = null;
+    }
+  }
+  function startStageExam(id) {
+    var def = null;
+    (DATA.exams || []).forEach(function (e) { if (e.id === id) def = e; });
+    if (!def) return;
+    var now = Date.now();
+    examRun = { def: def, questions: Core.buildDefinedQuestions(DATA, def),
+                answers: [], idx: 0, startedAt: now,
+                deadline: now + Math.max(1, def.durationMin || 10) * 60000,
+                timerId: null, reviewing: false, submitted: false };
+    show("quiz");
+    renderStageExamQuestion();
+    examRun.timerId = setInterval(tickStageExam, 500);
+    tickStageExam();
+  }
+  function tickStageExam() {
+    if (!examRun || examRun.submitted) return;
+    var remain = Math.max(0, Math.round((examRun.deadline - Date.now()) / 1000));
+    var label = $("#exam-timer");
+    if (label) {
+      label.textContent = "الوقت المتبقي: " + fmtClock(remain);
+      label.classList.toggle("low", remain <= 60);
+    }
+    var fill = $("#exam-timer-fill");
+    if (fill) {
+      var total = Math.max(1, (examRun.deadline - examRun.startedAt) / 1000);
+      fill.style.width = Math.max(0, Math.min(100, remain / total * 100)) + "%";
+      fill.classList.toggle("low", remain <= 60);
+    }
+    if (remain <= 0) {
+      toast("خلص وقت الامتحان، هنسلّم إجاباتك زي ما هي.");
+      finishStageExam(true);
+    }
+  }
+  function examPaletteHtml(run) {
+    return '<div class="q-palette" role="group" aria-label="التنقل بين الأسئلة">' +
+      run.questions.map(function (q, i) {
+        return '<button class="q-dot' + (run.answers[i] != null ? " answered" : "") +
+          (i === run.idx && !run.reviewing ? " current" : "") +
+          '" data-qdot="' + i + '" aria-label="سؤال ' + (i + 1) +
+          (run.answers[i] != null ? "، اتجاوب" : "، لسه") + '">' + (i + 1) + "</button>";
+      }).join("") + "</div>";
+  }
+  function bindExamPalette(body) {
+    body.querySelectorAll("[data-qdot]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        examRun.idx = +b.getAttribute("data-qdot");
+        examRun.reviewing = false;
+        renderStageExamQuestion();
+      });
+    });
+  }
+  function renderStageExamQuestion() {
+    var run = examRun, body = $("#quiz-body");
+    if (!run) return;
+    if (run.reviewing) { renderStageExamReview(); return; }
+    var q = run.questions[run.idx];
+    var answered = run.answers.filter(function (a) { return a != null; }).length;
+    body.innerHTML =
+      '<div class="quiz-meta"><span>' + esc(run.def.title) + '</span>' +
+      '<span class="exam-timer" id="exam-timer">الوقت المتبقي: ' +
+      fmtClock((run.deadline - Date.now()) / 1000) + "</span></div>" +
+      '<div class="timer-track"><div class="timer-fill" id="exam-timer-fill" style="width:100%"></div></div>' +
+      '<div class="quiz-meta"><span>سؤال ' + (run.idx + 1) + " من " +
+      run.questions.length + "</span><span>اتجاوب: " + answered + " من " +
+      run.questions.length + "</span></div>" +
+      '<div class="card anim-in">' + questionHtml(q, run.answers[run.idx]) +
+      examPaletteHtml(run) +
+      '<div class="exam-nav"><button class="btn-ghost" id="exam-prev"' +
+      (run.idx === 0 ? " disabled" : "") + ">السابق</button>" +
+      '<button class="btn-primary" id="exam-next">' +
+      (run.idx === run.questions.length - 1 ? "مراجعة قبل التسليم" : "التالي") +
+      "</button></div>" +
+      '<button class="btn-primary btn-gold" id="exam-review" style="margin-top:10px">مراجعة وتسليم</button>' +
+      '<button class="btn-ghost" id="exam-quit-stage" style="width:100%;margin-top:10px">إنهاء الامتحان من غير تسليم</button></div>';
+    body.querySelectorAll(".opt-btn").forEach(function (b) {
+      b.addEventListener("click", function () {
+        run.answers[run.idx] = +b.getAttribute("data-o");
+        renderStageExamQuestion();
+      });
+    });
+    bindExamPalette(body);
+    $("#exam-prev").addEventListener("click", function () {
+      if (run.idx > 0) { run.idx--; renderStageExamQuestion(); }
+    });
+    $("#exam-next").addEventListener("click", function () {
+      if (run.idx < run.questions.length - 1) { run.idx++; renderStageExamQuestion(); }
+      else { run.reviewing = true; renderStageExamQuestion(); }
+    });
+    $("#exam-review").addEventListener("click", function () {
+      run.reviewing = true; renderStageExamQuestion();
+    });
+    $("#exam-quit-stage").addEventListener("click", quitStageExam);
+    tickStageExam();
+  }
+  function renderStageExamReview() {
+    var run = examRun, body = $("#quiz-body");
+    var unanswered = [];
+    run.questions.forEach(function (q, i) {
+      if (run.answers[i] == null) unanswered.push(i + 1);
+    });
+    body.innerHTML =
+      '<div class="quiz-meta"><span>مراجعة قبل التسليم</span>' +
+      '<span class="exam-timer" id="exam-timer">الوقت المتبقي: ' +
+      fmtClock((run.deadline - Date.now()) / 1000) + "</span></div>" +
+      '<div class="timer-track"><div class="timer-fill" id="exam-timer-fill" style="width:100%"></div></div>' +
+      '<div class="card anim-in"><h2 class="card-title">' + esc(run.def.title) + "</h2>" +
+      "<p>جاوبت " + (run.questions.length - unanswered.length) + " من " +
+      run.questions.length + " سؤال." +
+      (unanswered.length
+        ? " لسه من غير إجابة: سؤال " + unanswered.join("، سؤال ") +
+          ". دوس على رقمه عشان ترجع له، أو سلّم زي ما هو."
+        : " كل الأسئلة متجاوبة، جاهز للتسليم.") + "</p>" +
+      examPaletteHtml(run) +
+      '<button class="btn-primary btn-gold" id="exam-submit">تسليم الامتحان</button>' +
+      '<button class="btn-ghost" id="exam-back-q" style="width:100%;margin-top:10px">رجوع للأسئلة</button></div>';
+    bindExamPalette(body);
+    $("#exam-submit").addEventListener("click", function () { finishStageExam(false); });
+    $("#exam-back-q").addEventListener("click", function () {
+      run.reviewing = false; renderStageExamQuestion();
+    });
+    tickStageExam();
+  }
+  function quitStageExam() {
+    stopExamTimer();
+    examRun = null;
+    nav("exams"); renderExams();
+    toast("خرجت من الامتحان من غير تسليم، ومفيش نتيجة اتسجلت.");
+  }
+  function finishStageExam(timedOut) {
+    var run = examRun;
+    if (!run || run.submitted) return;
+    run.submitted = true;
+    stopExamTimer();
+    var res = Core.scoreExam(run.questions, run.answers);
+    run.questions.forEach(function (q, i) {
+      if (run.answers[i] === q.answer) state.mistakes = Core.removeMistake(state.mistakes, q);
+      else state.mistakes = Core.addMistake(state.mistakes, q, run.answers[i]);
+    });
+    var percent = Core.percentOf(res.correct, res.total);
+    state.examResults = Core.recordExamResult(state.examResults, {
+      examId: run.def.id, title: run.def.title, grade: run.def.grade,
+      score: res.correct, total: res.total, at: Date.now(),
+      durationSec: Math.round((Date.now() - run.startedAt) / 1000)
+    });
+    touchActivity(res.total);
+    renderStudentCards();
+    syncProfileToCloud();
+    var sum = Core.examSummary(state.examResults, run.def.id);
+    var msg = percent >= 90 ? "ممتاز! مستواك قوي جدًا."
+      : percent >= 70 ? "جيد جدًا، كمّل كده."
+      : percent >= 50 ? "ناجح، وراجع أخطاءك تحت عشان تثبت المعلومة."
+      : "ولا يهمك، راجع الشرح تحت وجرّب تاني.";
+    $("#quiz-body").innerHTML =
+      '<div class="card score-hero anim-in" id="exam-score-hero">' +
+      '<div class="score-num"><span id="exam-score-num">0</span>' +
+      '<span class="of"> / ' + res.total + "</span></div>" +
+      '<div class="score-percent">' + percent + "٪</div><p>" + msg + "</p>" +
+      '<p class="exam-stats">' + (timedOut ? "اتسلّم لما الوقت خلص. " : "") +
+      "محاولاتك في الامتحان ده: " + sum.attempts +
+      " · أفضل نتيجة: " + sum.bestPercent + "٪ · نتيجتك اتحفظت في سجلّك" +
+      (state.profile && state.profile.provider === "google"
+        ? " وفي ملفك على المنصة" : "") + ".</p></div>" +
+      reviewAnswersHtml(run.questions, run.answers) +
+      (res.wrong.length
+        ? '<p class="muted-note" style="text-align:center;margin-bottom:12px">أخطاؤك دخلت بنك «أخطائي» بشرحها، وهتتشال منه لما تحلها صح.</p>'
+        : "") +
+      '<button class="btn-primary btn-gold" id="exam-retry-stage">إعادة المحاولة</button>' +
+      (state.mistakes.length
+        ? '<button class="btn-primary" id="exam-review-mistakes-stage" style="margin-top:10px">راجع بنك أخطائي (' + state.mistakes.length + ")</button>"
+        : "") +
+      '<button class="btn-ghost" id="exam-back-stage" style="width:100%;margin-top:10px">رجوع للامتحانات</button>';
+    countUp($("#exam-score-num"), res.correct);
+    if (percent >= 50) celebrate($("#exam-score-hero"));
+    window.scrollTo(0, 0);
+    var defId = run.def.id;
+    examRun = null;
+    $("#exam-retry-stage").addEventListener("click", function () { startStageExam(defId); });
+    var rm = $("#exam-review-mistakes-stage");
+    if (rm) rm.addEventListener("click", function () { nav("mistakes"); });
+    $("#exam-back-stage").addEventListener("click", function () { nav("exams"); renderExams(); });
+  }
+
+  // ---- تقرير التقدم + الهدف اليومي + التذكير ----
+  function renderProgressView() {
+    var r = Core.progressReport(DATA, state, new Date());
+    var lastResults = r.examResults.slice(-8);
+    var chart = lastResults.length
+      ? '<div class="chart">' + lastResults.map(function (x) {
+          var d = new Date(x.at);
+          return '<div class="chart-col"><span class="chart-val">' + x.percent +
+            '٪</span><div class="chart-bar" data-h="' + Math.max(4, x.percent) +
+            '" style="height:4%"></div><span class="chart-date">' +
+            (d.getDate()) + "/" + (d.getMonth() + 1) + "</span></div>";
+        }).join("") + "</div>"
+      : "<p>لسه ما فيش نتائج امتحانات، والرسم هيظهر بعد أول امتحان.</p>";
+    var reminder = Core.sanitizeReminder(state.reminder);
+    var timeVal = (reminder.hour < 10 ? "0" : "") + reminder.hour + ":" +
+      (reminder.minute < 10 ? "0" : "") + reminder.minute;
+    var android = isAndroidApp();
+    $("#progress-body").innerHTML =
+      '<div class="progress-hero"><div class="card-head-row"><div>' +
+      '<div class="big-num"><span id="progress-mastery-num">0</span>٪</div>' +
+      "<div>إتقان كلمات " + esc(state.grade ? gradeLabel(state.grade) : "مرحلتك") +
+      "</div></div>" +
+      '<div class="streak-flame" style="color:var(--gold-soft)">سلسلة مذاكرة: ' +
+      r.streak + (r.streak === 1 ? " يوم" : " أيام") +
+      (r.studiedToday ? " · ذاكرت النهاردة ✓" : " · لسه ما ذاكرتش النهاردة") +
+      "</div></div>" +
+      '<div class="bar-track"><div class="bar-fill" data-w="' + r.masteryPercent + '"></div></div>' +
+      '<p class="muted-note">أعرفها ' + r.wordsKnown + " · لسه بحفظها " +
+      r.wordsLearning + " · لسه ما شفتهاش " + r.wordsUnseen +
+      " من " + r.wordsTotal + " كلمة عينة.</p></div>" +
+
+      '<div class="card"><h2 class="card-title">هدف اليوم</h2>' +
+      "<p>نشاطك النهاردة: <strong>" + r.todayCount + " من " + r.dailyGoal +
+      "</strong> (" + r.dailyPercent + "٪)" +
+      (r.dailyPercent >= 100 ? " — حققت هدفك، أحسنت!" : "") + "</p>" +
+      '<div class="bar-track"><div class="bar-fill green" data-w="' + r.dailyPercent + '"></div></div>' +
+      '<div class="field-label">هدفك اليومي (نشاط: سؤال أو بطاقة أو واجب)</div>' +
+      '<div class="goal-row" role="group" aria-label="اختيار الهدف اليومي">' +
+      [5, 10, 15, 20, 30].map(function (n) {
+        return '<button class="goal-btn' + (r.dailyGoal === n ? " active" : "") +
+          '" data-goal="' + n + '" aria-pressed="' + (r.dailyGoal === n) + '">' +
+          n + "</button>";
+      }).join("") + "</div></div>" +
+
+      '<div class="card"><h2 class="card-title">دروس القواعد</h2>' +
+      "<p>مكتمل: <strong>" + r.lessonsDone + " من " + r.lessonsTotal +
+      "</strong> (" + r.lessonsPercent + "٪) من دروس " +
+      esc(state.grade ? gradeLabel(state.grade) : "مرحلتك") + ".</p>" +
+      '<div class="bar-track"><div class="bar-fill" data-w="' + r.lessonsPercent + '"></div></div>' +
+      '<button class="btn-primary" id="progress-grammar">كمّل دروس القواعد</button></div>' +
+
+      '<div class="card"><h2 class="card-title">نتائج الامتحانات</h2>' +
+      (r.exams.attempts
+        ? "<p>محاولات: <strong>" + r.exams.attempts + "</strong> · آخر نتيجة: <strong>" +
+          r.exams.lastScore + " من " + r.exams.lastTotal + " (" + r.exams.lastPercent +
+          "٪)</strong> · الأفضل: <strong>" + r.exams.bestPercent +
+          "٪</strong> · المتوسط: " + r.exams.averagePercent + "٪</p>"
+        : "<p>لسه ما دخلتش امتحان مرحلتك.</p>") +
+      chart +
+      '<button class="btn-primary" id="progress-exams">روح للامتحانات</button></div>' +
+
+      '<div class="card"><h2 class="card-title">الواجبات</h2>' +
+      "<p>اتسلّم: <strong>" + r.homework.submitted + " من " + r.homework.total +
+      "</strong>" + (r.homework.inProgress ? " · جاري: " + r.homework.inProgress : "") +
+      " · فاضل: " + r.homework.pending + "</p>" +
+      '<div class="bar-track"><div class="bar-fill green" data-w="' +
+      Core.percentOf(r.homework.submitted, r.homework.total) + '"></div></div>' +
+      '<button class="btn-primary" id="progress-homework">روح لواجباتي</button></div>' +
+
+      '<div class="card"><h2 class="card-title">تذكير مذاكرة يومي</h2>' +
+      "<p>" + (android
+        ? "إشعار محلي على موبايلك في المعاد اللي تختاره، حتى لو التطبيق مقفول."
+        : "على الآيفون (نسخة الويب) آبل ما بتسمحش بإشعار مجدول محليًا من غير سيرفر، فالتذكير هنا هيظهر جوه التطبيق لما تفتحه بعد المعاد ولسه ما ذاكرتش. الإشعار التلقائي والتطبيق مقفول متاح في نسخة الأندرويد.") +
+      "</p>" +
+      '<div class="reminder-row">' +
+      '<button class="switch' + (reminder.enabled ? " on" : "") +
+      '" id="reminder-switch" role="switch" aria-checked="' + reminder.enabled +
+      '" aria-label="تفعيل تذكير المذاكرة اليومي"></button>' +
+      '<label class="field-label" for="reminder-time" style="margin:0">المعاد</label>' +
+      '<input type="time" id="reminder-time" value="' + timeVal + '">' +
+      "</div>" +
+      '<p class="muted-note" id="reminder-note">' +
+      (reminder.enabled
+        ? "التذكير مفعّل، وأقرب معاد: " +
+          esc(fmtDateTime(Core.nextReminderAt(reminder, Date.now()))) + "."
+        : "التذكير مقفول دلوقتي.") + "</p></div>";
+    countUp($("#progress-mastery-num"), r.masteryPercent);
+    animateBars($("#progress-body"));
+    stagger($("#progress-body"));
+    $("#progress-grammar").addEventListener("click", function () { nav("grammar"); });
+    $("#progress-exams").addEventListener("click", function () { nav("exams"); });
+    $("#progress-homework").addEventListener("click", function () { nav("homework"); });
+    $("#progress-body").querySelectorAll("[data-goal]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        state.dailyGoal = Core.sanitizeDailyGoal(+b.getAttribute("data-goal"));
+        saveState();
+        renderProgressView();
+        toast("هدفك اليومي بقى " + state.dailyGoal + " نشاط.");
+      });
+    });
+    $("#reminder-switch").addEventListener("click", function () {
+      var cur = Core.sanitizeReminder(state.reminder);
+      cur.enabled = !cur.enabled;
+      applyReminder(cur);
+    });
+    $("#reminder-time").addEventListener("change", function () {
+      var parts = String(this.value || "").split(":");
+      var cur = Core.sanitizeReminder(state.reminder);
+      cur.hour = +parts[0] || 0; cur.minute = +parts[1] || 0;
+      applyReminder(cur);
+    });
+  }
+  function applyReminder(reminder) {
+    state.reminder = Core.sanitizeReminder(reminder);
+    saveState();
+    var note = "";
+    if (isAndroidApp() && typeof window.KonozAndroid.setDailyReminder === "function") {
+      try {
+        var res = JSON.parse(window.KonozAndroid.setDailyReminder(
+          state.reminder.enabled, state.reminder.hour, state.reminder.minute, true) || "{}");
+        if (state.reminder.enabled && res && res.permission === "denied") {
+          note = "التذكير اتجدول، بس إشعارات التطبيق مقفولة من إعدادات الجهاز، فمش هيظهر. فعّل إشعارات كنوز من الإعدادات.";
+        } else if (state.reminder.enabled && res && res.permission === "requested") {
+          note = "وافق على إذن الإشعارات اللي ظهر عشان التذكير يوصلك.";
+        }
+      } catch (e) { /* التذكير لا يعطل التطبيق */ }
+    } else if (state.reminder.enabled && "Notification" in window &&
+               Notification.permission === "default") {
+      try { Notification.requestPermission(); } catch (e) { /* اختياري */ }
+    }
+    renderProgressView();
+    if (note) toast(note);
+    else toast(state.reminder.enabled
+      ? "تذكير المذاكرة اتفعّل، أقرب معاد: " +
+        fmtDateTime(Core.nextReminderAt(state.reminder, Date.now())) + "."
+      : "تذكير المذاكرة اتقفل.");
+  }
+  // بديل الآيفون الصادق + تنبيه داخل التطبيق لو المعاد عدى ولسه ما ذاكرش.
+  function checkReminderOnOpen() {
+    if (!Core.reminderDueNow(state.reminder, state, new Date())) return;
+    toast("معاد مذاكرتك جه ولسه ما ذاكرتش النهاردة. ابدأ بفلاش كاردز أو واجب صغير.");
+    if (!isAndroidApp() && "Notification" in window &&
+        Notification.permission === "granted") {
+      try {
+        new Notification("KONOZ | كنوز", {
+          body: "معاد مذاكرتك جه. مع مستر خالد الباز.. العلم كنز"
+        });
+      } catch (e) { /* تجاهل */ }
+    }
+  }
+
   var exam = null; // {questions, answers, idx}
   function startExam() {
     exam = { questions: Core.buildExam(DATA), answers: [], idx: 0 };
@@ -994,7 +1833,7 @@
     state.quizAttempts += 1;
     state.lastScore = res.correct;
     if (state.bestScore == null || res.correct > state.bestScore) state.bestScore = res.correct;
-    saveState();
+    touchActivity(res.total);
     var msg = res.correct >= 9 ? "ممتاز! مستواك قوي جدًا."
       : res.correct >= 7 ? "جيد جدًا، كمّل كده."
       : res.correct >= 5 ? "بداية كويسة، راجع أخطاءك تحت."
@@ -1011,8 +1850,11 @@
         }).join("") + "</div>"
       : '<div class="card" style="text-align:center"><p style="margin:0">من غير أي أخطاء، أحسنت!</p></div>';
     $("#quiz-body").innerHTML =
-      '<div class="card score-hero"><div class="score-num">' + res.correct +
-      '<span class="of"> / ' + res.total + "</span></div><p>" + msg + "</p>" +
+      '<div class="card score-hero anim-in" id="quick-score-hero"><div class="score-num">' +
+      '<span id="quick-score-num">0</span>' +
+      '<span class="of"> / ' + res.total + "</span></div>" +
+      '<div class="score-percent">' + Core.percentOf(res.correct, res.total) +
+      "٪</div><p>" + msg + "</p>" +
       '<p class="exam-stats">محاولاتك لحد دلوقتي: ' + state.quizAttempts +
       " · أفضل نتيجة: " + state.bestScore + " من 10</p></div>" +
       review +
@@ -1024,6 +1866,8 @@
         ? '<button class="btn-primary" id="exam-review-mistakes" style="margin-top:10px">راجع بنك أخطائي (' + state.mistakes.length + ")</button>"
         : "") +
       '<button class="btn-ghost" id="exam-back" style="width:100%;margin-top:10px">رجوع للامتحانات</button>';
+    countUp($("#quick-score-num"), res.correct);
+    if (Core.percentOf(res.correct, res.total) >= 50) celebrate($("#quick-score-hero"));
     window.scrollTo(0, 0);
     $("#exam-retry").addEventListener("click", startExam);
     var rm = $("#exam-review-mistakes");
@@ -1062,37 +1906,49 @@
     var front =
       '<div class="flash-word">' + esc(w.word) + "</div>" +
       '<div class="flash-pos"><span class="ltr">' + esc(w.pos) + "</span> · " + esc(w.posAr) + "</div>" +
-      '<div class="flash-hint">افتكر معناها، واسمع نطقها، وبعدين دوس على البطاقة لقلبها</div>';
+      '<div class="flash-hint">افتكر معناها، واسمع نطقها، وبعدين دوس على البطاقة لقلبها</div>' +
+      '<span class="meta-tag">محتوى عينة</span>';
     var back =
       '<div class="flash-word" style="font-size:30px">' + esc(w.word) + "</div>" +
       '<div class="flash-meaning">' + esc(w.meaning) + "</div>" +
       '<div class="flash-example"><span class="en">' + esc(w.example) + "</span>" + esc(w.exampleAr) + "</div>" +
       (w.synonym ? '<div class="flash-hint">مرادف: <span class="ltr">' + esc(w.synonym) + "</span>" +
-        (w.antonym ? ' · عكس: <span class="ltr">' + esc(w.antonym) + "</span>" : "") + "</div>" : "");
+        (w.antonym ? ' · عكس: <span class="ltr">' + esc(w.antonym) + "</span>" : "") + "</div>" : "") +
+      '<span class="meta-tag">محتوى عينة</span>';
     body.innerHTML =
       '<div class="quiz-meta"><span>فلاش كاردز — ' + esc(state.grade ? gradeLabel(state.grade) : "كل المراحل") +
       '</span><span>بطاقة ' + (flash.idx + 1) + " من " + flash.queue.length + "</span></div>" +
       '<div class="quiz-progress"><div style="width:' + pct + '%"></div></div>' +
-      '<div class="flash-card" id="flash-card" role="button" tabindex="0" aria-label="بطاقة ' + esc(w.word) + '، دوس لقلبها">' +
-        (flash.flipped ? back : front) +
-        '<div class="flash-audio-row">' +
-          '<button class="icon-btn speak-btn" data-speak-id="' + esc(w.id) + '" data-rate="1" aria-label="اسمع نطق ' + esc(w.word) + ' بصوت بشري">' + ICONS.speaker + "</button>" +
-          '<button class="slow-btn" data-speak-id="' + esc(w.id) + '" data-rate="0.65" aria-label="اسمع نطق ' + esc(w.word) + ' ببطء">ببطء</button>' +
-        "</div>" +
-        '<span class="meta-tag">محتوى عينة</span>' +
+      '<div class="flash-scene"><div class="flash-card' + (flash.flipped ? " flipped" : "") +
+      '" id="flash-card" role="button" tabindex="0" aria-label="بطاقة ' + esc(w.word) + '، دوس لقلبها">' +
+        '<div class="flash-face front">' + front + "</div>" +
+        '<div class="flash-face back">' + back + "</div>" +
+      "</div></div>" +
+      '<div class="flash-audio-row">' +
+        '<button class="icon-btn speak-btn" data-speak-id="' + esc(w.id) + '" data-rate="1" aria-label="اسمع نطق ' + esc(w.word) + ' بصوت بشري">' + ICONS.speaker + "</button>" +
+        '<button class="slow-btn" data-speak-id="' + esc(w.id) + '" data-rate="0.65" aria-label="اسمع نطق ' + esc(w.word) + ' ببطء">ببطء</button>' +
       "</div>" +
       '<div class="flash-actions">' +
         '<button class="btn-known" id="flash-known"' + (flash.flipped ? "" : " disabled") + ">أعرفها</button>" +
         '<button class="btn-learning" id="flash-learning"' + (flash.flipped ? "" : " disabled") + ">لسه بحفظها</button>" +
       "</div>" +
-      (flash.flipped ? "" : '<p class="muted-note" style="text-align:center">اقلب البطاقة الأول عشان تختار أعرفها ولا لسه بحفظها.</p>');
+      '<p class="muted-note" id="flash-flip-note" style="text-align:center"' +
+      (flash.flipped ? " hidden" : "") +
+      ">اقلب البطاقة الأول عشان تختار أعرفها ولا لسه بحفظها.</p>";
     bindWordCards(body);
     markPlaying();
     var card = $("#flash-card");
-    card.addEventListener("click", function (e) {
-      if (e.target.closest("[data-speak-id]")) return;
+    function flipCard() {
       flash.flipped = !flash.flipped;
-      renderFlash();
+      card.classList.toggle("flipped", flash.flipped);
+      $("#flash-known").disabled = !flash.flipped;
+      $("#flash-learning").disabled = !flash.flipped;
+      var note = $("#flash-flip-note");
+      if (note) note.hidden = flash.flipped;
+    }
+    card.addEventListener("click", flipCard);
+    card.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flipCard(); }
     });
     $("#flash-known").addEventListener("click", function () { markFlash(true); });
     $("#flash-learning").addEventListener("click", function () { markFlash(false); });
@@ -1100,7 +1956,7 @@
   function markFlash(known) {
     var id = flash.queue[flash.idx];
     state.flashcards = Core.recordFlash(state.flashcards, id, known);
-    saveState();
+    touchActivity(1);
     if (known) flash.knownCount++;
     else {
       flash.learningCount++;
@@ -1173,7 +2029,7 @@
         mistakeUi[key] = { picked: oi };
         if (oi === m.answer) {
           state.mistakes = Core.removeMistake(state.mistakes, key);
-          saveState();
+          touchActivity(1);
           toast("صح! اتشال من بنك أخطائك. فاضل " + state.mistakes.length + ".");
           // سيب رسالة النجاح باينة لحظة، وبعدين حدّث القائمة.
           renderMistakesKeepSolved(key, m, oi);
@@ -1215,6 +2071,24 @@
     $("#account-email").value = prof ? prof.email : "";
     $("#account-email").readOnly = !!(prof && prof.provider === "google");
     $("#account-name").value = prof ? prof.fullName : (state.name || "");
+    fillGovernorateOptions($("#account-governorate"), prof ? prof.governorate : "");
+    $("#account-city").value = prof ? (prof.city || "") : "";
+    var codeEl = $("#account-student-code");
+    var codeNote = $("#account-code-note");
+    var copyBtn = $("#account-code-copy");
+    if (prof && prof.studentCode) {
+      codeEl.textContent = prof.studentCode;
+      codeNote.textContent = "الكود ده فريد ومفيش طالب تاني معاه نفس الكود، والمستر يقدر يوصلك بيه في الداشبورد.";
+      copyBtn.hidden = false;
+    } else if (prof && prof.provider === "google") {
+      codeEl.textContent = "جاري إصدار كودك…";
+      codeNote.textContent = "كودك الفريد بيتحجز لك على المنصة، وهيظهر هنا أول ما المزامنة تخلص. اتأكد إن النت شغال.";
+      copyBtn.hidden = true;
+    } else {
+      codeEl.textContent = "—";
+      codeNote.textContent = "كود الطالب الفريد بيتصدر مع تسجيل Google الحقيقي، عشان يتحجز لك على المنصة ومحدش ياخد نفس الكود.";
+      copyBtn.hidden = true;
+    }
     var sel = $("#account-grade");
     sel.innerHTML = '<option value="">اختر مرحلتك…</option>' + DATA.grades.map(function (g) {
       return '<option value="' + g.id + '"' + (state.grade === g.id ? " selected" : "") + ">" + esc(g.label) + "</option>";
@@ -1225,7 +2099,7 @@
       return '<div class="attribution-row"><span class="en">' + esc(w.word) + "</span>" +
         '<span class="by">' + esc(w.audioBy || "") + " · " + esc(w.audioLicense || "") + "</span></div>";
     }).join("");
-    var v = "0.3";
+    var v = "0.4";
     if (window.KonozAndroid && typeof window.KonozAndroid.getVersionName === "function") {
       try { v = window.KonozAndroid.getVersionName() || v; } catch (e) { /* الافتراضي */ }
     }
@@ -1260,7 +2134,10 @@
       grade: $("#account-grade").value,
       photo: old.photo || "", provider: old.provider || "local",
       uid: old.uid || "", registeredAt: old.registeredAt || Date.now(),
-      lastLoginAt: old.lastLoginAt || Date.now()
+      lastLoginAt: old.lastLoginAt || Date.now(),
+      governorate: $("#account-governorate").value,
+      city: $("#account-city").value,
+      studentCode: old.studentCode || "", blocked: old.blocked === true
     });
     var err = $("#account-error");
     if (!v.ok) {
@@ -1281,6 +2158,27 @@
     toast("اتحفظت بياناتك. مرحلتك: " + gradeLabel(state.grade) + ".");
   });
   $("#account-logout").addEventListener("click", logoutStudent);
+  $("#account-code-copy").addEventListener("click", function () {
+    var code = state.profile && state.profile.studentCode;
+    if (!code) return;
+    function done() { toast("اتنسخ كودك: " + code); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code).then(done).catch(function () {
+        toast("كودك هو: " + code);
+      });
+    } else {
+      var ta = document.createElement("textarea");
+      ta.value = code; document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); done(); }
+      catch (e) { toast("كودك هو: " + code); }
+      document.body.removeChild(ta);
+    }
+  });
+  $("#blocked-recheck").addEventListener("click", function () {
+    toast("جاري فحص حالة حسابك…");
+    syncProfileToCloud();
+  });
   // طالب مسجل محليًا من قبل: ينقل تسجيله لجوجل من غير ما تقدمه يضيع.
   $("#account-google-link").addEventListener("click", function () {
     var old = state.profile;
@@ -1336,7 +2234,7 @@
   });
 
   // ---- التحديث داخل التطبيق (أندرويد عبر الجسر، آيفون PWA عبر Service Worker) ----
-  var CURRENT_VERSION_CODE = 4;
+  var CURRENT_VERSION_CODE = 5;
   var updateInfo = null;      // {version, versionCode, notes, sha256}
   var updateState = "none";   // none | available | downloading | ready | pwa
   function seenUpdateVc() {
@@ -1496,13 +2394,25 @@
   // الواجهة تظهر حتى لو أي مكوّن جانبي فشل قبلها.
   try { applyTheme(); } catch (e) { /* الثيم لا يمنع الفتح */ }
   try { renderStudentCards(); } catch (e) { /* تجاهل */ }
+  if (state.profile && state.profile.blocked) showBlockedOverlay();
   if (state.profile) {
-    // آخر دخول يتحدّث مع كل فتح (لملف الطالب والداشبورد بعدين).
+    // آخر دخول يتحدّث مع كل فتح (لملف الطالب والداشبورد).
     state.profile.lastLoginAt = Date.now();
     saveState();
     syncProfileToCloud();
   }
   try { route(); } catch (e) { show("home"); }
+  if (state.profile) {
+    // جدولة التذكير تفضل متزامنة مع اختيار الطالب، وتنبيه داخل التطبيق
+    // لو معاد المذاكرة عدى ولسه ما ذاكرش (بديل الآيفون الصادق).
+    try {
+      if (isAndroidApp() && typeof window.KonozAndroid.setDailyReminder === "function") {
+        window.KonozAndroid.setDailyReminder(state.reminder.enabled,
+          state.reminder.hour, state.reminder.minute, false);
+      }
+    } catch (e) { /* التذكير لا يعطل الفتح */ }
+    try { checkReminderOnOpen(); } catch (e) { /* تجاهل */ }
+  }
   if (!state.profile) {
     // بوابة أول فتح (أو ترقية من نسخة قديمة): الاسم والمرحلة القدام
     // يتمليوا جاهزين، والتقدم والمفضلة والأخطاء زي ما هما.

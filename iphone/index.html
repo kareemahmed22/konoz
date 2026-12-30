@@ -48,6 +48,8 @@
     <button class="sidebar-link" data-side-nav="flashcards">الفلاش كاردز</button>
     <button class="sidebar-link" data-side-nav="mistakes">أخطائي <span class="count-badge" id="sidebar-mistakes-count" hidden>0</span></button>
     <button class="sidebar-link" data-side-nav="exams">الامتحانات</button>
+    <button class="sidebar-link" data-side-nav="homework">واجباتي <span class="count-badge" id="sidebar-homework-count" hidden>0</span></button>
+    <button class="sidebar-link" data-side-nav="progress">تقدّمي</button>
     <button class="sidebar-link" data-side-nav="account">حسابي</button>
   </nav>
   <div class="sidebar-section">
@@ -88,6 +90,11 @@
       <input id="register-name" type="text" placeholder="مثال: أحمد محمد علي" autocomplete="name">
       <div class="field-label">مرحلتك الدراسية</div>
       <div id="register-stages" class="stage-grid" role="group" aria-label="اختيار المرحلة"></div>
+      <label class="field-label" for="register-governorate">المحافظة (اختياري)</label>
+      <select id="register-governorate"></select>
+      <label class="field-label" for="register-city">المدينة / المركز (اختياري)</label>
+      <input id="register-city" type="text" placeholder="مثال: الزقازيق" autocomplete="address-level2">
+      <p class="register-note">المحافظة والمدينة بتكتبهم بنفسك عشان المستر يعرف طلابه منين، ومفيش تتبع موقع ولا إذن GPS.</p>
       <button class="btn-primary btn-gold" id="register-submit" type="button">إتمام التسجيل</button>
     </div>
     <p class="register-note">المحتوى الحالي محتوى عينة للتجربة، ولسه مش محتوى مستر خالد الباز الحقيقي.</p>
@@ -152,7 +159,13 @@
       </button>
     </div>
 
-    <h2 class="section-title">تقدّمك</h2>
+    <h2 class="section-title">واجباتي</h2>
+    <div id="home-homework"></div>
+
+    <h2 class="section-title">بطاقة تقدّمي</h2>
+    <div id="home-progress-card"></div>
+
+    <h2 class="section-title">تقدّمك بالأرقام</h2>
     <div class="progress-grid" id="home-progress"></div>
     <p class="muted-note">الأرقام دي محسوبة من نشاطك الفعلي على الجهاز، وبتتحفظ محليًا.</p>
   </section>
@@ -193,6 +206,8 @@
   <!-- الامتحانات -->
   <section id="view-exams" class="view" hidden>
     <h1 class="page-title">الامتحانات والتدريب</h1>
+    <p class="page-sub" id="exams-sub">امتحانات عينة على مرحلتك بمؤقّت وتصحيح فوري ومراجعة بالشرح.</p>
+    <div id="exam-list"></div>
     <div class="card">
       <h2 class="card-title">تدريب سريع</h2>
       <p>10 أسئلة مختلطة من قواعد وكلمات العينة، مع النتيجة ومراجعة الأخطاء. تقدر تعيد التدريب بأسئلة مختلفة الترتيب كل مرة.</p>
@@ -204,9 +219,11 @@
       <p id="exam-mistakes-note">أي سؤال تغلط فيه في تدريبات القواعد أو التدريب السريع بيتحفظ هنا بشرحه، وبيتشال لما تحله صح.</p>
       <button class="btn-primary" id="exam-mistakes-open">راجع أخطائي</button>
     </div>
+    <h2 class="section-title">سجل نتائجي</h2>
+    <div id="exam-history"></div>
     <div class="card card-soft">
-      <h2 class="card-title">امتحانات المستر الكاملة</h2>
-      <p>الامتحانات الكاملة والواجبات من مستر خالد الباز هتيجي في مرحلة لاحقة مع لوحة تحكم المستر. النسخة دي بمحتوى عينة وتسجيل طالب حقيقي بحساب Google.</p>
+      <h2 class="card-title">امتحانات المستر الحقيقية</h2>
+      <p>الامتحانات اللي فوق دي امتحانات عينة موسومة من بنك أسئلة القواعد والقاموس الحالي، ومحرك الامتحان جاهز لامتحانات مستر خالد الباز الحقيقية لما محتواه يوصل.</p>
     </div>
   </section>
 
@@ -231,11 +248,40 @@
     <div id="mistakes-body"></div>
   </section>
 
+  <!-- واجباتي -->
+  <section id="view-homework" class="view" hidden>
+    <h1 class="page-title">واجباتي</h1>
+    <p class="page-sub" id="homework-sub">واجبات عينة على مرحلتك، والتسليم بإكمال التدريب المرتبط بكل واجب.</p>
+    <div id="homework-list"></div>
+    <div class="card card-soft">
+      <h2 class="card-title">واجبات المستر الحقيقية</h2>
+      <p>الواجبات اللي فوق عينة موسومة مربوطة بدروس وكلمات مرحلتك، ومحرك الواجبات جاهز لواجبات مستر خالد الباز الحقيقية لما محتواه يوصل.</p>
+    </div>
+  </section>
+
+  <!-- تشغيل واجب -->
+  <section id="view-homework-run" class="view" hidden>
+    <div id="homework-run-body"></div>
+  </section>
+
+  <!-- تقدّمي -->
+  <section id="view-progress" class="view" hidden>
+    <h1 class="page-title">تقدّمي</h1>
+    <p class="page-sub">تقرير تقدمك من نشاطك الفعلي: كلمات ودروس وامتحانات وواجبات وسلسلة مذاكرة.</p>
+    <div id="progress-body"></div>
+  </section>
+
   <!-- حسابي -->
   <section id="view-account" class="view" hidden>
     <h1 class="page-title">حسابي</h1>
     <p class="page-sub" id="account-sub">ملف الطالب ومرحلتك والوضع الليلي.</p>
     <div class="student-card account-student" id="account-student"></div>
+    <div class="card code-card" id="account-code-card">
+      <h2 class="card-title">كود الطالب الخاص بيك</h2>
+      <div class="student-code" id="account-student-code" dir="ltr">—</div>
+      <p class="muted-note" id="account-code-note">الكود ده فريد ومفيش طالب تاني معاه نفس الكود، والمستر يقدر يوصلك بيه.</p>
+      <button class="btn-primary btn-gold" id="account-code-copy">انسخ الكود</button>
+    </div>
     <div class="card">
       <h2 class="card-title">بيانات الطالب</h2>
       <label class="field-label" for="account-email">بريد Gmail</label>
@@ -244,6 +290,10 @@
       <input id="account-name" type="text" placeholder="مثال: أحمد محمد علي" autocomplete="name">
       <label class="field-label" for="account-grade">المرحلة الدراسية</label>
       <select id="account-grade"></select>
+      <label class="field-label" for="account-governorate">المحافظة (اختياري)</label>
+      <select id="account-governorate"></select>
+      <label class="field-label" for="account-city">المدينة / المركز (اختياري)</label>
+      <input id="account-city" type="text" placeholder="مثال: الزقازيق" autocomplete="address-level2">
       <p class="form-error" id="account-error" role="alert" hidden></p>
       <button class="btn-primary" id="account-save">حفظ</button>
       <p class="save-note" id="account-save-note" hidden>اتحفظت بياناتك.</p>
@@ -276,7 +326,7 @@
       <h2 class="card-title">عن مستر خالد الباز</h2>
       <p>مدرس اللغة الإنجليزية لطلاب الثانوي والإعدادي. تطبيق «كنوز» بيجمع القاموس والقواعد والتدريب في مكان واحد: مع مستر خالد الباز.. العلم كنز.</p>
       <p class="muted-note">المحتوى الحالي محتوى عينة للتجربة، ولسه مش محتوى المستر الحقيقي.</p>
-      <p class="version-line">KONOZ | كنوز — النسخة <span id="app-version">0.3</span></p>
+      <p class="version-line">KONOZ | كنوز — النسخة <span id="app-version">0.4</span></p>
     </div>
     <div class="card">
       <h2 class="card-title">مصادر النطق البشري</h2>
@@ -303,11 +353,22 @@
   <button class="nav-btn" data-nav="account"><span class="nav-icon" data-icon="account"></span><span>حسابي</span></button>
 </nav>
 
+<div id="blocked-overlay" class="blocked-overlay" hidden>
+  <div class="register-card blocked-card">
+    <div class="modal-mark" aria-hidden="true">K</div>
+    <h1 class="register-title">حسابك موقوف مؤقتًا</h1>
+    <p class="register-sub">إدارة كنوز وقفت حسابك، فمش هتقدر تستخدم التطبيق دلوقتي.
+      لو شايف إن ده غلط، كلم مستر خالد الباز واديله كود الطالب بتاعك
+      <strong id="blocked-code" dir="ltr"></strong> عشان يراجع حسابك.</p>
+    <button class="btn-ghost" id="blocked-recheck" style="width:100%">فحص تاني</button>
+  </div>
+</div>
+
 <div id="modal-backdrop" class="modal-backdrop" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
     <div class="modal-mark" aria-hidden="true">K</div>
     <h2 id="modal-title">تصفير التقدم؟</h2>
-    <p id="modal-text">هيتمسح تقدمك المحلي: الكلمات المفضلة، والدروس المكتملة، ونتائج التدريب، وتقدم الفلاش كاردز، وبنك أخطائي. ملف الطالب ومرحلتك هيفضلوا زي ما هما. الإجراء ده مش بيتراجع.</p>
+    <p id="modal-text">هيتمسح تقدمك المحلي: الكلمات المفضلة، والدروس المكتملة، ونتائج التدريب والامتحانات، وحالة الواجبات، وسلسلة المذاكرة، وتقدم الفلاش كاردز، وبنك أخطائي. ملف الطالب ومرحلتك هيفضلوا زي ما هما. الإجراء ده مش بيتراجع.</p>
     <div class="modal-actions">
       <button class="btn-ghost" id="modal-cancel">إلغاء</button>
       <button class="btn-danger" id="modal-confirm">أيوه، صفّر التقدم</button>

@@ -448,3 +448,131 @@ html[data-theme="dark"] .register-local-tag{border-color:#5A4A22}
 html[data-theme="dark"] .form-error{background:#3D1B1B;color:#F3B8B5;border-color:#6E2B28}
 .register-card .btn-primary{margin-top:16px}
 @media (max-width:360px){.stage-grid{grid-template-columns:1fr 1fr}.register-card{padding:20px 15px 16px}}
+
+/* v0.4: امتحانات + واجبات + تقدم + تذكير + أنيميشن ناعم خفيف */
+/* انتقالات الشاشات ودخول متدرج للبطاقات (transform/opacity بس، من غير زوم) */
+.view{animation:viewIn .3s ease both}
+@keyframes viewIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.anim-in{animation:cardIn .38s ease both}
+@keyframes cardIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+body,.card,.word-card,.lesson-card,.quick-card,.review-card,.progress-cell,
+.opt-btn,.chip,.theme-btn,.stage-btn{
+  transition:background-color .3s ease,color .3s ease,border-color .3s ease}
+.quick-card,.review-card,.lesson-card,.opt-btn,.btn-primary,.btn-gold,.chip{
+  transition:background-color .25s ease,color .25s ease,border-color .25s ease,transform .12s ease}
+.quick-card:active,.review-card:active,.lesson-card:active,.btn-primary:active{transform:translateY(1px)}
+/* نبضة خفيفة لزرار النطق أثناء التشغيل */
+.icon-btn.playing,.slow-btn.playing{animation:playingPulse .8s ease-in-out infinite alternate}
+@keyframes playingPulse{from{transform:scale(1)}to{transform:scale(1.06)}}
+/* قلب الفلاش كاردز ثلاثي الأبعاد */
+.flash-scene{perspective:900px;margin-bottom:12px}
+.flash-card{margin-bottom:0;transform-style:preserve-3d;transition:transform .5s cubic-bezier(.32,.72,.24,1)}
+.flash-card.flipped{transform:rotateY(180deg)}
+.flash-face{backface-visibility:hidden;-webkit-backface-visibility:hidden;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;width:100%}
+.flash-face.back{position:absolute;inset:0;padding:30px 18px 24px;transform:rotateY(180deg)}
+.flash-card{position:relative}
+.flash-audio-row{margin:0 0 12px}
+/* شريط تقدم متحرك (امتحان / هدف يومي / إتقان) */
+.bar-track{height:10px;background:#E9E3D3;border-radius:999px;overflow:hidden;margin:8px 0}
+html[data-theme="dark"] .bar-track{background:#22345C}
+.bar-fill{height:100%;width:0;background:linear-gradient(90deg,var(--gold),#E7D3A1);
+  border-radius:999px;transition:width .7s cubic-bezier(.32,.72,.24,1)}
+.bar-fill.green{background:linear-gradient(90deg,var(--green),#57C79B)}
+/* مؤقت الامتحان ولوحة الأسئلة */
+.exam-timer{font-weight:800;color:var(--navy);font-variant-numeric:tabular-nums}
+html[data-theme="dark"] .exam-timer{color:var(--gold-soft)}
+.exam-timer.low{color:var(--red);animation:timerPulse 1s ease-in-out infinite}
+@keyframes timerPulse{0%,100%{opacity:1}50%{opacity:.45}}
+.timer-track{height:8px;background:#E9E3D3;border-radius:999px;overflow:hidden;margin-bottom:14px}
+html[data-theme="dark"] .timer-track{background:#22345C}
+.timer-fill{height:100%;background:var(--gold);border-radius:999px;transition:width 1s linear}
+.timer-fill.low{background:var(--red)}
+.q-palette{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}
+.q-dot{width:42px;height:42px;border-radius:12px;border:1.5px solid var(--border);
+  background:var(--card);color:var(--ink);font-weight:800;font-size:15px;
+  transition:background-color .2s ease,border-color .2s ease,transform .12s ease}
+.q-dot.answered{background:var(--navy);border-color:var(--navy);color:var(--gold-soft)}
+html[data-theme="dark"] .q-dot.answered{background:var(--gold);border-color:var(--gold);color:var(--navy-deep)}
+.q-dot.current{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold-soft);transform:translateY(-2px)}
+.exam-nav{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px}
+.exam-nav .btn-primary{margin-top:0}
+.status-tag{display:inline-block;font-size:12px;font-weight:800;border-radius:999px;padding:2px 11px}
+.status-new{background:#F0EAD8;color:var(--navy)}
+html[data-theme="dark"] .status-new{background:#1D3055;color:var(--gold-soft)}
+.status-progress{background:#FDF0D5;color:#8A6414}
+html[data-theme="dark"] .status-progress{background:#3A2F10;color:#F3D98B}
+.status-done{background:#EAF6F1;color:#17614A}
+html[data-theme="dark"] .status-done{background:#10362A;color:#9FE3C8}
+.status-overdue{background:#FDF0EF;color:#8F2B28}
+html[data-theme="dark"] .status-overdue{background:#3D1B1B;color:#F3B8B5}
+.card-head-row{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.due-line{color:var(--muted);font-size:13.5px}
+/* نتيجة الامتحان: عدّاد واحتفال بسيط */
+.score-hero{position:relative;overflow:hidden}
+.score-percent{font-size:19px;font-weight:800;color:var(--gold)}
+.confetti{position:absolute;top:-8px;width:8px;height:13px;border-radius:2px;opacity:0;
+  animation:confettiFall 1.6s ease-in forwards;pointer-events:none}
+@keyframes confettiFall{
+  0%{opacity:0;transform:translateY(0) rotate(0deg)}
+  12%{opacity:1}
+  100%{opacity:0;transform:translateY(190px) rotate(560deg)}}
+/* رسم تطور درجات الامتحانات */
+.chart{display:flex;align-items:flex-end;gap:8px;height:130px;padding-top:8px}
+.chart-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;height:100%;justify-content:flex-end}
+.chart-bar{width:100%;max-width:38px;border-radius:8px 8px 3px 3px;min-height:4px;
+  background:linear-gradient(180deg,var(--gold-soft),var(--gold));
+  transition:height .7s cubic-bezier(.32,.72,.24,1)}
+.chart-val{font-size:12px;font-weight:800;color:var(--navy)}
+html[data-theme="dark"] .chart-val{color:var(--gold-soft)}
+.chart-date{font-size:10.5px;color:var(--muted);white-space:nowrap}
+.streak-flame{display:inline-flex;align-items:center;gap:6px;font-weight:800;color:var(--navy)}
+html[data-theme="dark"] .streak-flame{color:var(--gold-soft)}
+.goal-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.goal-btn{min-height:46px;padding:8px 16px;border-radius:999px;border:1.5px solid var(--border);
+  background:var(--card);color:var(--ink);font-weight:800;font-size:15px}
+.goal-btn.active{background:var(--gold);border-color:var(--gold);color:var(--navy-deep)}
+.reminder-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:6px}
+.reminder-row input[type=time]{min-height:52px;padding:9px 13px;font-size:17px;
+  border:1.5px solid var(--border);border-radius:13px;background:var(--input-bg);color:var(--ink)}
+.switch{position:relative;width:58px;height:34px;flex:0 0 auto;border-radius:999px;
+  border:1.5px solid var(--border);background:var(--soft);transition:background-color .25s ease}
+.switch:after{content:"";position:absolute;top:3px;inset-inline-start:3px;width:25px;height:25px;
+  border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.25);
+  transition:transform .25s cubic-bezier(.32,.72,.24,1)}
+.switch.on{background:var(--gold);border-color:var(--gold)}
+.switch.on:after{transform:translateX(-24px)}
+.history-row{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  border-top:1px solid var(--border);padding:10px 0;font-size:14.5px}
+.history-row:first-of-type{border-top:none}
+.progress-hero{background:linear-gradient(160deg,var(--navy) 0%,var(--navy-deep) 100%);
+  color:var(--ivory);border:1.5px solid var(--gold);border-radius:20px;padding:18px;margin-bottom:14px}
+.progress-hero .big-num{font-size:38px;font-weight:800;color:var(--gold-soft);line-height:1.2}
+.progress-hero .bar-track{background:#22345C}
+.progress-hero .muted-note{color:#A9B4CC}
+/* احترام تقليل الحركة في إعدادات الجهاز */
+@media (prefers-reduced-motion: reduce){
+  *,*:before,*:after{animation-duration:.01ms !important;animation-iteration-count:1 !important;
+    transition-duration:.01ms !important;scroll-behavior:auto !important}
+  .view,.anim-in{animation:none !important}
+  .flash-card{transition:none !important}
+  .confetti{display:none !important}
+  .icon-btn.playing,.slow-btn.playing,.exam-timer.low{animation:none !important}
+}
+
+/* v0.4: كود الطالب + محافظة + حظر */
+.student-code{font-size:30px;font-weight:800;letter-spacing:2px;color:var(--navy);
+  text-align:center;background:var(--soft);border:1.5px dashed var(--gold);
+  border-radius:14px;padding:12px;margin:6px 0}
+html[data-theme="dark"] .student-code{color:var(--gold-soft)}
+.sidebar-code{display:inline-block;font-weight:800;letter-spacing:1px;color:var(--gold-soft);
+  background:rgba(201,164,76,.16);border:1px solid var(--gold);border-radius:999px;
+  padding:1px 10px;margin-top:4px;font-size:13px}
+.register-card select{width:100%;min-height:52px;padding:11px 14px;font-size:16px;
+  border:1.5px solid var(--border);border-radius:13px;background:var(--input-bg);color:var(--ink)}
+.blocked-overlay{position:fixed;inset:0;z-index:90;overflow-y:auto;
+  background:radial-gradient(700px 420px at 85% -10%,#22345C 0%,transparent 60%),
+    linear-gradient(165deg,var(--navy) 0%,var(--navy-deep) 100%);
+  padding:22px 16px calc(26px + env(safe-area-inset-bottom,0px));
+  display:flex;align-items:center}
+.blocked-card{width:100%}

@@ -1,62 +1,64 @@
-// KONOZ v0.2 — محتوى عينة تجريبي فقط، ليس محتوى مستر خالد الباز الحقيقي.
+// KONOZ v0.4 — محتوى عينة تجريبي فقط، ليس محتوى مستر خالد الباز الحقيقي.
 // نطق كل كلمة تسجيل بشري حقيقي حر الترخيص مضمّن في audio/ (المصادر في ../../AUDIO_SOURCES.md).
 var KONOZ_DATA = {
   grades: [
-    { id: "prep", label: "إعدادي" },
+    { id: "p1", label: "أولى إعدادي" },
+    { id: "p2", label: "تانية إعدادي" },
+    { id: "p3", label: "تالتة إعدادي" },
     { id: "g1", label: "أولى ثانوي" },
     { id: "g2", label: "تانية ثانوي" },
     { id: "g3", label: "تالتة ثانوي" }
   ],
   words: [
-    // ---- إعدادي ----
-    { id:"journey", word:"journey", audio:"audio/journey.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"noun", posAr:"اسم", meaning:"رحلة", grade:"prep", unit:"Unit 1: Stories & Adventures",
+    // ---- أولى إعدادي ----
+    { id:"journey", word:"journey", audio:"audio/journey.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"noun", posAr:"اسم", meaning:"رحلة", grade:"p1", unit:"Unit 1: Stories & Adventures",
       example:"The journey to Aswan took twelve hours.", exampleAr:"استغرقت الرحلة إلى أسوان اثنتي عشرة ساعة.",
       derivatives:[{w:"journeys",m:"رحلات (جمع)"}], synonym:"trip", antonym:null },
-    { id:"brave", word:"brave", audio:"audio/brave.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"adjective", posAr:"صفة", meaning:"شجاع", grade:"prep", unit:"Unit 1: Stories & Adventures",
+    { id:"brave", word:"brave", audio:"audio/brave.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"adjective", posAr:"صفة", meaning:"شجاع", grade:"p1", unit:"Unit 1: Stories & Adventures",
       example:"The brave firefighter saved the child.", exampleAr:"أنقذ رجل الإطفاء الشجاع الطفل.",
       derivatives:[{w:"bravely",m:"بشجاعة"},{w:"bravery",m:"الشجاعة"}], synonym:"courageous", antonym:"cowardly" },
-    { id:"discover", word:"discover", audio:"audio/discover.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"verb", posAr:"فعل", meaning:"يكتشف", grade:"prep", unit:"Unit 1: Stories & Adventures",
+    { id:"discover", word:"discover", audio:"audio/discover.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"verb", posAr:"فعل", meaning:"يكتشف", grade:"p1", unit:"Unit 1: Stories & Adventures",
       example:"Scientists discover new species every year.", exampleAr:"يكتشف العلماء أنواعًا جديدة كل عام.",
       derivatives:[{w:"discovery",m:"اكتشاف"},{w:"discoverer",m:"مكتشِف"}], synonym:"find out", antonym:null },
-    { id:"ancient", word:"ancient", audio:"audio/ancient.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"adjective", posAr:"صفة", meaning:"قديم جدًا / أثري", grade:"prep", unit:"Unit 2: Our World",
+    { id:"ancient", word:"ancient", audio:"audio/ancient.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"adjective", posAr:"صفة", meaning:"قديم جدًا / أثري", grade:"p1", unit:"Unit 2: Our World",
       example:"We visited the ancient temples of Luxor.", exampleAr:"زرنا معابد الأقصر القديمة.",
       derivatives:[], synonym:"very old", antonym:"modern" },
-    { id:"protect", word:"protect", audio:"audio/protect.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"verb", posAr:"فعل", meaning:"يحمي", grade:"prep", unit:"Unit 2: Our World",
+    { id:"protect", word:"protect", audio:"audio/protect.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"verb", posAr:"فعل", meaning:"يحمي", grade:"p2", unit:"Unit 2: Our World",
       example:"We must protect the environment.", exampleAr:"يجب أن نحمي البيئة.",
       derivatives:[{w:"protection",m:"حماية"},{w:"protective",m:"وقائي"}], synonym:"defend", antonym:"harm" },
-    { id:"environment", word:"environment", audio:"audio/environment.mp3", audioBy:"Neskaya", audioLicense:"CC BY-SA 3.0", pos:"noun", posAr:"اسم", meaning:"البيئة", grade:"prep", unit:"Unit 2: Our World",
+    { id:"environment", word:"environment", audio:"audio/environment.mp3", audioBy:"Neskaya", audioLicense:"CC BY-SA 3.0", pos:"noun", posAr:"اسم", meaning:"البيئة", grade:"p2", unit:"Unit 2: Our World",
       example:"Planting trees helps the environment.", exampleAr:"زراعة الأشجار تساعد البيئة.",
       derivatives:[{w:"environmental",m:"بيئي"}], synonym:"surroundings", antonym:null },
-    // ---- أولى ثانوي ----
-    { id:"achieve", word:"achieve", audio:"audio/achieve.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"verb", posAr:"فعل", meaning:"يحقق / ينجز", grade:"g1", unit:"Unit 1: Success",
+    // ---- كلمات موزعة على المراحل الست (4 لكل مرحلة) ----
+    { id:"achieve", word:"achieve", audio:"audio/achieve.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"verb", posAr:"فعل", meaning:"يحقق / ينجز", grade:"p2", unit:"Unit 1: Success",
       example:"You can achieve your goals with hard work.", exampleAr:"يمكنك تحقيق أهدافك بالعمل الجاد.",
       derivatives:[{w:"achievement",m:"إنجاز"}], synonym:"accomplish", antonym:"fail" },
-    { id:"challenge", word:"challenge", audio:"audio/challenge.mp3", audioBy:"BirdHopper", audioLicense:"CC BY-SA 4.0", pos:"noun", posAr:"اسم", meaning:"تحدٍّ", grade:"g1", unit:"Unit 1: Success",
+    { id:"challenge", word:"challenge", audio:"audio/challenge.mp3", audioBy:"BirdHopper", audioLicense:"CC BY-SA 4.0", pos:"noun", posAr:"اسم", meaning:"تحدٍّ", grade:"p2", unit:"Unit 1: Success",
       example:"Learning English is a challenge, but it is fun.", exampleAr:"تعلّم الإنجليزية تحدٍّ، لكنه ممتع.",
       derivatives:[{w:"challenging",m:"مليء بالتحديات"}], synonym:"difficulty", antonym:null },
-    { id:"confident", word:"confident", audio:"audio/confident.mp3", audioBy:"TreeMama", audioLicense:"CC BY-SA 3.0", pos:"adjective", posAr:"صفة", meaning:"واثق من نفسه", grade:"g1", unit:"Unit 1: Success",
+    { id:"confident", word:"confident", audio:"audio/confident.mp3", audioBy:"TreeMama", audioLicense:"CC BY-SA 3.0", pos:"adjective", posAr:"صفة", meaning:"واثق من نفسه", grade:"p3", unit:"Unit 1: Success",
       example:"She felt confident before the exam.", exampleAr:"شعرت بالثقة قبل الامتحان.",
       derivatives:[{w:"confidence",m:"الثقة"},{w:"confidently",m:"بثقة"}], synonym:"sure of oneself", antonym:"shy" },
-    { id:"benefit", word:"benefit", audio:"audio/benefit.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"noun / verb", posAr:"اسم / فعل", meaning:"فائدة / يستفيد", grade:"g1", unit:"Unit 2: Daily Life",
+    { id:"benefit", word:"benefit", audio:"audio/benefit.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"noun / verb", posAr:"اسم / فعل", meaning:"فائدة / يستفيد", grade:"p3", unit:"Unit 2: Daily Life",
       example:"Reading has many benefits.", exampleAr:"للقراءة فوائد كثيرة.",
       derivatives:[{w:"beneficial",m:"مفيد / نافع"}], synonym:"advantage", antonym:"disadvantage" },
-    { id:"increase", word:"increase", audio:"audio/increase.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"verb", posAr:"فعل", meaning:"يزيد / يزداد", grade:"g1", unit:"Unit 2: Daily Life",
+    { id:"increase", word:"increase", audio:"audio/increase.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"verb", posAr:"فعل", meaning:"يزيد / يزداد", grade:"p3", unit:"Unit 2: Daily Life",
       example:"Prices increase every year.", exampleAr:"تزيد الأسعار كل عام.",
       derivatives:[{w:"increase (noun)",m:"زيادة"},{w:"increasing",m:"متزايد"}], synonym:"rise", antonym:"decrease" },
-    { id:"recycle", word:"recycle", audio:"audio/recycle.mp3", audioBy:"Vealhurl", audioLicense:"CC BY-SA 4.0", pos:"verb", posAr:"فعل", meaning:"يعيد تدوير", grade:"g1", unit:"Unit 2: Daily Life",
+    { id:"recycle", word:"recycle", audio:"audio/recycle.mp3", audioBy:"Vealhurl", audioLicense:"CC BY-SA 4.0", pos:"verb", posAr:"فعل", meaning:"يعيد تدوير", grade:"p3", unit:"Unit 2: Daily Life",
       example:"We recycle plastic bottles at school.", exampleAr:"نعيد تدوير الزجاجات البلاستيكية في المدرسة.",
       derivatives:[{w:"recycling",m:"إعادة التدوير"},{w:"recyclable",m:"قابل للتدوير"}], synonym:"reuse", antonym:"waste" },
-    // ---- تانية ثانوي ----
-    { id:"poverty", word:"poverty", audio:"audio/poverty.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"noun", posAr:"اسم", meaning:"الفقر", grade:"g2", unit:"Unit 1: People & Society",
+    
+    { id:"poverty", word:"poverty", audio:"audio/poverty.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"noun", posAr:"اسم", meaning:"الفقر", grade:"g1", unit:"Unit 1: People & Society",
       example:"Education can reduce poverty.", exampleAr:"يمكن للتعليم أن يقلل الفقر.",
       derivatives:[{w:"poor",m:"فقير"}], synonym:null, antonym:"wealth" },
-    { id:"society", word:"society", audio:"audio/society.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"noun", posAr:"اسم", meaning:"المجتمع", grade:"g2", unit:"Unit 1: People & Society",
+    { id:"society", word:"society", audio:"audio/society.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"noun", posAr:"اسم", meaning:"المجتمع", grade:"g1", unit:"Unit 1: People & Society",
       example:"Technology has changed society.", exampleAr:"غيّرت التكنولوجيا المجتمع.",
       derivatives:[{w:"social",m:"اجتماعي"}], synonym:"community", antonym:null },
-    { id:"ambitious", word:"ambitious", audio:"audio/ambitious.mp3", audioBy:"Neskaya", audioLicense:"CC BY-SA 3.0", pos:"adjective", posAr:"صفة", meaning:"طموح", grade:"g2", unit:"Unit 1: People & Society",
+    { id:"ambitious", word:"ambitious", audio:"audio/ambitious.mp3", audioBy:"Neskaya", audioLicense:"CC BY-SA 3.0", pos:"adjective", posAr:"صفة", meaning:"طموح", grade:"g1", unit:"Unit 1: People & Society",
       example:"He is ambitious and wants to become a doctor.", exampleAr:"هو طموح ويريد أن يصبح طبيبًا.",
       derivatives:[{w:"ambition",m:"طموح (اسم)"},{w:"ambitiously",m:"بطموح"}], synonym:"determined", antonym:"lazy" },
-    { id:"essential", word:"essential", audio:"audio/essential.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"adjective", posAr:"صفة", meaning:"أساسي / ضروري جدًا", grade:"g2", unit:"Unit 2: Science & Future",
+    { id:"essential", word:"essential", audio:"audio/essential.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"adjective", posAr:"صفة", meaning:"أساسي / ضروري جدًا", grade:"g1", unit:"Unit 2: Science & Future",
       example:"Water is essential for life.", exampleAr:"الماء ضروري للحياة.",
       derivatives:[{w:"essentially",m:"أساسًا"},{w:"essence",m:"جوهر"}], synonym:"vital", antonym:"unnecessary" },
     { id:"generate", word:"generate", audio:"audio/generate.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"verb", posAr:"فعل", meaning:"يولّد / ينتج", grade:"g2", unit:"Unit 2: Science & Future",
@@ -65,11 +67,11 @@ var KONOZ_DATA = {
     { id:"consequence", word:"consequence", audio:"audio/consequence.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"noun", posAr:"اسم", meaning:"نتيجة / عاقبة", grade:"g2", unit:"Unit 2: Science & Future",
       example:"Every action has a consequence.", exampleAr:"لكل فعل نتيجة.",
       derivatives:[{w:"consequently",m:"وبالتالي"}], synonym:"result", antonym:"cause" },
-    // ---- تالتة ثانوي ----
-    { id:"inevitable", word:"inevitable", audio:"audio/inevitable.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"adjective", posAr:"صفة", meaning:"حتمي / لا مفر منه", grade:"g3", unit:"Unit 1: The Future",
+    
+    { id:"inevitable", word:"inevitable", audio:"audio/inevitable.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"adjective", posAr:"صفة", meaning:"حتمي / لا مفر منه", grade:"g2", unit:"Unit 1: The Future",
       example:"Change is inevitable.", exampleAr:"التغيير حتمي.",
       derivatives:[{w:"inevitably",m:"حتمًا"}], synonym:"unavoidable", antonym:"avoidable" },
-    { id:"sustainable", word:"sustainable", audio:"audio/sustainable.mp3", audioBy:"Vealhurl", audioLicense:"CC BY-SA 4.0", pos:"adjective", posAr:"صفة", meaning:"مستدام", grade:"g3", unit:"Unit 1: The Future",
+    { id:"sustainable", word:"sustainable", audio:"audio/sustainable.mp3", audioBy:"Vealhurl", audioLicense:"CC BY-SA 4.0", pos:"adjective", posAr:"صفة", meaning:"مستدام", grade:"g2", unit:"Unit 1: The Future",
       example:"We need sustainable energy sources.", exampleAr:"نحتاج إلى مصادر طاقة مستدامة.",
       derivatives:[{w:"sustainability",m:"الاستدامة"},{w:"sustain",m:"يحافظ على / يدعم"}], synonym:"renewable", antonym:"unsustainable" },
     { id:"opportunity", word:"opportunity", audio:"audio/opportunity.mp3", audioBy:"Dvortygirl", audioLicense:"CC BY-SA 3.0", pos:"noun", posAr:"اسم", meaning:"فرصة", grade:"g3", unit:"Unit 1: The Future",
@@ -86,7 +88,7 @@ var KONOZ_DATA = {
       derivatives:[{w:"contribution",m:"مساهمة"},{w:"contributor",m:"مساهِم"}], synonym:"take part", antonym:null }
   ],
   lessons: [
-    { id:"present-simple", title:"Present Simple", titleAr:"المضارع البسيط", grade:"prep",
+    { id:"present-simple", title:"Present Simple", titleAr:"المضارع البسيط", grade:"p1",
       explain:"نستخدم المضارع البسيط للتعبير عن الحقائق العامة، والعادات والروتين اليومي، والمواعيد الثابتة. الفكرة الأساسية: شيء يحدث دائمًا أو عادةً، وليس الآن فقط.",
       formation:["I / You / We / They + verb (base form)","He / She / It + verb + s / es","Negative: don't / doesn't + verb","Question: Do / Does + subject + verb?"],
       signals:["always","usually","often","sometimes","never","every day"],
@@ -101,7 +103,7 @@ var KONOZ_DATA = {
         {q:"They ___ football on Fridays.", options:["plays","play","is play","played"], answer:1, why:"مع they يأتي الفعل في صورته الأساسية بدون s."},
         {q:"___ he like coffee?", options:["Do","Does","Is","Are"], answer:1, why:"السؤال في المضارع البسيط مع he يبدأ بـ Does، وبعدها الفعل بدون s."}
       ]},
-    { id:"past-simple", title:"Past Simple", titleAr:"الماضي البسيط", grade:"g1",
+    { id:"past-simple", title:"Past Simple", titleAr:"الماضي البسيط", grade:"p2",
       explain:"نستخدم الماضي البسيط لحدث بدأ وانتهى في وقت محدد في الماضي. الأفعال المنتظمة تنتهي بـ ed، وهناك أفعال شاذة تتغير صورتها تمامًا مثل go → went.",
       formation:["Subject + verb-ed (regular verbs)","Subject + irregular past form (go → went, see → saw)","Negative: didn't + verb (base form)","Question: Did + subject + verb (base form)?"],
       signals:["yesterday","last night / week / year","ago","in 2010"],
@@ -116,7 +118,7 @@ var KONOZ_DATA = {
         {q:"She didn't ___ the film.", options:["watched","watch","watches","watching"], answer:1, why:"بعد didn't يأتي الفعل في صورته الأساسية."},
         {q:"___ they travel last summer?", options:["Do","Does","Did","Are"], answer:2, why:"السؤال عن حدث في الماضي يبدأ بـ Did."}
       ]},
-    { id:"future-forms", title:"Future Forms: will / going to", titleAr:"صيغ المستقبل", grade:"g1",
+    { id:"future-forms", title:"Future Forms: will / going to", titleAr:"صيغ المستقبل", grade:"p3",
       explain:"نستخدم will لقرار يُتخذ لحظة الكلام، أو وعد، أو توقع عام. ونستخدم going to لخطة مقررة من قبل، أو لتوقع مبني على دليل حاضر نراه الآن.",
       formation:["Subject + will + verb (base form)","Subject + am / is / are + going to + verb (base form)"],
       signals:["tomorrow","next week","soon","I think / I promise (will)","Look! + دليل حاضر (going to)"],
@@ -131,7 +133,7 @@ var KONOZ_DATA = {
         {q:"I promise I ___ study harder.", options:["am going to","will","studies","studied"], answer:1, why:"الوعد يُعبَّر عنه بـ will."},
         {q:"She ___ visit her grandmother next Friday; she bought the ticket.", options:["will","is going to","go","went"], answer:1, why:"خطة مقررة مسبقًا (اشترت التذكرة)، فنستخدم going to."}
       ]},
-    { id:"present-perfect", title:"Present Perfect", titleAr:"المضارع التام", grade:"g2",
+    { id:"present-perfect", title:"Present Perfect", titleAr:"المضارع التام", grade:"g1",
       explain:"نستخدم المضارع التام لحدث وقع في الماضي وله أثر أو نتيجة في الحاضر، أو لخبرة في الحياة، أو لحدث بدأ في الماضي وما زال مستمرًا. لا نذكر معه وقتًا محددًا منتهيًا مثل yesterday.",
       formation:["I / You / We / They + have + past participle (V3)","He / She / It + has + past participle (V3)"],
       signals:["already","just","ever","never","since + نقطة بداية","for + مدة","yet"],
@@ -178,4 +180,40 @@ var KONOZ_DATA = {
       ]}
   ]
 };
+
+// ---- v0.4: تعريفات امتحانات وواجبات عينة لكل مرحلة ----
+// المحركات جاهزة لمحتوى مستر خالد الحقيقي: لما يوصل، التعريفات دي
+// تتبدل بامتحانات وواجبات صريحة بنفس الشكل (id/grade/title/lessonId/
+// wordIds/durationMin) من غير تغيير في كود الامتحان أو الواجب.
+KONOZ_DATA.exams = [];
+KONOZ_DATA.homework = [];
+KONOZ_DATA.grades.forEach(function (g) {
+  var lesson = null, wordIds = [];
+  KONOZ_DATA.lessons.forEach(function (l) { if (l.grade === g.id) lesson = l; });
+  KONOZ_DATA.words.forEach(function (w) { if (w.grade === g.id) wordIds.push(w.id); });
+  KONOZ_DATA.exams.push({
+    id: "exam-" + g.id + "-1", grade: g.id, sample: true,
+    title: "امتحان شامل عينة — " + g.label,
+    lessonId: lesson ? lesson.id : "", wordIds: wordIds.slice(),
+    durationMin: 10, mode: "meaning"
+  });
+  KONOZ_DATA.exams.push({
+    id: "exam-" + g.id + "-2", grade: g.id, sample: true,
+    title: "امتحان كلمات وقواعد عينة — " + g.label,
+    lessonId: lesson ? lesson.id : "", wordIds: wordIds.slice(),
+    durationMin: 10, mode: "word"
+  });
+  KONOZ_DATA.homework.push({
+    id: "hw-" + g.id + "-lesson", grade: g.id, sample: true,
+    title: "واجب درس " + (lesson ? lesson.titleAr : "القواعد") + " — " + g.label,
+    lessonId: lesson ? lesson.id : "", wordIds: wordIds.slice(0, 2),
+    dueInDays: 3, mode: "meaning"
+  });
+  KONOZ_DATA.homework.push({
+    id: "hw-" + g.id + "-words", grade: g.id, sample: true,
+    title: "واجب كلمات المرحلة — " + g.label,
+    lessonId: "", wordIds: wordIds.slice(),
+    dueInDays: 4, mode: "word"
+  });
+});
 if (typeof module !== "undefined" && module.exports) { module.exports = KONOZ_DATA; }
