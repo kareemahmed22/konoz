@@ -214,6 +214,34 @@
       <button class="btn" id="se-reset-form">امتحان جديد / تفريغ</button>
     </div>
   </section>
+  <section class="card" id="announcements-card" aria-label="إعلانات للطلاب">
+    <h2>إعلان أو واجب للطلاب</h2>
+    <p class="muted">انشر إعلانًا عامًا أو طلب واجب لمرحلة أو كل المراحل، وهيوصل للطلاب في جرس الإشعارات في الرئيسية أول ما يفتحوا التطبيق. ونشر امتحان محطة بيبعت إعلان امتحان تلقائيًا وبيظهر في سكشن امتحانات الطلاب المستهدفين.</p>
+    <div class="exam-form-grid">
+      <div>
+        <label class="field-label" for="ann-type">نوع الإعلان</label>
+        <select id="ann-type">
+          <option value="general">إعلان عام</option>
+          <option value="homework">طلب واجب</option>
+        </select>
+      </div>
+      <div>
+        <label class="field-label" for="ann-title">العنوان</label>
+        <input id="ann-title" type="text" placeholder="مثال: واجب كلمات المحطة الأولى">
+      </div>
+    </div>
+    <label class="field-label" for="ann-body">التفاصيل (اختياري)</label>
+    <textarea id="ann-body" rows="3" placeholder="اكتب المطلوب من الطلاب…"></textarea>
+    <span class="field-label">يوصل لأي مرحلة؟</span>
+    <div class="chip-row" id="ann-targets" role="group" aria-label="مراحل الإعلان"></div>
+    <p class="muted small" id="ann-targets-note"></p>
+    <p class="form-error" id="ann-error" role="alert" hidden></p>
+    <div class="actions">
+      <button class="btn btn-gold" id="ann-publish">نشر الإعلان للطلاب</button>
+    </div>
+    <h3>الإعلانات المنشورة</h3>
+    <div id="ann-list"><p class="muted">جاري تحميل الإعلانات…</p></div>
+  </section>
   <section class="card" id="word-edits-card" aria-label="تعديل كلمات القاموس">
     <h2>تعديل كلمات القاموس (للمالك/المستر بس)</h2>
     <p class="muted">لو كلمة مكتوبة غلط في الكتاب، ابحث عنها وعدّل الكلمة الإنجليزية ومعناها العربي والسياق. التعديل بيتحفظ على المنصة ويوصل لكل الطلاب عند فتح التطبيق/المزامنة من غير تحديث التطبيق، ويظهر في المحطة والقاموس والفلاش كاردز والامتحانات الذكية وكلمة اليوم، والنطق عند الطلب بيستخدم الصيغة الجديدة.</p>

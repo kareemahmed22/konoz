@@ -464,6 +464,66 @@
     }
     return (typeof now === "number" && now > 0) ? now : Date.now();
   }
+  // ---- v1.4: إعلانات للطلاب (announcements) ----
+  function sanitizeAnnouncement(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    var id = typeof raw.id === "string" ? raw.id.trim() : "";
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{2,120}$/.test(id)) return null;
+    var type = ["exam", "homework", "general"].indexOf(raw.type) !== -1
+      ? raw.type : "general";
+    var title = typeof raw.title === "string" ? raw.title.trim().slice(0, 160) : "";
+    if (!title) return null;
+    var station = Math.floor(+raw.station || 0);
+    return { id: id, type: type, title: title,
+      body: typeof raw.body === "string" ? raw.body.trim().slice(0, 600) : "",
+      targetStages: sanitizeTargetStages(raw.targetStages),
+      station: (station >= 0 && station <= 100) ? station : 0,
+      homeworkId: typeof raw.homeworkId === "string"
+        ? raw.homeworkId.slice(0, 80) : "",
+      createdAt: (typeof raw.createdAt === "number" && raw.createdAt > 0)
+        ? raw.createdAt : 0,
+      createdBy: typeof raw.createdBy === "string" ? raw.createdBy : "" };
+  }
+  function sanitizeAnnouncements(raw) {
+    var seen = {}, out = [];
+    (Array.isArray(raw) ? raw : []).forEach(function (a) {
+      var clean = sanitizeAnnouncement(a);
+      if (clean && !seen[clean.id]) { seen[clean.id] = true; out.push(clean); }
+    });
+    return out.sort(function (a, b) { return b.createdAt - a.createdAt; })
+      .slice(0, 100);
+  }
+  function announcementFromDoc(doc) {
+    if (!doc || typeof doc.name !== "string" || !doc.fields) return null;
+    var raw = { id: doc.name.split("/").pop() };
+    Object.keys(doc.fields).forEach(function (k) {
+      raw[k] = parseValue(doc.fields[k]);
+    });
+    return sanitizeAnnouncement(raw);
+  }
+  function announcementFields(a, adminEmail) {
+    return { type: fsValue(a.type), title: fsValue(a.title),
+      body: fsValue(a.body), targetStages: fsValue(a.targetStages),
+      station: fsValue(a.station), homeworkId: fsValue(a.homeworkId),
+      createdAt: { timestampValue: new Date(a.createdAt || Date.now())
+        .toISOString() },
+      createdBy: fsValue(adminEmail || a.createdBy || "") };
+  }
+  function examAnnouncement(exam) {
+    if (!exam || exam.published !== true) return null;
+    var station = Math.floor(+exam.station || 0);
+    if (station < 1 || station > 100) return null;
+    var publishedAt = (typeof exam.publishedAt === "number" &&
+      exam.publishedAt > 0) ? Math.floor(exam.publishedAt) : 0;
+    if (!publishedAt) return null;
+    return sanitizeAnnouncement({
+      id: "exam-station-" + station + "-" + publishedAt, type: "exam",
+      title: exam.title || ("امتحان المستر — " + stationTitle(station)),
+      body: "المستر نشر امتحانًا جديدًا لمرحلتك. ادخل سكشن الامتحانات وامتحن، ودرجتك وغلطاتك بشرحها هتتحفظ عندك.",
+      targetStages: sanitizeTargetStages(exam.targetStages),
+      station: station, homeworkId: "", createdAt: publishedAt,
+      createdBy: exam.updatedBy || "" });
+  }
   function round1(n) { return Math.round((+n || 0) * 10) / 10; }
   // درجة الطالب للترتيب العام: متوسط أفضل نسبة في كل محطة امتحنها
   // (درجة = مجموع أفضل درجات المحطات / مجموع أسئلتها). اللي ما امتحنش
@@ -783,6 +843,11 @@
     examVisibleToStage: examVisibleToStage,
     targetStagesLabel: targetStagesLabel,
     nextPublishedAt: nextPublishedAt,
+    sanitizeAnnouncement: sanitizeAnnouncement,
+    sanitizeAnnouncements: sanitizeAnnouncements,
+    announcementFromDoc: announcementFromDoc,
+    announcementFields: announcementFields,
+    examAnnouncement: examAnnouncement,
     studentScoreSummary: studentScoreSummary,
     rankStudents: rankStudents,
     teacherAttemptsFor: teacherAttemptsFor,
@@ -804,6 +869,7 @@
   var studentsLoaded = false, examsLoaded = false;
   var studentSort = "score";
   var seTargets = [];
+  var announcements = [], annTargets = [];
   var resultsStation = 0, resultsGrade = "all", resultsSort = "score";
   var NOTIF_KEY = "konoz_owner_notifications_v1";
   function loadNotifStore() {
@@ -1622,7 +1688,20 @@
           (a.score || 0) + " من " + (a.total || 0) + " (" +
           (a.percent || 0) + "٪)</td><td>" +
           (a.passed ? "ناجح ✓" : "راسب") + "</td><td>" +
-          esc((a.wrongWords || []).join("، ") || "—") + "</td><td>" +
+          esc((a.wrongWords || []).join("، ") || "—") +
+          ((a.wrongDetails || []).length
+            ? '<details class="attempt-wrong"><summary>الغلطات بشرحها (' +
+              a.wrongDetails.length + ")</summary>" +
+              a.wrongDetails.map(function (d) {
+                return '<div class="review-item"><div class="q">' +
+                  esc(d.q) + '</div><div class="yours">إجابته: ' +
+                  esc(d.your || "من غير إجابة") +
+                  '</div><div class="right">الصح: ' + esc(d.correct) +
+                  "</div>" + (d.why
+                    ? '<div class="why">' + esc(d.why) + "</div>" : "") +
+                  "</div>";
+              }).join("") + "</details>"
+            : "") + "</td><td>" +
           esc(fmtDate(a.at)) + "</td></tr>";
       }).join("") + "</tbody></table></div>";
   }
@@ -1770,6 +1849,139 @@
     var found = null;
     stationCatalog().forEach(function (st) { if (st.n === n) found = st; });
     return found ? "المحطة " + n + " — " + found.titleAr : "المحطة " + n;
+  }
+
+  // ---- v1.4: إعلانات للطلاب من داشبورد الويب ----
+  function loadAnnouncements() {
+    return fsFetch("/announcements?pageSize=100").then(function (r) {
+      if (!r.ok) throw new Error("http " + r.status);
+      return r.json();
+    }).then(function (data) {
+      announcements = sanitizeAnnouncements(
+        (data.documents || []).map(announcementFromDoc));
+      renderAnnouncements();
+      backfillExamAnnouncements();
+    }).catch(function () {
+      var el = $("#ann-list");
+      if (el) el.innerHTML = '<p class="muted">معرفناش نحمّل الإعلانات. ' +
+        "اتأكد إن قواعد Firestore المنشورة فيها مجموعة announcements " +
+        "(انشر القواعد الجديدة الأول) وجرّب تحديث البيانات.</p>";
+    });
+  }
+  function publishAnnouncement(ann) {
+    var clean = sanitizeAnnouncement(ann);
+    if (!clean) return Promise.resolve(false);
+    return fsFetch("/announcements/" + encodeURIComponent(clean.id), {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: announcementFields(
+        clean, authUser ? authUser.email : "") })
+    }).then(function (r) {
+      if (!r.ok) throw new Error("http " + r.status);
+      announcements = sanitizeAnnouncements([clean].concat(announcements));
+      renderAnnouncements();
+      return true;
+    });
+  }
+  function announceExam(exam) {
+    var ann = examAnnouncement(exam);
+    if (!ann || announcements.some(function (a) { return a.id === ann.id; })) {
+      return Promise.resolve(false);
+    }
+    return publishAnnouncement(ann).catch(function () { return false; });
+  }
+  function backfillExamAnnouncements() {
+    var chain = Promise.resolve();
+    stationExams.forEach(function (exam) {
+      chain = chain.then(function () { return announceExam(exam); });
+    });
+    return chain;
+  }
+  function renderAnnTargets() {
+    var box = $("#ann-targets");
+    if (!box) return;
+    box.innerHTML = STAGES.map(function (g) {
+      var on = annTargets.indexOf(g.id) !== -1;
+      return '<button type="button" class="chip' + (on ? " active" : "") +
+        '" data-ann-target="' + g.id + '" aria-pressed="' + on + '">' +
+        esc(g.label) + "</button>";
+    }).join("");
+    box.querySelectorAll("[data-ann-target]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var id = b.getAttribute("data-ann-target");
+        var i = annTargets.indexOf(id);
+        if (i === -1) annTargets.push(id); else annTargets.splice(i, 1);
+        renderAnnTargets();
+      });
+    });
+    var note = $("#ann-targets-note");
+    if (note) note.textContent = annTargets.length
+      ? "الإعلان هيوصل لطلاب: " + annTargets.map(stageLabel).join(" + ") + " بس."
+      : "من غير اختيار: الإعلان هيوصل لكل المراحل.";
+  }
+  function renderAnnouncements() {
+    renderAnnTargets();
+    var el = $("#ann-list");
+    if (!el) return;
+    el.innerHTML = announcements.length
+      ? announcements.map(function (a) {
+          return '<div class="station-exam-row"><div><strong>' +
+            esc(a.title) + '</strong><div class="muted small">' +
+            (a.type === "exam" ? "امتحان المستر"
+              : a.type === "homework" ? "طلب واجب" : "إعلان عام") +
+            " · موجه لـ: <strong>" +
+            esc(a.targetStages.length
+              ? a.targetStages.map(stageLabel).join(" + ") : "كل المراحل") +
+            "</strong></div>" + (a.body ? "<p>" + esc(a.body) + "</p>" : "") +
+            '</div><div class="actions">' +
+            '<button class="btn btn-danger" data-ann-delete="' + esc(a.id) +
+            '">حذف</button></div></div>';
+        }).join("")
+      : '<p class="muted">لسه مفيش إعلانات منشورة للطلاب.</p>';
+    el.querySelectorAll("[data-ann-delete]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var id = b.getAttribute("data-ann-delete");
+        confirmDialog({ title: "حذف الإعلان؟",
+          text: "هيتشال من إشعارات الطلاب" +
+            (id.indexOf("exam-station-") === 0
+              ? " ومن سكشن امتحاناتهم (الامتحان نفسه يفضل في محطته)." : "."),
+          confirmLabel: "أيوه، احذف" })
+          .then(function (ok) {
+            if (!ok) return;
+            fsFetch("/announcements/" + encodeURIComponent(id),
+              { method: "DELETE" }).then(function (r) {
+              if (!r.ok) throw new Error("http " + r.status);
+              announcements = announcements.filter(function (a) {
+                return a.id !== id;
+              });
+              renderAnnouncements();
+              toast("اتحذف الإعلان.");
+            }).catch(function () { toast("معرفناش نحذف الإعلان. جرّب تاني."); });
+          });
+      });
+    });
+  }
+  function publishManualAnnouncement() {
+    var error = $("#ann-error");
+    function fail(msg) { error.textContent = msg; error.hidden = false; }
+    error.hidden = true;
+    var title = $("#ann-title").value.trim();
+    if (!title) { fail("اكتب عنوان الإعلان الأول."); return; }
+    var ann = { id: "ann-" + Date.now() + "-" +
+        Math.floor(Math.random() * 100000),
+      type: $("#ann-type").value, title: title,
+      body: $("#ann-body").value.trim(),
+      targetStages: sanitizeTargetStages(annTargets), station: 0,
+      homeworkId: "", createdAt: Date.now(),
+      createdBy: authUser ? authUser.email : "" };
+    publishAnnouncement(ann).then(function () {
+      $("#ann-title").value = ""; $("#ann-body").value = "";
+      toast("اتنشر الإعلان وهيوصل لطلاب " +
+        (ann.targetStages.length
+          ? ann.targetStages.map(stageLabel).join(" + ") : "كل المراحل") +
+        " في جرس الإشعارات عند فتح التطبيق.");
+    }).catch(function () {
+      fail("معرفناش ننشر الإعلان. اتأكد إن قواعد Firestore الجديدة (announcements) منشورة وجرّب تاني.");
+    });
   }
   function loadStationExams() {
     return fsFetch("/stationExams?pageSize=200").then(function (r) {
@@ -2382,13 +2594,19 @@
   $("#refresh").addEventListener("click", function () {
     var btn = this;
     setBusy(btn, true, "جاري التحديث…");
-    Promise.all([loadStudents(), loadStationExams(), loadWordEdits()])
+    Promise.all([loadStudents(), loadStationExams(), loadWordEdits(),
+      loadAnnouncements()])
       .then(function () {
         setBusy(btn, false);
       }).catch(function () { setBusy(btn, false); });
   });
   initStationExamEditor();
   initWordEditor();
+  var annPublishBtn = $("#ann-publish");
+  if (annPublishBtn) {
+    annPublishBtn.addEventListener("click", publishManualAnnouncement);
+  }
+  renderAnnTargets();
 
   // تسجيل دخول المدير بجوجل
   function loadScript(src) {
@@ -2442,6 +2660,7 @@
     loadStudents();
     loadStationExams();
     loadWordEdits();
+    loadAnnouncements();
   }
   function handleUser(user) {
     if (!user) return;

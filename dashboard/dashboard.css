@@ -426,3 +426,7 @@ td{word-break:normal;overflow-wrap:break-word}
   .student-cell-email{max-width:190px}
   .detail-grid{grid-template-columns:1fr 1fr}
 }
+
+/* v1.4: غلطات الطالب بشرحها في تفاصيل الطالب */
+.attempt-wrong{margin-top:8px}
+.attempt-wrong summary{cursor:pointer;font-weight:800}
