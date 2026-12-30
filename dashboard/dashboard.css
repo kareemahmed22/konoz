@@ -203,3 +203,18 @@ td{overflow-wrap:anywhere}
   .brand-ar{display:none}
   .theme-btn{padding:7px 7px}
 }
+
+/* v0.9: تعديل كلمات القاموس */
+#word-edits-card input,#word-edits-card select{
+  width:100%;min-height:50px;padding:11px 14px;font-size:15.5px;
+  border:1.5px solid var(--border);border-radius:13px;
+  background:var(--input-bg);color:var(--ink);font-family:inherit}
+#word-edits-card input:focus,#word-edits-card select:focus{
+  outline:2px solid var(--gold);border-color:var(--gold)}
+.word-results{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.word-result-row{display:flex;flex-direction:column;align-items:flex-start;gap:2px;
+  width:100%;text-align:right;border:1.5px solid var(--border);
+  background:var(--card);color:var(--ink);border-radius:13px;
+  padding:11px 13px;min-height:48px;font-size:15px;cursor:pointer}
+.word-result-row.selected{border-color:var(--gold);background:var(--soft)}
+.edited-tag{color:var(--gold)}

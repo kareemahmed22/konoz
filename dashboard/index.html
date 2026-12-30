@@ -32,7 +32,7 @@
   <div class="gate-card">
     <div class="brand-mark big" aria-hidden="true">K</div>
     <h1>لوحة تحكم كنوز</h1>
-    <p class="muted">الدخول للمدير بس. سجّل بحساب Google المعتمد عشان تشوف كل طالب وكوده ودرجاته وواجباته وتقدمه في محطات القاموس، وتنشر امتحانات المحطات وتتحكم في حسابه.</p>
+    <p class="muted">الدخول للمدير بس. سجّل بحساب Google المعتمد عشان تشوف كل طالب وكوده ودرجاته وواجباته وتقدمه في محطات القاموس، وتنشر امتحانات المحطات وتعدّل كلمات القاموس وتتحكم في حسابه.</p>
     <button class="btn-google" id="login-google" type="button">
       <span class="g-mark" aria-hidden="true">G</span> الدخول بحساب Google
     </button>
@@ -138,6 +138,21 @@
       <button class="btn btn-gold" id="se-save">حفظ الامتحان</button>
       <button class="btn" id="se-reset-form">امتحان جديد / تفريغ</button>
     </div>
+  </section>
+  <section class="card" id="word-edits-card" aria-label="تعديل كلمات القاموس">
+    <h2>تعديل كلمات القاموس (للمالك/المستر بس)</h2>
+    <p class="muted">لو كلمة مكتوبة غلط في الكتاب، ابحث عنها وعدّل الكلمة الإنجليزية ومعناها العربي والسياق. التعديل بيتحفظ على المنصة ويوصل لكل الطلاب عند فتح التطبيق/المزامنة من غير تحديث التطبيق، ويظهر في المحطة والقاموس والفلاش كاردز والامتحانات الذكية وكلمة اليوم، والنطق عند الطلب بيستخدم الصيغة الجديدة.</p>
+    <p class="muted small">تنبيه: تعديل كلمة في محطة طالب امتحنها خلاص ما يغيّرش نتيجته القديمة — التعديل بيبان في مذاكرته وامتحاناته الجاية بس.</p>
+    <div class="filters">
+      <input id="word-search" type="search" placeholder="ابحث بكلمة إنجليزية أو معنى عربي أو رقم محطة…"
+             aria-label="بحث عن كلمة لتعديلها">
+      <select id="word-station" aria-label="فلترة كلمات التعديل بالمحطة"></select>
+    </div>
+    <p class="muted small" id="word-count"></p>
+    <div id="word-results" class="word-results"></div>
+    <div id="word-editor"></div>
+    <h3>كلمات معدلة</h3>
+    <div id="word-edited-list"><p class="muted">جاري تحميل الكلمات المعدلة…</p></div>
   </section>
 </main>
 

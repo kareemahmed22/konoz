@@ -1,4 +1,5 @@
-// KONOZ dashboard — لوحة تحكم المدير (مستر خالد الباز / كريم).
+// KONOZ dashboard v0.9 — لوحة تحكم المدير (مستر خالد الباز / كريم):
+// طلاب + امتحانات محطات + تعديل كلمات القاموس (wordEdits، للمدير بس).
 // دخول Google، ولا يدخل إلا إيميلات المدير في config.js (adminEmails)،
 // وقواعد Firestore هي الحماية الفعلية: غير المدير لا يقرأ أي طالب.
 (function () {
@@ -235,6 +236,171 @@
     return s.station ? s : null;
   }
 
+  // ---- v0.9: تعديل كلمات القاموس للمالك/المستر بس (wordEdits) ----
+  // نفس عقد التطبيق: معرف ثابت st{محطة}-{ترتيب}، تعديل فوق نص الكتاب
+  // في Firestore wordEdits، حذف التعديل = رجوع للأصل، وكل عملية في
+  // wordEditHistory. الطالب المسجل يقرأ التعديلات بس (القواعد).
+  var WORD_EDIT_LIMITS = { word: 80, meaning: 200, extra: 400 };
+  function parseWordEditId(id) {
+    var m = /^st([1-9][0-9]?|100)-([0-9]{1,4})$/.exec(String(id || ""));
+    if (!m) return null;
+    return { id: "st" + (+m[1]) + "-" + (+m[2]),
+             station: +m[1], index: +m[2] };
+  }
+  function cleanWordText(v, max) {
+    return typeof v === "string" ? v.trim().slice(0, max) : "";
+  }
+  function sanitizeWordEdit(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    var parsed = parseWordEditId(raw.id || raw.wordId);
+    if (!parsed) return null;
+    if (raw.station != null && Math.floor(+raw.station) !== parsed.station) return null;
+    if (raw.index != null && Math.floor(+raw.index) !== parsed.index) return null;
+    var word = cleanWordText(raw.word, WORD_EDIT_LIMITS.word);
+    var meaning = cleanWordText(raw.meaning, WORD_EDIT_LIMITS.meaning);
+    if (!word || !meaning) return null;
+    return { id: parsed.id, station: parsed.station, index: parsed.index,
+      word: word, meaning: meaning,
+      extra: cleanWordText(raw.extra, WORD_EDIT_LIMITS.extra),
+      originalWord: cleanWordText(raw.originalWord, WORD_EDIT_LIMITS.word),
+      originalMeaning: cleanWordText(raw.originalMeaning, WORD_EDIT_LIMITS.meaning),
+      originalExtra: cleanWordText(raw.originalExtra, WORD_EDIT_LIMITS.extra),
+      editedBy: cleanWordText(raw.editedBy, 120).toLowerCase(),
+      createdAt: (typeof raw.createdAt === "number" && raw.createdAt > 0) ? raw.createdAt : 0,
+      updatedAt: (typeof raw.updatedAt === "number" && raw.updatedAt > 0) ? raw.updatedAt : 0 };
+  }
+  function sanitizeWordEdits(raw) {
+    var out = {};
+    (Array.isArray(raw) ? raw : []).forEach(function (e) {
+      var clean = sanitizeWordEdit(e);
+      if (clean && (!out[clean.id] || clean.updatedAt >= out[clean.id].updatedAt)) {
+        out[clean.id] = clean;
+      }
+    });
+    return out;
+  }
+  function parseWordEditDoc(doc) {
+    if (!doc || !doc.fields) return null;
+    var raw = { id: String(doc.name || "").split("/").pop() || "" };
+    Object.keys(doc.fields).forEach(function (k) {
+      raw[k] = parseValue(doc.fields[k]);
+    });
+    if (!raw.id) raw.id = raw.wordId;
+    return sanitizeWordEdit(raw);
+  }
+  // كلمات الكتالوج (data.js) + التعديلات مطبقة، بنفس معرفات التطبيق.
+  function catalogWords(catalog, edits) {
+    var clean = sanitizeWordEdits(Object.keys(edits || {}).map(function (k) {
+      return edits[k];
+    }));
+    var out = [];
+    (catalog || []).forEach(function (st) {
+      if (!Array.isArray(st.words)) return;
+      st.words.map(function (w) {
+        return Array.isArray(w)
+          ? { word: w[0] || "", meaning: w[1] || "", extra: w[2] || "" }
+          : { word: w.word || "", meaning: w.meaning || "", extra: w.extra || "" };
+      }).filter(function (w) { return w.word && w.meaning; })
+        .forEach(function (w, i) {
+          var id = "st" + st.n + "-" + i;
+          var edit = clean[id];
+          out.push({ id: id, station: st.n,
+            stationTitleAr: st.titleAr || "", stationTitleEn: st.titleEn || "",
+            word: edit ? edit.word : w.word,
+            meaning: edit ? edit.meaning : w.meaning,
+            extra: edit ? edit.extra : (w.extra || ""),
+            edited: !!edit,
+            original: edit ? { word: w.word, meaning: w.meaning, extra: w.extra || "" } : null,
+            editedBy: edit ? edit.editedBy : "",
+            editedAt: edit ? edit.updatedAt : 0 });
+        });
+    });
+    return out;
+  }
+  function searchEditableWords(words, query, station, limit) {
+    var q = normalizeAr(query || "");
+    var st = Math.floor(+station || 0);
+    var cap = Math.max(1, Math.floor(+limit || 60));
+    var out = (words || []).filter(function (w) {
+      if (st >= 1 && w.station !== st) return false;
+      if (!q) return true;
+      var o = w.original || {};
+      return normalizeAr(w.word).indexOf(q) !== -1 ||
+             normalizeAr(w.meaning).indexOf(q) !== -1 ||
+             normalizeAr(w.extra || "").indexOf(q) !== -1 ||
+             normalizeAr(o.word || "").indexOf(q) !== -1 ||
+             normalizeAr(o.meaning || "").indexOf(q) !== -1 ||
+             normalizeAr(w.stationTitleAr || "").indexOf(q) !== -1 ||
+             normalizeAr(w.stationTitleEn || "").indexOf(q) !== -1 ||
+             String(w.station) === q || w.id === q;
+    });
+    return { total: out.length, words: out.slice(0, cap) };
+  }
+  function validateWordEdit(input) {
+    input = input || {};
+    var parsed = parseWordEditId(input.id || input.wordId);
+    if (!parsed) return { ok: false, error: "معرف الكلمة مش سليم." };
+    var word = String(input.word || "").trim();
+    var meaning = String(input.meaning || "").trim();
+    var extra = String(input.extra || "").trim();
+    if (!word) return { ok: false, field: "word",
+      error: "اكتب الكلمة الإنجليزية، ما تسيبهاش فاضية." };
+    if (word.length > WORD_EDIT_LIMITS.word) return { ok: false, field: "word",
+      error: "الكلمة الإنجليزية طويلة قوي (أقصى حد " + WORD_EDIT_LIMITS.word + " حرف)." };
+    if (!meaning) return { ok: false, field: "meaning",
+      error: "اكتب المعنى العربي، ما تسيبوش فاضي." };
+    if (meaning.length > WORD_EDIT_LIMITS.meaning) return { ok: false, field: "meaning",
+      error: "المعنى طويل قوي (أقصى حد " + WORD_EDIT_LIMITS.meaning + " حرف)." };
+    if (extra.length > WORD_EDIT_LIMITS.extra) return { ok: false, field: "extra",
+      error: "السياق/الملحوظة طويلة قوي (أقصى حد " + WORD_EDIT_LIMITS.extra + " حرف)." };
+    var original = input.original || {};
+    var oWord = String(input.originalWord || original.word || "").trim();
+    var oMeaning = String(input.originalMeaning || original.meaning || "").trim();
+    var oExtra = String(input.originalExtra || original.extra || "").trim();
+    if (oWord && word === oWord && meaning === oMeaning && extra === oExtra) {
+      return { ok: false, error: "ده نفس نص الكتاب بالظبط، مفيش تغيير يتحفظ. " +
+        "لو عايز ترجع للأصل احذف التعديل." };
+    }
+    return { ok: true, error: "", edit: {
+      id: parsed.id, station: parsed.station, index: parsed.index,
+      word: word, meaning: meaning, extra: extra,
+      originalWord: oWord, originalMeaning: oMeaning, originalExtra: oExtra } };
+  }
+  function wordEditFields(edit, adminEmail, now) {
+    var clean = sanitizeWordEdit(edit) || {};
+    var at = (typeof now === "number" && now > 0) ? now : Date.now();
+    return {
+      wordId: fsValue(clean.id || ""), station: fsValue(clean.station || 0),
+      index: fsValue(clean.index || 0), word: fsValue(clean.word || ""),
+      meaning: fsValue(clean.meaning || ""), extra: fsValue(clean.extra || ""),
+      originalWord: fsValue(clean.originalWord || ""),
+      originalMeaning: fsValue(clean.originalMeaning || ""),
+      originalExtra: fsValue(clean.originalExtra || ""),
+      editedBy: fsValue(String(adminEmail || clean.editedBy || "").trim().toLowerCase()),
+      createdAt: { timestampValue: new Date(clean.createdAt || at).toISOString() },
+      updatedAt: { timestampValue: new Date(at).toISOString() }
+    };
+  }
+  function wordEditHistoryFields(entry, adminEmail, now) {
+    entry = entry || {};
+    var before = entry.before || {}, after = entry.after || {};
+    var at = (typeof now === "number" && now > 0) ? now : Date.now();
+    return {
+      wordId: fsValue(String(entry.wordId || entry.id || "")),
+      station: fsValue(Math.floor(+entry.station || 0)),
+      action: fsValue(entry.action === "revert" ? "revert"
+        : entry.action === "update" ? "update" : "create"),
+      beforeWord: fsValue(cleanWordText(before.word, WORD_EDIT_LIMITS.word)),
+      beforeMeaning: fsValue(cleanWordText(before.meaning, WORD_EDIT_LIMITS.meaning)),
+      beforeExtra: fsValue(cleanWordText(before.extra, WORD_EDIT_LIMITS.extra)),
+      afterWord: fsValue(cleanWordText(after.word, WORD_EDIT_LIMITS.word)),
+      afterMeaning: fsValue(cleanWordText(after.meaning, WORD_EDIT_LIMITS.meaning)),
+      afterExtra: fsValue(cleanWordText(after.extra, WORD_EDIT_LIMITS.extra)),
+      editedBy: fsValue(String(adminEmail || "").trim().toLowerCase()),
+      at: { timestampValue: new Date(at).toISOString() }
+    };
+  }
+
   var Pure = { STAGES: STAGES, GOVERNORATES: GOVERNORATES,
     stageLabel: stageLabel, normalizeCode: normalizeCode,
     adminEmails: adminEmails, isAdminEmail: isAdminEmail,
@@ -244,7 +410,13 @@
     parseManualQuestions: parseManualQuestions,
     manualQuestionsToText: manualQuestionsToText,
     fsValue: fsValue, teacherExamFields: teacherExamFields,
-    parseTeacherExamDoc: parseTeacherExamDoc };
+    parseTeacherExamDoc: parseTeacherExamDoc,
+    WORD_EDIT_LIMITS: WORD_EDIT_LIMITS, parseWordEditId: parseWordEditId,
+    sanitizeWordEdit: sanitizeWordEdit, sanitizeWordEdits: sanitizeWordEdits,
+    parseWordEditDoc: parseWordEditDoc, catalogWords: catalogWords,
+    searchEditableWords: searchEditableWords,
+    validateWordEdit: validateWordEdit, wordEditFields: wordEditFields,
+    wordEditHistoryFields: wordEditHistoryFields };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = Pure;
     return;
@@ -821,12 +993,9 @@
   }
   function seStationWords() {
     var n = +$("#se-station").value || 1;
-    var found = null;
-    stationCatalog().forEach(function (st) { if (st.n === n) found = st; });
-    if (!found || !Array.isArray(found.words)) return [];
-    return found.words.map(function (w) {
-      return Array.isArray(w) ? { word: w[0], meaning: w[1] }
-                              : { word: w.word, meaning: w.meaning };
+    // كلمات الامتحان بصيغتها المعدّلة لو المستر عدّلها.
+    return catalogWords(stationCatalog(), wordEdits).filter(function (w) {
+      return w.station === n;
     });
   }
   function renderSeWords() {
@@ -967,6 +1136,262 @@
         return loadStationExams();
       }).catch(function () { toast("معرفناش نحذف الامتحان. جرّب تاني."); });
   }
+  // ---- v0.9: تعديل كلمات القاموس (للمالك/المستر بس) ----
+  var wordEdits = {};
+  var wordEditsError = "";
+  var selectedWordId = "";
+  var wordEditorNonce = 0;
+  function allCatalogWords() { return catalogWords(stationCatalog(), wordEdits); }
+  function wordById(id) {
+    var found = null;
+    allCatalogWords().forEach(function (w) { if (w.id === id) found = w; });
+    return found;
+  }
+  function loadWordEdits() {
+    var all = [];
+    function page(token) {
+      var url = "/wordEdits?pageSize=1000" +
+        (token ? "&pageToken=" + encodeURIComponent(token) : "");
+      return fsFetch(url).then(function (r) {
+        if (!r.ok) throw new Error("http " + r.status);
+        return r.json();
+      }).then(function (data) {
+        (data.documents || []).forEach(function (doc) {
+          var edit = parseWordEditDoc(doc);
+          if (edit) all.push(edit);
+        });
+        if (data.nextPageToken) return page(data.nextPageToken);
+        return all;
+      });
+    }
+    return page("").then(function (list) {
+      wordEdits = sanitizeWordEdits(list);
+      wordEditsError = "";
+      renderWordPanel();
+      renderSeWords();
+    }).catch(function (err) {
+      wordEditsError = err && /http 403/.test(err.message)
+        ? "تعديلات الكلمات مش متاحة لسه: انشر قواعد Firestore الجديدة (مجموعة wordEdits) الأول، وبعدها حدّث البيانات."
+        : "معرفناش نحمّل تعديلات الكلمات من المنصة. جرّب تحديث البيانات.";
+      renderWordPanel();
+    });
+  }
+  function wordRowHtml(w) {
+    return '<button type="button" class="word-result-row' +
+      (selectedWordId === w.id ? " selected" : "") +
+      '" data-word-edit="' + esc(w.id) + '">' +
+      '<span><span class="ltr"><strong>' + esc(w.word) + "</strong></span> · " +
+      esc(w.meaning) +
+      (w.extra ? ' <span class="muted small">(' + esc(w.extra) + ")</span>" : "") +
+      '</span><span class="muted small">المحطة ' + w.station + " — " +
+      esc(w.stationTitleAr) +
+      (w.edited ? ' · <strong class="edited-tag">معدّلة</strong>' : "") +
+      "</span></button>";
+  }
+  function bindWordRows(container) {
+    if (!container) return;
+    container.querySelectorAll("[data-word-edit]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        selectedWordId = b.getAttribute("data-word-edit");
+        wordEditorNonce++;
+        renderWordPanel();
+        var ed = $("#word-editor");
+        if (ed && ed.scrollIntoView) ed.scrollIntoView({ behavior: "smooth" });
+      });
+    });
+    container.querySelectorAll("[data-word-revert]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        revertWord(b.getAttribute("data-word-revert"));
+      });
+    });
+  }
+  function renderWordPanel() {
+    var results = $("#word-results");
+    if (!results) return;
+    var words = allCatalogWords();
+    var query = $("#word-search").value.trim();
+    var station = $("#word-station").value;
+    var count = $("#word-count");
+    if (!query && station === "all") {
+      count.textContent = "ابحث بكلمة إنجليزية أو معنى عربي أو اختر محطة، من " +
+        words.length + " كلمة في 100 محطة.";
+      results.innerHTML = "";
+    } else {
+      var found = searchEditableWords(words, query,
+        station === "all" ? 0 : +station, 60);
+      count.textContent = found.total
+        ? "لقينا " + found.total + " كلمة مطابقة" +
+          (found.total > found.words.length
+            ? " — باين أول " + found.words.length + "، ضيّق البحث أو المحطة."
+            : ". دوس على الكلمة عشان تعدّلها.")
+        : "مفيش كلمات مطابقة. جرّب كلمة تانية أو محطة تانية.";
+      results.innerHTML = found.words.map(wordRowHtml).join("");
+      bindWordRows(results);
+    }
+    var list = $("#word-edited-list");
+    var edits = Object.keys(wordEdits).map(function (k) { return wordEdits[k]; })
+      .sort(function (a, b) { return a.station - b.station || a.index - b.index; });
+    list.innerHTML = (wordEditsError
+      ? '<p class="form-error">' + esc(wordEditsError) + "</p>" : "") +
+      (edits.length ? edits.map(function (e) {
+        var w = wordById(e.id);
+        return '<div class="station-exam-row"><div>' +
+          '<span class="ltr"><strong>' + esc(e.word) + "</strong></span> · " +
+          esc(e.meaning) +
+          (e.extra ? ' <span class="muted small">(' + esc(e.extra) + ")</span>" : "") +
+          '<div class="muted small">المحطة ' + e.station +
+          (w ? " — " + esc(w.stationTitleAr) : "") +
+          ' · الأصل: <span class="ltr">' + esc(e.originalWord) + "</span> · " +
+          esc(e.originalMeaning) +
+          (e.editedBy ? " · عدّلها " + esc(e.editedBy) : "") +
+          (e.updatedAt ? " · " + esc(fmtDate(e.updatedAt)) : "") +
+          '</div></div><div class="actions">' +
+          '<button class="btn" data-word-edit="' + esc(e.id) + '">تعديل</button>' +
+          '<button class="btn btn-danger" data-word-revert="' + esc(e.id) +
+          '">رجوع للأصل</button></div></div>';
+      }).join("")
+      : '<p class="muted">لسه مفيش كلمات معدّلة. أي تعديل تحفظه هيظهر هنا وتقدر ترجع عنه.</p>');
+    bindWordRows(list);
+    renderWordEditor();
+  }
+  function renderWordEditor() {
+    var box = $("#word-editor");
+    if (!box) return;
+    var w = selectedWordId ? wordById(selectedWordId) : null;
+    if (!w) { box.innerHTML = ""; box.removeAttribute("data-editor-key"); return; }
+    var key = w.id + ":" + wordEditorNonce;
+    if (box.getAttribute("data-editor-key") === key) return;
+    box.setAttribute("data-editor-key", key);
+    var original = w.original || { word: w.word, meaning: w.meaning, extra: w.extra || "" };
+    box.innerHTML =
+      '<h3>تعديل كلمة من المحطة ' + w.station + " — " + esc(w.stationTitleAr) + "</h3>" +
+      '<p class="muted">نص الكتاب الأصلي: <span class="ltr"><strong>' +
+      esc(original.word) + "</strong></span> · " + esc(original.meaning) +
+      (original.extra ? " (" + esc(original.extra) + ")" : "") + "</p>" +
+      (w.edited
+        ? '<p class="muted">الكلمة دي معدّلة حاليًا' +
+          (w.editedBy ? " بواسطة " + esc(w.editedBy) : "") +
+          (w.editedAt ? " · " + esc(fmtDate(w.editedAt)) : "") +
+          ". الحفظ هيحدّث التعديل، و«رجوع للأصل» هيحذفه ويرجع نص الكتاب.</p>"
+        : "") +
+      '<div class="exam-form-grid"><div>' +
+      '<label class="field-label" for="word-en">الكلمة الإنجليزية</label>' +
+      '<input id="word-en" type="text" dir="ltr" value="' + esc(w.word) + '"></div><div>' +
+      '<label class="field-label" for="word-ar">المعنى العربي</label>' +
+      '<input id="word-ar" type="text" value="' + esc(w.meaning) + '"></div><div>' +
+      '<label class="field-label" for="word-extra">السياق / ملحوظة (extra)</label>' +
+      '<input id="word-extra" type="text" dir="auto" value="' + esc(w.extra || "") + '"></div></div>' +
+      '<p class="form-error" id="word-error" role="alert" hidden></p>' +
+      '<div class="actions">' +
+      '<button class="btn btn-gold" id="word-save">حفظ التعديل لكل الطلاب</button>' +
+      (w.edited ? '<button class="btn btn-danger" id="word-revert">رجوع للأصل</button>' : "") +
+      '<button class="btn" id="word-close">إغلاق</button></div>' +
+      '<p class="muted small">التعديل يوصل للطلاب عند فتح التطبيق/المزامنة ' +
+      "ويظهر في المحطة والقاموس والفلاش كاردز والامتحانات الذكية وكلمة اليوم، " +
+      "والنطق عند الطلب هيستخدم الصيغة الجديدة. تعديل كلمة في محطة طالب " +
+      "امتحنها خلاص ما يغيّرش نتيجته القديمة.</p>";
+    $("#word-save").addEventListener("click", saveWord);
+    var revert = $("#word-revert");
+    if (revert) revert.addEventListener("click", function () { revertWord(w.id); });
+    $("#word-close").addEventListener("click", function () {
+      selectedWordId = "";
+      renderWordPanel();
+    });
+  }
+  function wordHistory(entry) {
+    return fsFetch("/wordEditHistory", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: wordEditHistoryFields(
+        entry, authUser ? authUser.email : "") })
+    }).then(function (r) {
+      if (!r.ok) throw new Error("http " + r.status);
+      return true;
+    });
+  }
+  function saveWord() {
+    var w = wordById(selectedWordId);
+    var err = $("#word-error");
+    if (!w || !err) return;
+    var original = w.original || { word: w.word, meaning: w.meaning, extra: w.extra || "" };
+    var v = validateWordEdit({ id: w.id, word: $("#word-en").value,
+      meaning: $("#word-ar").value, extra: $("#word-extra").value,
+      original: original });
+    if (!v.ok) { err.textContent = v.error; err.hidden = false; return; }
+    err.hidden = true;
+    var before = { word: w.word, meaning: w.meaning, extra: w.extra || "" };
+    var existing = wordEdits[w.id];
+    var now = Date.now();
+    var edit = Object.assign({}, v.edit, {
+      editedBy: authUser ? authUser.email : "",
+      createdAt: existing && existing.createdAt ? existing.createdAt : now,
+      updatedAt: now });
+    fsFetch("/wordEdits/" + encodeURIComponent(w.id), {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: wordEditFields(edit, edit.editedBy, now) })
+    }).then(function (r) {
+      if (!r.ok) throw new Error("http " + r.status);
+      return wordHistory({ wordId: w.id, station: w.station,
+        action: existing ? "update" : "create", before: before,
+        after: { word: edit.word, meaning: edit.meaning, extra: edit.extra } })
+        .catch(function () { return false; });
+    }).then(function (historyOk) {
+      wordEdits[w.id] = edit;
+      wordEditsError = "";
+      wordEditorNonce++;
+      renderWordPanel();
+      renderSeWords();
+      toast(historyOk
+        ? "اتحفظ تعديل «" + edit.word + "» وهيوصل لكل الطلاب عند الفتح/المزامنة."
+        : "اتحفظ التعديل، بس سجل التعديلات ما اتكتبش. جرّب تحديث البيانات.");
+    }).catch(function () {
+      err.textContent = "معرفناش نحفظ التعديل. اتأكد إن قواعد Firestore " +
+        "الجديدة (wordEdits) اتنشرت وإن النت شغال، وجرّب تاني.";
+      err.hidden = false;
+    });
+  }
+  function revertWord(id) {
+    var w = wordById(id);
+    var existing = wordEdits[id];
+    if (!w || !existing) return;
+    var original = w.original || { word: existing.originalWord,
+      meaning: existing.originalMeaning, extra: existing.originalExtra };
+    if (!window.confirm("رجوع كلمة «" + existing.word + "» لنص الكتاب الأصلي «" +
+        original.word + "»؟ التعديل هيتحذف ويوصل التراجع لكل الطلاب عند الفتح/المزامنة.")) {
+      return;
+    }
+    var before = { word: existing.word, meaning: existing.meaning,
+                   extra: existing.extra || "" };
+    fsFetch("/wordEdits/" + encodeURIComponent(id), { method: "DELETE" })
+      .then(function (r) {
+        if (!r.ok) throw new Error("http " + r.status);
+        return wordHistory({ wordId: id, station: existing.station,
+          action: "revert", before: before, after: original })
+          .catch(function () { return false; });
+      }).then(function (historyOk) {
+        delete wordEdits[id];
+        wordEditorNonce++;
+        renderWordPanel();
+        renderSeWords();
+        toast(historyOk
+          ? "رجعت الكلمة لنص الكتاب الأصلي «" + original.word + "»."
+          : "رجعت الكلمة للأصل، بس سجل التراجع ما اتكتبش.");
+      }).catch(function () {
+        toast("معرفناش نرجع بالكلمة للأصل. اتأكد من النت وقواعد wordEdits وجرّب تاني.");
+      });
+  }
+  function initWordEditor() {
+    var sel = $("#word-station");
+    if (!sel) return;
+    sel.innerHTML = '<option value="all">كل المحطات</option>' +
+      stationCatalog().map(function (st) {
+        return '<option value="' + st.n + '">المحطة ' + st.n + " — " +
+          esc(st.titleAr) + "</option>";
+      }).join("");
+    $("#word-search").addEventListener("input", renderWordPanel);
+    sel.addEventListener("change", renderWordPanel);
+    renderWordPanel();
+  }
+
   function initStationExamEditor() {
     var sel = $("#se-station");
     if (!sel) return;
@@ -1010,9 +1435,10 @@
     toast("اتصدّر " + list.length + " طالب في ملف CSV.");
   });
   $("#refresh").addEventListener("click", function () {
-    loadStudents(); loadStationExams();
+    loadStudents(); loadStationExams(); loadWordEdits();
   });
   initStationExamEditor();
+  initWordEditor();
 
   // تسجيل دخول المدير بجوجل
   function loadScript(src) {
@@ -1063,6 +1489,7 @@
     $("#app").hidden = false;
     loadStudents();
     loadStationExams();
+    loadWordEdits();
   }
   function handleUser(user) {
     if (!user) return;
