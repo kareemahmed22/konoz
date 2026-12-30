@@ -1,4 +1,4 @@
-// KONOZ v0.2 — واجهة التطبيق. محتوى عينة، بيانات محلية فقط.
+// KONOZ v0.2.1 — واجهة التطبيق. محتوى عينة، بيانات محلية فقط.
 // نطق الكلمات تسجيلات بشرية مضمّنة (audio/)، لا نطق جهاز ولا صوت مولّد.
 (function () {
   "use strict";
@@ -725,7 +725,7 @@
       return '<div class="attribution-row"><span class="en">' + esc(w.word) + "</span>" +
         '<span class="by">' + esc(w.audioBy || "") + " · " + esc(w.audioLicense || "") + "</span></div>";
     }).join("");
-    var v = "0.2";
+    var v = "0.2.1";
     if (window.KonozAndroid && typeof window.KonozAndroid.getVersionName === "function") {
       try { v = window.KonozAndroid.getVersionName() || v; } catch (e) { /* الافتراضي */ }
     }
@@ -782,7 +782,7 @@
   });
 
   // ---- التحديث داخل التطبيق (أندرويد عبر الجسر، آيفون PWA عبر Service Worker) ----
-  var CURRENT_VERSION_CODE = 2;
+  var CURRENT_VERSION_CODE = 3;
   var updateInfo = null;      // {version, versionCode, notes, sha256}
   var updateState = "none";   // none | available | downloading | ready | pwa
   function seenUpdateVc() {
@@ -922,8 +922,9 @@
         }
       } catch (e) { /* تجاهل */ }
     }
-    checkForUpdate(false);
+    try { checkForUpdate(false); } catch (e) { /* فحص التحديث لا يمنع الفتح */ }
   })();
 
-  route();
+  // الواجهة تظهر حتى لو أي مكوّن جانبي فشل قبلها.
+  try { route(); } catch (e) { show("home"); }
 })();
