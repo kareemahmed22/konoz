@@ -1,4 +1,6 @@
-// KONOZ dashboard v1.0 — لوحة تحكم المدير (مستر خالد الباز / كريم):
+// KONOZ dashboard v2.3 — لوحة تحكم المدير (مستر خالد الباز / كريم):
+// إظهار مجدول/يدوي لامتحان المستر (المخفي ينزّل مشفرًا لأجهزة
+// الطلاب ويظهر في وقته حتى أوفلاين) + وسم التسليم القسري/الأوفلاين.
 // طلاب مرتبين + امتحانات موجهة لمراحل + إشعارات إكمال + تعديل كلمات.
 // دخول Google، ولا يدخل إلا إيميلات المدير في config.js (adminEmails)،
 // وقواعد Firestore هي الحماية الفعلية: غير المدير لا يقرأ أي طالب.
@@ -217,6 +219,7 @@
       durationMin: fsValue(exam.durationMin),
       passPercent: fsValue(exam.passPercent),
       published: fsValue(exam.published === true),
+      manualHidden: fsValue(exam.manualHidden === true),
       targetStages: fsValue(sanitizeTargetStages(exam.targetStages)),
       completionPercent: fsValue(
         sanitizeCompletionPercent(exam.completionPercent)),
@@ -234,6 +237,128 @@
       fields.publishedAt = {
         timestampValue: new Date(publishedAt).toISOString() };
     }
+    if (typeof exam.revealAt === "number" && exam.revealAt > 0) {
+      fields.revealAt = {
+        timestampValue: new Date(exam.revealAt).toISOString() };
+    }
+    return fields;
+  }
+  // ---- v2.3: إظهار مجدول/يدوي + نسخة مشفرة (نفس عقد التطبيق) ----
+  // بصراحة: مفتاح الفك على جهاز الطالب بضرورة الظهور الأوفلاين،
+  // فالتشفير يمنع القراءة العادية/المباشرة قبل الوقت (القواعد
+  // تمنع النص الصريح) مش سرية مطلقة ضد استخراج المفتاح.
+  function examRevealed(exam, now) {
+    if (!exam || exam.published !== true) return false;
+    if (exam.manualHidden === true) return false;
+    var at = (typeof now === "number" && now > 0) ? now : Date.now();
+    return !(typeof exam.revealAt === "number" && exam.revealAt > at);
+  }
+  function examRevealLabel(exam, now) {
+    if (!exam || exam.published !== true) return "مسودة (مش منشور)";
+    if (exam.manualHidden === true) {
+      return "مخفي عن الطلبة — هيظهر لما تدوس «إظهار دلوقتي»";
+    }
+    var at = (typeof now === "number" && now > 0) ? now : Date.now();
+    if (typeof exam.revealAt === "number" && exam.revealAt > at) {
+      return "مخفي — هيظهر للطلبة " +
+        new Date(exam.revealAt).toLocaleString("ar-EG",
+          { day: "numeric", month: "long", hour: "numeric",
+            minute: "2-digit" });
+    }
+    return "ظاهر للطلبة ✓";
+  }
+  function attemptSubmitLabel(a) {
+    if (!a) return "";
+    var parts = [];
+    if (a.forcedSubmit === true || a.submitReason === "exit") {
+      parts.push("تسليم قسري — خرج من التطبيق" +
+        (a.awayMs ? " " + Math.round(a.awayMs / 1000) + " ثانية" : ""));
+    } else if (a.submitReason === "timeout") {
+      parts.push("اتسلّم لما الوقت خلص");
+    }
+    if (a.submittedOffline === true) parts.push("اتسلّم أوفلاين");
+    return parts.join(" · ");
+  }
+  var SEAL_SECRET = "konoz-sealed-exam-v23::elbaz::offline-reveal";
+  function sealCrypto() {
+    var c = (typeof crypto !== "undefined") ? crypto : null;
+    return (c && c.subtle && typeof TextEncoder !== "undefined")
+      ? c : null;
+  }
+  function bytesToB64(bytes) {
+    var bin = "";
+    for (var i = 0; i < bytes.length; i += 8192) {
+      bin += String.fromCharCode.apply(null,
+        Array.prototype.slice.call(bytes.subarray(i, i + 8192)));
+    }
+    return btoa(bin);
+  }
+  function sealTeacherExam(exam) {
+    var c = sealCrypto();
+    if (!exam || !c) return Promise.reject(new Error("no-webcrypto"));
+    var clean = {
+      id: exam.id || ("station-" + exam.station),
+      station: Math.floor(+exam.station || 0),
+      title: String(exam.title || "").slice(0, 120),
+      mode: exam.mode === "manual" ? "manual" : "words",
+      wordKeys: Array.isArray(exam.wordKeys) ? exam.wordKeys : [],
+      questions: Array.isArray(exam.questions) ? exam.questions : [],
+      questionCount: Math.max(1, Math.min(60,
+        Math.floor(+exam.questionCount || 20))),
+      durationMin: Math.max(1, Math.min(180,
+        Math.floor(+exam.durationMin || 15))),
+      passPercent: Math.max(1, Math.min(100,
+        Math.floor(+exam.passPercent || 70))),
+      targetStages: sanitizeTargetStages(exam.targetStages),
+      completionPercent: sanitizeCompletionPercent(
+        exam.completionPercent),
+      publishedAt: +exam.publishedAt || 0,
+      published: exam.published === true,
+      revealAt: +exam.revealAt || 0,
+      manualHidden: exam.manualHidden === true,
+      updatedAt: Date.now(), updatedBy: exam.updatedBy || ""
+    };
+    var iv = new Uint8Array(12);
+    c.getRandomValues(iv);
+    return c.subtle.digest("SHA-256",
+      new TextEncoder().encode(
+        SEAL_SECRET + "::station-" + clean.station))
+      .then(function (hash) {
+        return c.subtle.importKey("raw", hash,
+          { name: "AES-GCM" }, false, ["encrypt"]);
+      }).then(function (key) {
+        return c.subtle.encrypt({ name: "AES-GCM", iv: iv }, key,
+          new TextEncoder().encode(JSON.stringify(clean)));
+      }).then(function (buf) {
+        return { station: clean.station, alg: "AES-GCM-256",
+          cipher: bytesToB64(new Uint8Array(buf)),
+          iv: bytesToB64(iv), published: clean.published,
+          revealAt: clean.revealAt, manualHidden: clean.manualHidden,
+          targetStages: clean.targetStages,
+          publishedAt: clean.publishedAt, updatedAt: Date.now(),
+          updatedBy: clean.updatedBy };
+      });
+  }
+  function sealedExamFields(sealed, adminEmail) {
+    var fields = {
+      station: fsValue(sealed.station || 0),
+      alg: fsValue("AES-GCM-256"),
+      cipher: fsValue(sealed.cipher || ""),
+      iv: fsValue(sealed.iv || ""),
+      published: fsValue(sealed.published === true),
+      manualHidden: fsValue(sealed.manualHidden === true),
+      targetStages: fsValue(sanitizeTargetStages(sealed.targetStages)),
+      updatedBy: fsValue(adminEmail || sealed.updatedBy || ""),
+      updatedAt: { timestampValue: new Date().toISOString() }
+    };
+    if (sealed.revealAt > 0) {
+      fields.revealAt = {
+        timestampValue: new Date(sealed.revealAt).toISOString() };
+    }
+    if (sealed.publishedAt > 0) {
+      fields.publishedAt = {
+        timestampValue: new Date(sealed.publishedAt).toISOString() };
+    }
     return fields;
   }
   function parseTeacherExamDoc(doc) {
@@ -248,6 +373,9 @@
     s.publishedAt = (typeof s.publishedAt === "number" && s.publishedAt > 0)
       ? s.publishedAt : 0;
     s.published = s.published === true;
+    s.revealAt = (typeof s.revealAt === "number" && s.revealAt > 0)
+      ? s.revealAt : 0;
+    s.manualHidden = s.manualHidden === true;
     return s;
   }
 
@@ -444,8 +572,8 @@
   }
   // الامتحان المنشور يبان بس لطالب مرحلته مستهدفة؛ غير المستهدف ما
   // يشوفوش ولا يدخله (وبياخد الامتحان الذكي مكانه في المحطة).
-  function examVisibleToStage(exam, stage) {
-    if (!exam || exam.published !== true) return false;
+  function examVisibleToStage(exam, stage, now) {
+    if (!examRevealed(exam, now)) return false;
     var targets = examTargetStages(exam);
     return !targets.length || targets.indexOf(stage) !== -1;
   }
@@ -482,7 +610,10 @@
         ? raw.homeworkId.slice(0, 80) : "",
       createdAt: (typeof raw.createdAt === "number" && raw.createdAt > 0)
         ? raw.createdAt : 0,
-      createdBy: typeof raw.createdBy === "string" ? raw.createdBy : "" };
+      createdBy: typeof raw.createdBy === "string" ? raw.createdBy : "",
+      revealAt: (typeof raw.revealAt === "number" && raw.revealAt > 0)
+        ? raw.revealAt : 0,
+      manualHidden: raw.manualHidden === true };
   }
   function sanitizeAnnouncements(raw) {
     var seen = {}, out = [];
@@ -502,12 +633,18 @@
     return sanitizeAnnouncement(raw);
   }
   function announcementFields(a, adminEmail) {
-    return { type: fsValue(a.type), title: fsValue(a.title),
+    var fields = { type: fsValue(a.type), title: fsValue(a.title),
       body: fsValue(a.body), targetStages: fsValue(a.targetStages),
       station: fsValue(a.station), homeworkId: fsValue(a.homeworkId),
       createdAt: { timestampValue: new Date(a.createdAt || Date.now())
         .toISOString() },
-      createdBy: fsValue(adminEmail || a.createdBy || "") };
+      createdBy: fsValue(adminEmail || a.createdBy || ""),
+      manualHidden: fsValue(a.manualHidden === true) };
+    if (a.revealAt > 0) {
+      fields.revealAt = {
+        timestampValue: new Date(a.revealAt).toISOString() };
+    }
+    return fields;
   }
   function examAnnouncement(exam) {
     if (!exam || exam.published !== true) return null;
@@ -516,13 +653,17 @@
     var publishedAt = (typeof exam.publishedAt === "number" &&
       exam.publishedAt > 0) ? Math.floor(exam.publishedAt) : 0;
     if (!publishedAt) return null;
+    var hidden = !examRevealed(exam);
     return sanitizeAnnouncement({
       id: "exam-station-" + station + "-" + publishedAt, type: "exam",
-      title: exam.title || ("امتحان المستر — " + stationTitle(station)),
+      title: hidden ? "امتحان جديد من المستر"
+        : (exam.title || ("امتحان المستر — " + stationTitle(station))),
       body: "المستر نشر امتحانًا جديدًا لمرحلتك. ادخل سكشن الامتحانات وامتحن، ودرجتك وغلطاتك بشرحها هتتحفظ عندك.",
       targetStages: sanitizeTargetStages(exam.targetStages),
       station: station, homeworkId: "", createdAt: publishedAt,
-      createdBy: exam.updatedBy || "" });
+      createdBy: exam.updatedBy || "",
+      revealAt: +exam.revealAt || 0,
+      manualHidden: exam.manualHidden === true });
   }
   function round1(n) { return Math.round((+n || 0) * 10) / 10; }
   // درجة الطالب للترتيب العام: متوسط أفضل نسبة في كل محطة امتحنها
@@ -640,6 +781,12 @@
         percent: (typeof a.percent === "number")
           ? a.percent : percentOf(+a.score || 0, +a.total),
         passed: a.passed === true, at: +a.at || 0,
+        forcedSubmit: a.forcedSubmit === true ||
+          a.submitReason === "exit",
+        submitReason: typeof a.submitReason === "string"
+          ? a.submitReason : "",
+        awayMs: Math.max(0, Math.floor(+a.awayMs || 0)),
+        submittedOffline: a.submittedOffline === true,
         attemptNo: Math.max(1, Math.floor(+a.attemptNo || 1)) };
     }).sort(function (a, b) { return a.at - b.at; });
   }
@@ -748,7 +895,7 @@
     var seen = {};
     (opts.seenAttemptKeys || []).forEach(function (k) { seen[k] = true; });
     var fresh = [];
-    (exams || []).filter(function (e) { return e && e.published === true; })
+    (exams || []).filter(function (e) { return e && examRevealed(e, now); })
       .forEach(function (exam) {
         examStageProgress(students, exam,
           { excludeEmails: opts.excludeEmails }).forEach(function (p) {
@@ -841,6 +988,10 @@
     sanitizeCompletionPercent: sanitizeCompletionPercent,
     examTargetStages: examTargetStages,
     examVisibleToStage: examVisibleToStage,
+    examRevealed: examRevealed, examRevealLabel: examRevealLabel,
+    attemptSubmitLabel: attemptSubmitLabel,
+    sealTeacherExam: sealTeacherExam,
+    sealedExamFields: sealedExamFields,
     targetStagesLabel: targetStagesLabel,
     nextPublishedAt: nextPublishedAt,
     sanitizeAnnouncement: sanitizeAnnouncement,
@@ -1687,7 +1838,11 @@
           " · محاولة " + (a.attemptNo || 1) + "</td><td>" +
           (a.score || 0) + " من " + (a.total || 0) + " (" +
           (a.percent || 0) + "٪)</td><td>" +
-          (a.passed ? "ناجح ✓" : "راسب") + "</td><td>" +
+          (a.passed ? "ناجح ✓" : "راسب") +
+          (attemptSubmitLabel(a)
+            ? '<div class="muted small">' +
+              esc(attemptSubmitLabel(a)) + "</div>" : "") +
+          "</td><td>" +
           esc((a.wrongWords || []).join("، ") || "—") +
           ((a.wrongDetails || []).length
             ? '<details class="attempt-wrong"><summary>الغلطات بشرحها (' +
@@ -1877,14 +2032,16 @@
         clean, authUser ? authUser.email : "") })
     }).then(function (r) {
       if (!r.ok) throw new Error("http " + r.status);
-      announcements = sanitizeAnnouncements([clean].concat(announcements));
+      announcements = sanitizeAnnouncements([clean].concat(
+        announcements.filter(function (a) { return a.id !== clean.id; })));
       renderAnnouncements();
       return true;
     });
   }
-  function announceExam(exam) {
+  function announceExam(exam, force) {
     var ann = examAnnouncement(exam);
-    if (!ann || announcements.some(function (a) { return a.id === ann.id; })) {
+    if (!ann || (!force &&
+        announcements.some(function (a) { return a.id === ann.id; }))) {
       return Promise.resolve(false);
     }
     return publishAnnouncement(ann).catch(function () { return false; });
@@ -2022,12 +2179,15 @@
         (e.passPercent || 70) + "٪ · موجه لـ: <strong>" +
         esc(targetStagesLabel(e)) + "</strong> · إشعار الإكمال عند " +
         (e.completionPercent || 100) + "٪ · " +
-        (e.published ? "منشور للطلاب ✓" : "مسودة (مش منشور)") +
+        esc(examRevealLabel(e)) +
         (e.updatedBy ? " · آخر تعديل: " + esc(e.updatedBy) : "") +
         "</div>" + examProgressHtml(e) +
         '</div><div class="actions">' +
         '<button class="btn" data-se-results="' + e.station +
         '">النتائج مرتبة</button>' +
+        (e.published && !examRevealed(e)
+          ? '<button class="btn" data-se-reveal="' + e.station +
+            '">إظهار دلوقتي</button>' : "") +
         '<button class="btn" data-se-edit="' + e.station + '">تعديل</button>' +
         '<button class="btn btn-danger" data-se-delete="' + e.station +
         '">حذف</button></div></div>';
@@ -2041,6 +2201,11 @@
     el.querySelectorAll("[data-se-edit]").forEach(function (b) {
       b.addEventListener("click", function () {
         editStationExam(+b.getAttribute("data-se-edit"));
+      });
+    });
+    el.querySelectorAll("[data-se-reveal]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        revealStationExamNow(+b.getAttribute("data-se-reveal"));
       });
     });
     el.querySelectorAll("[data-se-delete]").forEach(function (b) {
@@ -2111,6 +2276,9 @@
     $("#se-manual").value = "";
     $("#se-word-search").value = "";
     $("#se-published").checked = true;
+    if ($("#se-reveal-mode")) $("#se-reveal-mode").value = "now";
+    if ($("#se-reveal-at")) $("#se-reveal-at").value = "";
+    renderRevealMode();
     $("#se-error").hidden = true;
     $("#station-exam-form-title").textContent = "امتحان محطة جديد";
     renderSeTargets();
@@ -2129,6 +2297,14 @@
     seTargets = examTargetStages(exam);
     $("#se-completion").value = exam.completionPercent || 100;
     $("#se-published").checked = exam.published === true;
+    if ($("#se-reveal-mode")) {
+      $("#se-reveal-mode").value = revealModeOf(exam);
+    }
+    if ($("#se-reveal-at")) {
+      $("#se-reveal-at").value = exam.revealAt
+        ? toLocalInputValue(exam.revealAt) : "";
+    }
+    renderRevealMode();
     sePickedWords = {};
     (exam.wordKeys || []).forEach(function (k) {
       sePickedWords[String(k).toLowerCase()] = true;
@@ -2139,6 +2315,87 @@
     renderSeTargets();
     renderSeMode();
     $("#station-exams-card").scrollIntoView({ behavior: "smooth" });
+  }
+  function toLocalInputValue(ms) {
+    var d = new Date(ms);
+    function pad(n) { return (n < 10 ? "0" : "") + n; }
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" +
+      pad(d.getDate()) + "T" + pad(d.getHours()) + ":" +
+      pad(d.getMinutes());
+  }
+  function revealModeOf(exam) {
+    if (!exam || !exam.published) return "now";
+    if (exam.manualHidden) return "manual";
+    if (exam.revealAt && exam.revealAt > Date.now()) return "scheduled";
+    return "now";
+  }
+  function renderRevealMode() {
+    var modeEl = $("#se-reveal-mode");
+    if (!modeEl) return;
+    var mode = modeEl.value;
+    var atBox = $("#se-reveal-at-box");
+    if (atBox) atBox.hidden = mode !== "scheduled";
+    var note = $("#se-reveal-note");
+    if (note) {
+      note.textContent = mode === "scheduled"
+        ? "الامتحان هينزّل مشفرًا على أجهزة الطلاب المستهدفين أول ما " +
+          "يفتحوا بنت، ومش هيبان لهم إلا في الوقت ده — وهيظهر " +
+          "تلقائيًا في وقته حتى من غير نت."
+        : mode === "manual"
+          ? "الامتحان هينزّل مشفرًا ومخفيًا، ومش هيبان إلا لما تدوس " +
+            "«إظهار دلوقتي». الإظهار اليدوي يوصل للطالب أول ما يفتح " +
+            "بنت بعدها (الظهور الأوفلاين المضمون للوقت المحدد بس)."
+          : "الامتحان هيبان للطلاب المستهدفين على طول، وبينزّل على " +
+            "أجهزتهم أول ما يفتحوا بنت عشان يمتحنوا أوفلاين بعد كده.";
+    }
+  }
+  function syncSealedExam(exam) {
+    var path = "/stationExamsSealed/station-" + exam.station;
+    if (!exam.published || examRevealed(exam)) {
+      return fsFetch(path, { method: "DELETE" })
+        .catch(function () { /* مفيش نسخة مشفرة */ });
+    }
+    return sealTeacherExam(exam).then(function (sealed) {
+      return fsFetch(path, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fields: sealedExamFields(
+          sealed, authUser ? authUser.email : "") })
+      });
+    }).then(function (r) {
+      if (r && !r.ok) throw new Error("http " + r.status);
+    });
+  }
+  function revealStationExamNow(n) {
+    var exam = null;
+    stationExams.forEach(function (e) { if (e.station === n) exam = e; });
+    if (!exam) return;
+    confirmDialog({ title: "إظهار الامتحان دلوقتي؟",
+      text: "امتحان «" + (exam.title || "") + "» هيبان للطلاب " +
+        "المستهدفين أول ما يفتحوا التطبيق بنت، وهيوصلهم إشعار بيه.",
+      confirmLabel: "أيوه، اظهره دلوقتي" }).then(function (ok) {
+      if (!ok) return;
+      var revealed = Object.assign({}, exam,
+        { manualHidden: false, revealAt: Date.now(),
+          updatedBy: authUser ? authUser.email : "" });
+      fsFetch("/stationExams/station-" + n, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fields: teacherExamFields(
+          revealed, authUser ? authUser.email : "") })
+      }).then(function (r) {
+        if (!r.ok) throw new Error("http " + r.status);
+        return syncSealedExam(revealed);
+      }).then(function () {
+        return announceExam(revealed, true);
+      }).then(function () {
+        toast("ظهر امتحان " + stationTitle(n) +
+              " للطلاب المستهدفين ✓");
+        return loadStationExams();
+      }).catch(function () {
+        toast("معرفناش نظهر الامتحان. اتأكد من النت وقواعد Firestore وجرّب تاني.");
+      });
+    });
   }
   function saveStationExam() {
     var err = $("#se-error");
@@ -2177,8 +2434,22 @@
       completionPercent: sanitizeCompletionPercent(
         +$("#se-completion").value || 100),
       published: $("#se-published").checked,
-      wordKeys: wordKeys, questions: questions
+      wordKeys: wordKeys, questions: questions,
+      revealAt: 0, manualHidden: false,
+      updatedBy: authUser ? authUser.email : ""
     };
+    var revealMode = ($("#se-reveal-mode") || {}).value || "now";
+    if (exam.published && revealMode === "manual") {
+      exam.manualHidden = true;
+    } else if (exam.published && revealMode === "scheduled") {
+      var revealVal = ($("#se-reveal-at") || {}).value || "";
+      var revealMs = revealVal ? new Date(revealVal).getTime() : 0;
+      if (!revealMs || revealMs <= Date.now()) {
+        fail("اختر تاريخ وساعة ظهور في المستقبل، أو اختر «يظهر فورًا».");
+        return;
+      }
+      exam.revealAt = revealMs;
+    }
     var existingExam = null;
     stationExams.forEach(function (e) {
       if (e.station === station) existingExam = e;
@@ -2192,14 +2463,22 @@
       body: JSON.stringify({ fields: teacherExamFields(
         exam, authUser ? authUser.email : "") })
     }).then(function (r) {
-      setBusy($("#se-save"), false);
       if (!r.ok) throw new Error("http " + r.status);
-      toast((exam.published ? "اتنشر امتحان " : "اتحفظت مسودة امتحان ") +
-            stationTitle(station) + " لـ" + targetStagesLabel(exam) + ".");
+      return syncSealedExam(exam);
+    }).then(function () {
+      setBusy($("#se-save"), false);
+      toast((exam.published
+              ? (examRevealed(exam)
+                  ? "اتنشر وظهر امتحان " : "اتنشر مخفي امتحان ")
+              : "اتحفظت مسودة امتحان ") +
+            stationTitle(station) + " لـ" + targetStagesLabel(exam) +
+            (exam.published && !examRevealed(exam)
+              ? " — " + examRevealLabel(exam) + "." : "."));
+      if (exam.published) announceExam(exam, true);
       return loadStationExams();
     }).catch(function () {
       setBusy($("#se-save"), false);
-      fail("معرفناش نحفظ الامتحان. اتأكد إن قواعد Firestore الجديدة اتنشرت وجرّب تاني.");
+      fail("معرفناش نحفظ الامتحان أو نسخته المشفرة. اتأكد إن قواعد Firestore الجديدة منشورة (stationExamsSealed ووقت الظهور) وجرّب تاني.");
       toast("معرفناش نحفظ الامتحان. جرّب تاني.");
     });
   }
@@ -2213,6 +2492,10 @@
     fsFetch("/stationExams/station-" + n, { method: "DELETE" })
       .then(function (r) {
         if (!r.ok) throw new Error("http " + r.status);
+        return fsFetch("/stationExamsSealed/station-" + n,
+          { method: "DELETE" }).catch(function () { /* مفيش مشفر */ });
+      })
+      .then(function () {
         toast("اتحذف امتحان " + stationTitle(n) + ".");
         return loadStationExams();
       }).catch(function () { toast("معرفناش نحذف الامتحان. جرّب تاني."); });
@@ -2495,6 +2778,10 @@
     $("#se-word-search").addEventListener("input", renderSeWords);
     $("#se-manual").addEventListener("input", updateManualCount);
     $("#se-save").addEventListener("click", saveStationExam);
+    if ($("#se-reveal-mode")) {
+      $("#se-reveal-mode").addEventListener("change", renderRevealMode);
+      renderRevealMode();
+    }
     $("#se-reset-form").addEventListener("click", resetSeForm);
     renderSeTargets();
     renderSeMode();

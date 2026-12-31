@@ -209,6 +209,20 @@
     </div>
     <label class="check-row"><input type="checkbox" id="se-published" checked>
       <span>منشور للطلاب (من غير نشر يفضل مسودة والطالب يمتحن الامتحان الذكي)</span></label>
+    <div>
+      <label class="field-label" for="se-reveal-mode">امتى يظهر الامتحان للطلبة؟</label>
+      <select id="se-reveal-mode">
+        <option value="now">يظهر فورًا</option>
+        <option value="scheduled">يظهر في تاريخ وساعة أحددهم</option>
+        <option value="manual">مخفي لحد ما أظهره يدويًا بدوسة</option>
+      </select>
+    </div>
+    <div id="se-reveal-at-box" hidden>
+      <label class="field-label" for="se-reveal-at">تاريخ وساعة الظهور</label>
+      <input id="se-reveal-at" type="datetime-local">
+    </div>
+    <p class="muted small" id="se-reveal-note"></p>
+    <p class="muted small">بصراحة: الامتحان المخفي بينزّل مشفرًا على أجهزة الطلاب عشان يظهر في وقته حتى من غير نت، وقواعد Firestore تمنع قراءة محتواه الصريح قبل وقته. ده يمنع القراءة العادية والمباشرة، لكنه مش سرية مطلقة ضد طالب مصمم يستخرج مفتاح الفك من التطبيق نفسه — السرية المطلقة مع ظهور أوفلاين مستحيلة من غير نت وقت الظهور. والامتحان الظاهر بينزّل على جهاز الطالب أول ما يفتح بنت فيمتحن أوفلاين، ونتيجته تتبعت لما النت يرجع. الخروج من التطبيق أثناء الامتحان 5 ثواني يقفله ويسلّمه قسريًا بوسم واضح في النتائج.</p>
     <p class="form-error" id="se-error" role="alert" hidden></p>
     <div class="actions">
       <button class="btn btn-gold" id="se-save">حفظ الامتحان</button>
