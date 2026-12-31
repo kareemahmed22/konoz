@@ -3007,9 +3007,9 @@
   // ---- v0.5: محطات كنوز ----
   var stationUi = { n: 1, tab: "words", query: "", teacherExam: null,
                     teacherExamState: "idle", flashIdx: 0, flashFlipped: false,
-                    train: null, group: null, studyMode: "card", cardIdx: 0,
-                    revealed: false, hideMeanings: true, revealedIds: {},
-                    review: null, groupDone: false };
+                    train: null, studyMode: "card", cardIdx: null,
+                    listFilter: "all", revealed: false, hideMeanings: true,
+                    revealedIds: {}, review: null, flowDone: false };
   function stationMeta(n) { return Core.stationByNumber(DATA, n); }
   // معاينة المالك: كل المحطات المستوردة مفتوحة للتصفح، وتقدم المعاينة
   // محفوظ لوحده ومش بيترفع. الطالب العادي تقدمه الحقيقي زي ما هو.
@@ -3186,10 +3186,10 @@
     if (stationUi.n !== n) {
       stationUi = { n: n, tab: "words", query: "", teacherExam: null,
                     teacherExamState: "idle", flashIdx: 0,
-                    flashFlipped: false, train: null, group: null,
-                    studyMode: "card", cardIdx: 0, revealed: false,
+                    flashFlipped: false, train: null, studyMode: "card",
+                    cardIdx: null, listFilter: "all", revealed: false,
                     hideMeanings: true, revealedIds: {}, review: null,
-                    groupDone: false };
+                    flowDone: false };
     }
     renderStation();
     fetchTeacherExam(n);
@@ -3409,6 +3409,10 @@
   function stationDictWords(n) {
     return DICT_WORDS.filter(function (w) { return w.station === n; });
   }
+  // ---- v1.7: شاشة محطة واحدة — هيرو تقدم + مسار مذاكرة متدفق ----
+  // مفيش تقسيم كلمات: المسار بيمشي على كلمات المحطة كلها بترتيب
+  // الكتاب وبيكمّل تلقائيًا من أول كلمة لسه ما اتحفظتش، والقائمة
+  // فيها الكلمات كلها ببحث وفلترة بالحالة. تقدم الحفظ بنفس المعرفات.
   function renderStation() {
     var n = stationUi.n, meta = stationMeta(n), st = stationStateOf(n);
     var words = stationDictWords(n);
@@ -3416,28 +3420,59 @@
     var attempts = Core.stationAttemptsFor(state.stations, n);
     var last = attempts.length ? attempts[attempts.length - 1] : null;
     var html =
-      '<div class="lesson-title-en" style="font-size:23px">Station ' + n +
-      " · " + esc(meta.titleEn) + "</div>" +
-      '<div class="lesson-title-ar" style="font-size:17px">المحطة ' + n +
-      " — " + esc(meta.titleAr) + "</div>" +
-      '<div class="word-meta"><span class="meta-tag">' + esc(meta.group) +
-      '</span><span class="meta-tag">' + words.length + " كلمة من كتاب المستر</span>" +
-      (st.passed ? '<span class="meta-tag">خلصت ✓ أفضل: ' + st.bestPercent + "٪</span>" : "") +
-      (attempts.length ? '<span class="meta-tag">محاولات: ' + attempts.length +
-        " · آخر: " + last.percent + "٪</span>" : "") +
-      '<span class="meta-tag" id="station-study-tag">حفظت ' + study.known +
-      " من " + study.total + " (" + study.percent + "٪)</span></div>" +
-      '<div class="station-tabs" role="group" aria-label="أقسام المحطة">' +
-      [["words", "الكلمات"], ["flash", "فلاش كاردز"], ["train", "تدريب"],
-       ["exam", "امتحان المحطة"]].map(function (t) {
+      '<section class="station-hero" aria-label="محطتك وتقدم حفظها">' +
+      '<div class="station-hero-top"><div class="station-hero-main">' +
+      '<div class="station-kicker">المحطة ' + n + " من 100</div>" +
+      '<div class="station-hero-title">' + esc(meta.titleAr) + "</div>" +
+      '<div class="station-hero-en ltr">Station ' + n + " · " +
+      esc(meta.titleEn) + "</div>" +
+      '<div class="station-hero-meta" id="station-study-tag">حفظت ' +
+      study.known + " من " + study.total + " كلمة" +
+      (st.passed ? " · خلصت ✓ أفضل: " + st.bestPercent + "٪" : "") +
+      (attempts.length ? " · محاولات: " + attempts.length +
+        " · آخر: " + last.percent + "٪" : "") + "</div></div>" +
+      '<div class="station-ring" style="--p:' + study.percent +
+      '" role="img" aria-label="نسبة حفظ المحطة ' + study.percent + '٪">' +
+      '<div class="station-ring-inner"><strong>' + study.percent +
+      '٪</strong><span>حفظ</span></div></div></div>' +
+      '<div class="bar-track station-hero-bar"><div class="bar-fill" data-w="' +
+      study.percent + '"></div></div>' +
+      '<div class="station-hero-stats" role="group" aria-label="كلمات المحطة بحالتها">' +
+      [["known", "حفظتها", study.known], ["learning", "لسه بحفظها", study.learning],
+       ["new", "جديدة", study.unseen]].map(function (x) {
+        return '<button class="station-stat stat-' + x[0] +
+          '" data-hero-filter="' + x[0] + '"><strong>' + x[2] +
+          "</strong><span>" + x[1] + "</span></button>";
+      }).join("") + "</div></section>" +
+      '<div class="station-main-nav" role="group" aria-label="أقسام المحطة">' +
+      [["words", "ذاكر المحطة"], ["exam", "امتحان المحطة"]].map(function (t) {
+        return '<button class="station-main-btn' +
+          (stationUi.tab === t[0] ? " active" : "") +
+          '" data-station-tab="' + t[0] + '">' + t[1] + "</button>";
+      }).join("") + "</div>" +
+      '<div class="station-sub-nav" role="group" aria-label="تدريب إضافي">' +
+      '<span>تدريب إضافي:</span>' +
+      [["flash", "فلاش كاردز"], ["train", "تدريب سريع"]].map(function (t) {
         return '<button class="chip' + (stationUi.tab === t[0] ? " active" : "") +
           '" data-station-tab="' + t[0] + '">' + t[1] + "</button>";
       }).join("") + "</div>" +
       '<div id="station-tab-body"></div>';
-    $("#station-detail").innerHTML = html;
-    $("#station-detail").querySelectorAll("[data-station-tab]").forEach(function (b) {
+    var detail = $("#station-detail");
+    detail.innerHTML = html;
+    animateBars(detail);
+    detail.querySelectorAll("[data-station-tab]").forEach(function (b) {
       b.addEventListener("click", function () {
         stationUi.tab = b.getAttribute("data-station-tab");
+        stationUi.review = null;
+        renderStation();
+      });
+    });
+    detail.querySelectorAll("[data-hero-filter]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        stationUi.tab = "words";
+        stationUi.studyMode = "list";
+        stationUi.listFilter = b.getAttribute("data-hero-filter");
+        stationUi.review = null;
         renderStation();
       });
     });
@@ -3446,7 +3481,6 @@
     else if (stationUi.tab === "train") renderStationTrain(words);
     else renderStationExamCard();
   }
-  // ---- مذاكرة المحطة للحفظ: مجموعات 10 + بطاقة كبيرة + مراجعة صعب ----
   function markStationWord(w, known) {
     state.flashcards = Core.recordFlash(state.flashcards, w.id, known);
     touchActivity(1);
@@ -3455,51 +3489,45 @@
     var e = state.flashcards[w.id];
     return e ? e.last : "";
   }
-  function studyProgressHtml(words) {
-    var st = Core.stationStudyStats(words, state.flashcards);
-    return '<div class="progress-hero study-progress"><div class="card-head-row"><div>' +
-      '<div class="big-num">' + st.percent + '٪</div>' +
-      "<div>نسبة حفظ المحطة — حفظت " + st.known + " من " + st.total + " كلمة</div></div>" +
-      '<div class="streak-flame" style="color:var(--gold-soft)">لسه: ' + st.learning +
-      " · ما شفتهاش: " + st.unseen + "</div></div>" +
-      '<div class="bar-track"><div class="bar-fill" data-w="' + st.percent +
-      '"></div></div>' +
-      '<p class="muted-note">ذاكر مجموعة مجموعة (10 كلمات): افتكر المعنى الأول، ' +
-      "اكشفه، وبعدين علّم «حفظتها» أو «لسه». الصعب هيرجع لك في المراجعة السريعة.</p>" +
-      '<button class="btn-primary btn-gold" id="station-review-start">' +
-      "مراجعة سريعة قبل الامتحان (الصعب الأول)</button></div>";
+  function studyStatusPill(w) {
+    var mark = stationWordState(w);
+    return '<span class="study-pill pill-' +
+      (mark === "known" ? "known" : mark === "learning" ? "learning" : "new") +
+      '">' + (mark === "known" ? "حفظتها ✓" :
+              mark === "learning" ? "لسه بحفظها" : "جديدة") + "</span>";
   }
   function studyCardHtml(w, posLabel) {
-    var mark = stationWordState(w);
-    return '<div class="quiz-meta"><span>' + esc(posLabel) + "</span><span>" +
-      (mark === "known" ? "حفظتها ✓" : mark === "learning" ? "لسه بحفظها" : "جديدة") +
-      "</span></div>" +
-      '<div class="study-card" id="study-card">' +
+    return '<div class="study-card" id="study-card">' +
+      '<div class="study-card-top"><span class="study-pos">' + esc(posLabel) +
+      "</span>" + studyStatusPill(w) + "</div>" +
       '<div class="study-word">' + esc(w.word) + "</div>" +
       '<div class="flash-pos">' + esc(wordSourceTag(w)) + "</div>" +
-      '<div class="flash-audio-row" style="margin:10px 0 4px">' +
-      '<button class="icon-btn speak-btn" data-station-speak="' + esc(w.word) +
-      '" data-rate="1" aria-label="اسمع نطق ' + esc(w.word) + ' بصوت بشري">' +
-      ICONS.speaker + "</button>" +
-      '<button class="slow-btn" data-station-speak="' + esc(w.word) +
-      '" data-rate="0.65" aria-label="اسمع نطق ' + esc(w.word) + ' ببطء">ببطء</button></div>' +
+      '<div class="study-audio-row">' +
+      '<button class="study-listen" data-station-speak="' + esc(w.word) +
+      '" data-rate="1" aria-label="اسمع نطق ' + esc(w.word) +
+      ' بصوت بشري">' + ICONS.speaker + "<span>اسمعها</span></button>" +
+      '<button class="study-listen study-listen-slow" data-station-speak="' +
+      esc(w.word) + '" data-rate="0.65" aria-label="اسمع نطق ' +
+      esc(w.word) + ' ببطء"><span>ببطء</span></button></div>' +
+      '<div class="study-meaning-zone">' +
       (stationUi.revealed
-        ? '<div class="study-meaning" id="study-meaning">' + esc(w.meaning) + "</div>" +
-          (w.extra ? '<div class="flash-example"><span class="en">' + esc(w.extra) +
-            "</span></div>" : "") +
-          '<button class="btn-ghost study-reveal-btn" id="study-hide">اخفي المعنى</button>'
+        ? '<div class="study-meaning" id="study-meaning">' + esc(w.meaning) +
+          "</div>" +
+          (w.extra ? '<div class="flash-example"><span class="en">' +
+            esc(w.extra) + "</span></div>" : "") +
+          '<button class="study-hide-link" id="study-hide">اخفي المعنى</button>'
         : '<div class="study-meaning study-hidden" id="study-meaning" aria-hidden="true">' +
           esc(w.meaning) + "</div>" +
-          '<p class="flash-hint">المعنى مخفي — افتكره الأول وبعدين اكشفه</p>' +
+          '<p class="flash-hint">افتكر المعنى الأول… وبعدين اكشفه</p>' +
           '<button class="btn-primary btn-gold study-reveal-btn" id="study-reveal">اكشف المعنى</button>') +
-      "</div>" +
+      "</div></div>" +
       '<div class="flash-actions study-actions">' +
       '<button class="btn-learning" id="study-learning"' +
       (stationUi.revealed ? "" : " disabled") + ">لسه بحفظها</button>" +
       '<button class="btn-known" id="study-known"' +
       (stationUi.revealed ? "" : " disabled") + ">حفظتها ✓</button></div>" +
       (stationUi.revealed ? "" :
-        '<p class="muted-note" style="text-align:center">اكشف المعنى الأول عشان تعلّم حفظتها ولا لسه.</p>');
+        '<p class="muted-note study-mark-hint">اكشف المعنى الأول عشان تعلّم حفظتها ولا لسه.</p>');
   }
   function bindStudyCard(body, w, onMark) {
     bindStationSpeak(body);
@@ -3517,11 +3545,44 @@
     if (knownBtn) knownBtn.addEventListener("click", function () { onMark(w, true); });
     if (learningBtn) learningBtn.addEventListener("click", function () { onMark(w, false); });
   }
-  function studyRowHtml(w) {
+  // شريط مسار: كلمة x من الكل + شريط تقدم + نقط حالة مضغوطة
+  function studyFlowBarHtml(words, idx) {
+    var pct = words.length ? Math.round((idx + 1) / words.length * 100) : 0;
+    return '<div class="study-flow" aria-label="تقدمك في مسار المحطة">' +
+      '<div class="study-flow-head"><strong>كلمة ' + (idx + 1) + " من " +
+      words.length + '</strong><span>مسار المحطة كلها · <bdi>' + pct +
+      "٪</bdi></span></div>" +
+      '<div class="quiz-progress study-flow-track"><div style="width:' + pct +
+      '%"></div></div></div>';
+  }
+  function studyNextStepsHtml(words) {
+    var study = Core.stationStudyStats(words, state.flashcards);
+    var hard = study.learning;
+    return '<div class="study-next-steps">' +
+      '<button class="btn-ghost study-step-btn" id="station-review-start">' +
+      (hard ? "راجع الصعب (" + hard + ")" : "مراجعة سريعة قبل الامتحان") +
+      "</button>" +
+      '<button class="btn-primary btn-gold study-step-btn" id="study-go-exam">' +
+      "امتحان المحطة</button></div>";
+  }
+  function studyModeSwitchHtml() {
+    return '<div class="study-mode" role="group" aria-label="طريقة المذاكرة">' +
+      '<button class="study-mode-btn' +
+      (stationUi.studyMode === "card" ? " active" : "") +
+      '" data-study-mode="card">بطاقة بطاقة</button>' +
+      '<button class="study-mode-btn' +
+      (stationUi.studyMode === "list" ? " active" : "") +
+      '" data-study-mode="list">كل الكلمات</button></div>';
+  }
+  function studyRowHtml(w, pos) {
     var mark = stationWordState(w);
     var revealed = !stationUi.hideMeanings || stationUi.revealedIds[w.id];
     return '<article class="word-card station-word study-row" data-word-id="' +
       esc(w.id) + '"><div class="word-head"><div class="word-main">' +
+      '<div class="study-row-top"><span class="study-row-num">' + pos +
+      "</span>" + studyStatusPill(w) +
+      '<button class="study-jump" data-study-jump="' + esc(w.id) +
+      '">ذاكرها بطاقة</button></div>' +
       '<div class="word-en">' + esc(w.word) + "</div>" +
       (revealed
         ? '<div class="word-meaning">' + esc(w.meaning) + "</div>" +
@@ -3531,12 +3592,15 @@
           '">المعنى مخفي — دوس للكشف</button>') +
       '</div><div class="word-actions">' +
       '<button class="icon-btn speak-btn" data-station-speak="' + esc(w.word) +
-      '" data-rate="1" aria-label="اسمع نطق ' + esc(w.word) + '">' +
-      ICONS.speaker + "</button></div></div>" +
+      '" data-rate="1" aria-label="اسمع نطق ' + esc(w.word) + ' بصوت بشري">' +
+      ICONS.speaker + "</button>" +
+      '<button class="slow-btn" data-station-speak="' + esc(w.word) +
+      '" data-rate="0.65" aria-label="اسمع نطق ' + esc(w.word) +
+      ' ببطء">ببطء</button></div></div>' +
       '<div class="study-row-marks">' +
       '<button class="mark-btn' + (mark === "learning" ? " mark-learning-on" : "") +
       '" data-study-mark="learning" data-word-id="' + esc(w.id) +
-      '" aria-pressed="' + (mark === "learning") + '">لسه</button>' +
+      '" aria-pressed="' + (mark === "learning") + '">لسه بحفظها</button>' +
       '<button class="mark-btn' + (mark === "known" ? " mark-known-on" : "") +
       '" data-study-mark="known" data-word-id="' + esc(w.id) +
       '" aria-pressed="' + (mark === "known") + '">حفظتها ✓</button>' +
@@ -3554,139 +3618,142 @@
       b.addEventListener("click", function () {
         var w = DICT_BY_ID[b.getAttribute("data-word-id")];
         if (!w) return;
+        var y = window.scrollY;
         markStationWord(w, b.getAttribute("data-study-mark") === "known");
         renderStation();
+        window.scrollTo(0, y);
+      });
+    });
+    body.querySelectorAll("[data-study-jump]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var id = b.getAttribute("data-study-jump");
+        for (var i = 0; i < words.length; i++) {
+          if (words[i].id === id) { stationUi.cardIdx = i; break; }
+        }
+        stationUi.studyMode = "card";
+        stationUi.flowDone = false;
+        stationUi.revealed = false;
+        renderStationWords(words);
+        var card = $("#study-card");
+        if (card && card.scrollIntoView) {
+          try { card.scrollIntoView({ block: "center" }); } catch (e) { /* تجاهل */ }
+        }
       });
     });
   }
   function renderStationWords(words) {
     var body = $("#station-tab-body");
     if (!body) return;
-    // مراجعة سريعة شغالة: بطاقة كبيرة من قائمة الصعب.
     if (stationUi.review) { renderStationReview(words); return; }
-    var groups = Core.stationGroups(words, state.flashcards);
-    if (stationUi.group === null || stationUi.group >= groups.length) {
-      var firstOpen = 0;
-      for (var i = 0; i < groups.length; i++) {
-        if (!groups[i].done) { firstOpen = i; break; }
-      }
-      stationUi.group = firstOpen;
-      stationUi.cardIdx = 0;
-    }
-    var group = groups[stationUi.group];
-    var q = Core.normalizeAr(stationUi.query);
-    var searching = !!q;
-    var shown = searching ? words.filter(function (w) {
-      return Core.normalizeAr(w.word).indexOf(q) !== -1 ||
-             Core.normalizeAr(w.meaning).indexOf(q) !== -1 ||
-             Core.normalizeAr(w.extra || "").indexOf(q) !== -1;
-    }) : group.words;
-    var html = studyProgressHtml(words) +
-      '<div class="search-box"><input id="station-search" type="search" ' +
-      'placeholder="ابحث في كلمات المحطة… بالإنجليزي أو العربي" value="' +
-      esc(stationUi.query) + '" aria-label="بحث في كلمات المحطة"></div>';
-    if (searching) {
-      html += '<p class="result-count">نتائج البحث: ' + shown.length + " من " +
-        words.length + " كلمة</p>" +
-        (shown.length ? shown.map(studyRowHtml).join("")
-          : '<div class="empty-state"><div class="big">مفيش كلمات مطابقة</div>جرّب كلمة تانية.</div>');
-      body.innerHTML = html;
-      bindStationStudyChrome(body, words);
-      bindStudyRows(body, words);
-      return;
-    }
-    html += '<div class="chip-row scroll-x study-groups" role="group" aria-label="مجموعات كلمات المحطة">' +
-      groups.map(function (g) {
-        return '<button class="chip' + (g.index === stationUi.group ? " active" : "") +
-          '" data-study-group="' + g.index + '">مجموعة ' + (g.index + 1) +
-          " · " + g.start + "–" + g.end + " · " + g.known + "/" + g.words.length +
-          (g.done ? " ✓" : "") + "</button>";
-      }).join("") + "</div>" +
-      '<div class="study-mode" role="group" aria-label="طريقة المذاكرة">' +
-      '<button class="chip' + (stationUi.studyMode === "card" ? " active" : "") +
-      '" data-study-mode="card">بطاقة بطاقة</button>' +
-      '<button class="chip' + (stationUi.studyMode === "list" ? " active" : "") +
-      '" data-study-mode="list">قائمة المجموعة</button></div>';
+    var study = Core.stationStudyStats(words, state.flashcards);
     if (stationUi.studyMode === "list") {
-      html += '<label class="fav-toggle"><input type="checkbox" id="study-hide-meanings"' +
+      var shown = Core.filterStationWords(words, state.flashcards,
+        stationUi.listFilter, stationUi.query);
+      var posById = {};
+      words.forEach(function (w, i) { posById[w.id] = i + 1; });
+      var filters = [["all", "الكل", study.total],
+                     ["known", "حفظتها", study.known],
+                     ["learning", "لسه", study.learning],
+                     ["new", "جديدة", study.unseen]];
+      body.innerHTML = studyModeSwitchHtml() +
+        '<div class="search-box"><input id="station-search" type="search" ' +
+        'placeholder="ابحث بالإنجليزي أو العربي…" value="' +
+        esc(stationUi.query) + '" aria-label="بحث في كلمات المحطة"></div>' +
+        '<div class="chip-row study-filters" role="group" aria-label="فلترة كلمات المحطة بحالتها">' +
+        filters.map(function (f) {
+          return '<button class="chip' +
+            (stationUi.listFilter === f[0] ? " active" : "") +
+            '" data-study-filter="' + f[0] + '">' + f[1] + " · " + f[2] +
+            "</button>";
+        }).join("") + "</div>" +
+        '<label class="fav-toggle"><input type="checkbox" id="study-hide-meanings"' +
         (stationUi.hideMeanings ? " checked" : "") +
         "><span>إخفاء المعاني (افتكر قبل ما تكشف)</span></label>" +
-        '<p class="result-count">المجموعة ' + (group.index + 1) + ": حفظت " +
-        group.known + " من " + group.words.length + " كلمة</p>" +
-        group.words.map(studyRowHtml).join("");
-      body.innerHTML = html;
+        '<p class="result-count">عرض ' + shown.length + " من " + words.length +
+        " كلمة</p>" +
+        (shown.length
+          ? shown.map(function (w) { return studyRowHtml(w, posById[w.id]); }).join("")
+          : '<div class="empty-state"><div class="big">مفيش كلمات هنا</div>' +
+            "جرّب فلتر تاني أو كلمة بحث مختلفة.</div>") +
+        studyNextStepsHtml(words);
       bindStationStudyChrome(body, words);
       bindStudyRows(body, words);
-      var hideToggle = $("#study-hide-meanings");
-      if (hideToggle) hideToggle.addEventListener("change", function () {
-        stationUi.hideMeanings = hideToggle.checked;
-        stationUi.revealedIds = {};
-        renderStationWords(words);
-      });
       return;
     }
-    // وضع البطاقة الكبيرة.
-    if (stationUi.groupDone) {
-      var nextGroup = groups[stationUi.group + 1];
-      html += '<div class="card score-hero"><div class="score-num" style="font-size:32px">' +
-        "خلّصت المجموعة " + (group.index + 1) + "</div>" +
-        "<p>حفظت " + group.known + " من " + group.words.length +
-        " كلمة في المجموعة دي، ونسبة حفظ المحطة " +
-        Core.stationStudyStats(words, state.flashcards).percent + "٪.</p></div>" +
-        (nextGroup
-          ? '<button class="btn-primary btn-gold" id="study-next-group">المجموعة اللي بعدها (' +
-            nextGroup.start + "–" + nextGroup.end + ")</button>"
-          : '<button class="btn-primary btn-gold" id="study-go-exam">روح لامتحان المحطة</button>') +
-        '<button class="btn-ghost" id="study-again-group" style="width:100%;margin-top:10px">عيد المجموعة دي</button>';
-      body.innerHTML = html;
+    // مسار البطاقات: كل كلمات المحطة ورا بعض، والبداية من مكانك.
+    if (stationUi.cardIdx === null) {
+      var resume = Core.stationResumeIndex(words, state.flashcards);
+      if (resume === -1) stationUi.flowDone = true;
+      else stationUi.cardIdx = resume;
+    }
+    if (stationUi.flowDone || !words.length) {
+      body.innerHTML = studyModeSwitchHtml() +
+        '<div class="card score-hero study-done"><div class="study-done-mark">◆</div>' +
+        '<div class="score-num" style="font-size:30px">' +
+        (study.known === study.total && study.total
+          ? "حفظت كلمات المحطة كلها" : "خلّصت مسار المحطة") + "</div>" +
+        "<p>حفظتها " + study.known + " · لسه " + study.learning +
+        " · جديدة " + study.unseen + " — نسبة حفظ المحطة " +
+        study.percent + "٪.</p>" +
+        (study.learning
+          ? "<p>الخطوة الجاية: راجع الصعب الأول، وبعدين ادخل الامتحان.</p>"
+          : "<p>جاهز لامتحان المحطة.</p>") + "</div>" +
+        studyNextStepsHtml(words) +
+        '<button class="btn-ghost" id="study-restart" style="width:100%;margin-top:10px">' +
+        "عيد المسار من أول كلمة</button>";
       bindStationStudyChrome(body, words);
-      var nextBtn = $("#study-next-group");
-      if (nextBtn) nextBtn.addEventListener("click", function () {
-        stationUi.group++; stationUi.cardIdx = 0;
-        stationUi.revealed = false; stationUi.groupDone = false;
-        renderStationWords(words);
-      });
-      var examBtn = $("#study-go-exam");
-      if (examBtn) examBtn.addEventListener("click", function () {
-        stationUi.tab = "exam"; renderStation();
-      });
-      $("#study-again-group").addEventListener("click", function () {
-        stationUi.cardIdx = 0; stationUi.revealed = false;
-        stationUi.groupDone = false;
+      var restart = $("#study-restart");
+      if (restart) restart.addEventListener("click", function () {
+        stationUi.cardIdx = 0; stationUi.flowDone = false;
+        stationUi.revealed = false;
         renderStationWords(words);
       });
       return;
     }
-    var idx = Math.max(0, Math.min(stationUi.cardIdx, group.words.length - 1));
+    var idx = Math.max(0, Math.min(stationUi.cardIdx, words.length - 1));
     stationUi.cardIdx = idx;
-    var w = group.words[idx];
-    html += studyCardHtml(w, "المجموعة " + (group.index + 1) + " · كلمة " +
-      (idx + 1) + " من " + group.words.length) +
-      '<div class="exam-nav"><button class="btn-ghost" id="study-prev"' +
-      (idx === 0 ? " disabled" : "") + '>السابقة</button>' +
+    var w = words[idx];
+    body.innerHTML = studyModeSwitchHtml() + studyFlowBarHtml(words, idx) +
+      studyCardHtml(w, "كلمة " + (idx + 1) + " من " + words.length) +
+      '<div class="exam-nav study-nav"><button class="btn-ghost" id="study-prev"' +
+      (idx === 0 ? " disabled" : "") + ">السابقة</button>" +
       '<button class="btn-primary" id="study-next"' +
-      (idx >= group.words.length - 1 ? " disabled" : "") + ">التالي</button></div>";
-    body.innerHTML = html;
+      (idx >= words.length - 1 ? " disabled" : "") + ">التالي</button></div>" +
+      studyNextStepsHtml(words);
     bindStationStudyChrome(body, words);
     bindStudyCard(body, w, function (word, known) {
+      var y = window.scrollY;
       markStationWord(word, known);
       stationUi.revealed = false;
-      if (stationUi.cardIdx >= group.words.length - 1) stationUi.groupDone = true;
-      else stationUi.cardIdx++;
+      if (idx >= words.length - 1) stationUi.flowDone = true;
+      else stationUi.cardIdx = idx + 1;
       renderStation();
+      window.scrollTo(0, y);
     });
     var prev = $("#study-prev"), next = $("#study-next");
     if (prev) prev.addEventListener("click", function () {
-      stationUi.cardIdx--; stationUi.revealed = false;
+      stationUi.cardIdx = idx - 1; stationUi.revealed = false;
       renderStationWords(words);
     });
     if (next) next.addEventListener("click", function () {
-      stationUi.cardIdx++; stationUi.revealed = false;
+      stationUi.cardIdx = idx + 1; stationUi.revealed = false;
       renderStationWords(words);
     });
   }
   function bindStationStudyChrome(body, words) {
-    animateBars(body);
+    body.querySelectorAll("[data-study-mode]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        stationUi.studyMode = b.getAttribute("data-study-mode");
+        stationUi.revealed = false;
+        renderStationWords(words);
+      });
+    });
+    body.querySelectorAll("[data-study-filter]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        stationUi.listFilter = b.getAttribute("data-study-filter");
+        renderStationWords(words);
+      });
+    });
     var reviewBtn = $("#station-review-start");
     if (reviewBtn) reviewBtn.addEventListener("click", function () {
       stationUi.review = {
@@ -3694,6 +3761,10 @@
         idx: 0, known: 0, learning: 0 };
       stationUi.revealed = false;
       renderStationWords(words);
+    });
+    var examBtn = $("#study-go-exam");
+    if (examBtn) examBtn.addEventListener("click", function () {
+      stationUi.tab = "exam"; stationUi.review = null; renderStation();
     });
     var input = $("#station-search");
     if (input) input.addEventListener("input", function () {
@@ -3706,20 +3777,11 @@
         try { again.setSelectionRange(pos, pos); } catch (e) { /* تجاهل */ }
       }
     });
-    body.querySelectorAll("[data-study-group]").forEach(function (b) {
-      b.addEventListener("click", function () {
-        stationUi.group = +b.getAttribute("data-study-group");
-        stationUi.cardIdx = 0; stationUi.revealed = false;
-        stationUi.groupDone = false; stationUi.revealedIds = {};
-        renderStationWords(words);
-      });
-    });
-    body.querySelectorAll("[data-study-mode]").forEach(function (b) {
-      b.addEventListener("click", function () {
-        stationUi.studyMode = b.getAttribute("data-study-mode");
-        stationUi.revealed = false;
-        renderStationWords(words);
-      });
+    var hideToggle = $("#study-hide-meanings");
+    if (hideToggle) hideToggle.addEventListener("change", function () {
+      stationUi.hideMeanings = hideToggle.checked;
+      stationUi.revealedIds = {};
+      renderStationWords(words);
     });
   }
   function renderStationReview(words) {
@@ -3727,24 +3789,26 @@
     var review = stationUi.review;
     if (review.idx >= review.queue.length) {
       var st = Core.stationStudyStats(words, state.flashcards);
-      body.innerHTML = studyProgressHtml(words) +
-        '<div class="card score-hero"><div class="score-num" style="font-size:32px">' +
-        "خلّصت المراجعة السريعة</div><p>في المراجعة دي: حفظتها " + review.known +
-        " · لسه " + review.learning + ". نسبة حفظ المحطة دلوقتي " +
-        st.percent + "٪ (" + st.known + " من " + st.total + ").</p></div>" +
+      body.innerHTML =
+        '<div class="card score-hero study-done"><div class="study-done-mark">◆</div>' +
+        '<div class="score-num" style="font-size:30px">خلّصت مراجعة الصعب</div>' +
+        "<p>في المراجعة دي: حفظتها " + review.known + " · لسه " +
+        review.learning + ". نسبة حفظ المحطة دلوقتي " + st.percent +
+        "٪ (" + st.known + " من " + st.total + ").</p></div>" +
         '<button class="btn-primary btn-gold" id="review-go-exam">روح لامتحان المحطة</button>' +
-        '<button class="btn-ghost" id="review-back" style="width:100%;margin-top:10px">ارجع لكلمات المحطة</button>';
-      animateBars(body);
-      var rb = $("#station-review-start");
-      if (rb) rb.addEventListener("click", function () {
+        '<button class="btn-ghost" id="review-again" style="width:100%;margin-top:10px">' +
+        "راجع الصعب تاني</button>" +
+        '<button class="btn-ghost" id="review-back" style="width:100%;margin-top:10px">' +
+        "ارجع لمذاكرة المحطة</button>";
+      $("#review-go-exam").addEventListener("click", function () {
+        stationUi.review = null; stationUi.tab = "exam"; renderStation();
+      });
+      $("#review-again").addEventListener("click", function () {
         stationUi.review = {
           queue: Core.buildStationReviewQueue(words, state.flashcards, 10),
           idx: 0, known: 0, learning: 0 };
         stationUi.revealed = false;
         renderStationWords(words);
-      });
-      $("#review-go-exam").addEventListener("click", function () {
-        stationUi.review = null; stationUi.tab = "exam"; renderStation();
       });
       $("#review-back").addEventListener("click", function () {
         stationUi.review = null; renderStationWords(words);
@@ -3753,18 +3817,25 @@
     }
     var w = DICT_BY_ID[review.queue[review.idx]];
     if (!w) { review.idx++; renderStationReview(words); return; }
+    var pct = Math.round((review.idx + 1) / review.queue.length * 100);
     body.innerHTML =
-      '<div class="card study-review-banner"><strong>مراجعة سريعة قبل الامتحان</strong>' +
-      "<p class=\"muted-note\" style=\"margin:4px 0 0\">الكلمات الصعبة الأول، وبعدها اللي لسه ما شفتهاش.</p></div>" +
+      '<div class="study-review-banner"><div><strong>مراجعة الصعب قبل الامتحان</strong>' +
+      '<p class="muted-note">الكلمات اللي لسه بتحفظها الأول، وبعدها الجديدة.</p></div>' +
+      '<span class="study-pill pill-learning">بطاقة ' + (review.idx + 1) +
+      " من " + review.queue.length + "</span></div>" +
+      '<div class="quiz-progress study-flow-track"><div style="width:' + pct +
+      '%"></div></div>' +
       studyCardHtml(w, "مراجعة · بطاقة " + (review.idx + 1) + " من " +
         review.queue.length) +
       '<button class="btn-ghost" id="review-exit" style="width:100%;margin-top:10px">اخرج من المراجعة</button>';
     bindStudyCard(body, w, function (word, known) {
+      var y = window.scrollY;
       markStationWord(word, known);
       if (known) review.known++; else review.learning++;
       review.idx++;
       stationUi.revealed = false;
       renderStation();
+      window.scrollTo(0, y);
     });
     $("#review-exit").addEventListener("click", function () {
       stationUi.review = null; stationUi.revealed = false;
@@ -6502,7 +6573,7 @@
   });
 
   // ---- التحديث داخل التطبيق (أندرويد عبر الجسر، آيفون PWA عبر Service Worker) ----
-  var CURRENT_VERSION_CODE = 17;
+  var CURRENT_VERSION_CODE = 18;
   var updateInfo = null;      // {version, versionCode, notes, sha256}
   var updateState = "none";   // none | available | downloading | ready | pwa
   function seenUpdateVc() {

@@ -1355,37 +1355,48 @@ var KonozCore = (function () {
     });
     return shuffled.slice(0, cap).map(function (w) { return w.id; });
   }
-  // ---- مذاكرة المحطة للحفظ: مجموعات صغيرة + علامة حفظ + مراجعة صعب ----
+  // ---- مذاكرة المحطة للحفظ: مسار واحد لكل الكلمات + مراجعة صعب ----
   // علامة «حفظتها/لسه» لكل كلمة بتتخزن في نفس flashcards بتاعة
-  // القاموس (نفس معرف st{محطة}-{ترتيب})، فتقدم المحطة والقاموس واحد.
-  var STATION_GROUP_SIZE = 10;
+  // القاموس (نفس معرف st{محطة}-{ترتيب})، فتقدم المحطة والقاموس واحد
+  // وبيفضل زي ما هو مهما اتغير شكل المذاكرة.
+  function stationWordStatus(word, flashcards) {
+    var e = word && (flashcards || {})[word.id];
+    if (!e) return "new";
+    return e.last === "known" ? "known" : "learning";
+  }
   function stationStudyStats(words, flashcards) {
     var known = 0, learning = 0;
     (words || []).forEach(function (w) {
-      var e = (flashcards || {})[w.id];
-      if (!e) return;
-      if (e.last === "known") known++; else learning++;
+      var st = stationWordStatus(w, flashcards);
+      if (st === "known") known++;
+      else if (st === "learning") learning++;
     });
     var total = (words || []).length;
     return { total: total, known: known, learning: learning,
              unseen: total - known - learning,
              percent: percentOf(known, total) };
   }
-  // تقسيم كلمات المحطة مجموعات 10 (آخر مجموعة ممكن أقل)، وكل مجموعة
-  // شايلة تقدم حفظها عشان الطالب يخلّص حتة حتة ويشوف تقدمه.
-  function stationGroups(words, flashcards, size) {
-    var n = Math.max(1, Math.floor(+size || STATION_GROUP_SIZE));
-    var groups = [];
-    for (var i = 0; i < (words || []).length; i += n) {
-      var slice = words.slice(i, i + n);
-      var stats = stationStudyStats(slice, flashcards);
-      groups.push({ index: groups.length, start: i + 1,
-        end: i + slice.length, words: slice,
-        known: stats.known, learning: stats.learning,
-        unseen: stats.unseen, percent: stats.percent,
-        done: stats.known === slice.length && slice.length > 0 });
+  // نقطة استكمال المسار: أول كلمة لسه ما اتحفظتش (لسه بحفظها أو جديدة)
+  // بترتيب الكتاب، فالطالب يكمّل من مكانه من غير ما يختار حاجة.
+  // -1 معناها كل كلمات المحطة محفوظة.
+  function stationResumeIndex(words, flashcards) {
+    for (var i = 0; i < (words || []).length; i++) {
+      if (stationWordStatus(words[i], flashcards) !== "known") return i;
     }
-    return groups;
+    return -1;
+  }
+  // قائمة كلمات المحطة كلها في مكان واحد: فلترة بالحالة + بحث.
+  // filter: all | known | learning | new
+  function filterStationWords(words, flashcards, filter, query) {
+    var q = normalizeAr(query || "");
+    return (words || []).filter(function (w) {
+      if (filter && filter !== "all" &&
+          stationWordStatus(w, flashcards) !== filter) return false;
+      if (!q) return true;
+      return normalizeAr(w.word).indexOf(q) !== -1 ||
+             normalizeAr(w.meaning).indexOf(q) !== -1 ||
+             normalizeAr(w.extra || "").indexOf(q) !== -1;
+    });
   }
   // مراجعة سريعة قبل الامتحان: الصعب (لسه بحفظها) الأول، بعده اللي
   // ما شافهاش، ولو كله محفوظ يراجع عينة من المحفوظ للتثبيت.
@@ -2684,8 +2695,10 @@ var KonozCore = (function () {
     dictionaryWordOfDay: dictionaryWordOfDay,
     buildDictionaryFlashQueue: buildDictionaryFlashQueue,
     dictionaryQuestion: dictionaryQuestion,
-    STATION_GROUP_SIZE: STATION_GROUP_SIZE,
-    stationStudyStats: stationStudyStats, stationGroups: stationGroups,
+    stationWordStatus: stationWordStatus,
+    stationStudyStats: stationStudyStats,
+    stationResumeIndex: stationResumeIndex,
+    filterStationWords: filterStationWords,
     buildStationReviewQueue: buildStationReviewQueue,
     WORD_EDIT_LIMITS: WORD_EDIT_LIMITS, parseWordEditId: parseWordEditId,
     sanitizeWordEdit: sanitizeWordEdit, sanitizeWordEdits: sanitizeWordEdits,

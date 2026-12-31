@@ -1927,3 +1927,187 @@ html[data-theme="dark"] .register-gate .register-sub{color:var(--gold-soft)}
 .section-title-btn .section-chev{margin-inline-start:0;margin-right:auto}
 .cell-chev{inset-inline-end:auto;left:9px}
 .student-name{font-size:15.5px}
+
+/* =====================================================================
+   v1.7 — إعادة هيكلة مذاكرة المحطة: شاشة واحدة بلا تقسيم كلمات.
+   هيرو كحلي/دهبي بحلقة نسبة حفظ + إحصائيات حالة تدوس وتفلتر،
+   تنقّل رئيسي (ذاكر/امتحان) وتدريب إضافي صغير، مسار بطاقة بطاقة
+   على كلمات المحطة كلها بشريط تقدم، وقائمة واحدة ببحث وفلترة.
+   ===================================================================== */
+.station-hero{position:relative;overflow:hidden;border-radius:var(--r-xl);
+  border:1.5px solid var(--gold);color:var(--ivory);
+  background:
+    radial-gradient(420px 220px at 108% -70px,rgba(201,164,76,.30),transparent 62%),
+    radial-gradient(300px 200px at -10% 115%,rgba(201,164,76,.14),transparent 60%),
+    linear-gradient(160deg,var(--navy) 0%,var(--navy-deep) 100%);
+  padding:18px 16px 14px;margin-bottom:12px;
+  box-shadow:0 16px 34px -16px rgba(9,20,38,.65);
+  animation:cardIn .4s ease both}
+.station-hero-top{display:flex;align-items:center;gap:14px}
+.station-hero-main{flex:1;min-width:0}
+.station-kicker{font-size:12.5px;font-weight:800;color:var(--gold-soft);
+  letter-spacing:.2px;margin-bottom:2px}
+.station-hero-title{font-size:24px;font-weight:800;line-height:1.4;
+  color:#fff;overflow-wrap:anywhere}
+.station-hero-en{font-size:14px;font-weight:700;color:#C7D2E8;
+  text-align:right;overflow-wrap:anywhere}
+.station-hero-meta{font-size:13px;color:#B9C4DA;margin-top:5px;line-height:1.6}
+.station-ring{--p:0;flex:0 0 auto;width:92px;height:92px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  background:conic-gradient(var(--gold) calc(var(--p)*1%),rgba(245,243,238,.14) 0);
+  box-shadow:0 8px 22px -8px rgba(201,164,76,.65)}
+.station-ring-inner{width:74px;height:74px;border-radius:50%;
+  background:linear-gradient(160deg,#16294D,var(--navy-deep));
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  line-height:1.15}
+.station-ring-inner strong{font-size:21px;font-weight:800;color:var(--gold-soft);
+  font-variant-numeric:tabular-nums}
+.station-ring-inner span{font-size:11.5px;font-weight:700;color:#B9C4DA}
+.station-hero-bar{margin:14px 0 12px;background:rgba(245,243,238,.14)}
+.station-hero-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.station-stat{border:1px solid rgba(201,164,76,.45);border-radius:14px;
+  background:rgba(245,243,238,.06);color:var(--ivory);padding:8px 4px 7px;
+  display:flex;flex-direction:column;align-items:center;gap:0;line-height:1.35;
+  transition:background-color .2s ease,transform .12s ease}
+.station-stat:active{transform:translateY(1px);background:rgba(201,164,76,.22)}
+.station-stat strong{font-size:19px;font-weight:800;font-variant-numeric:tabular-nums}
+.station-stat span{font-size:12px;font-weight:700;color:#C7D2E8}
+.station-stat.stat-known strong{color:#7FDDB4}
+.station-stat.stat-learning strong{color:var(--gold-soft)}
+.station-main-nav{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.station-main-btn{min-height:54px;border-radius:var(--r-md);font-size:16px;
+  font-weight:800;border:1.5px solid var(--border-strong);
+  background:var(--card);color:var(--heading);padding:10px 6px;
+  transition:background-color .2s ease,transform .12s ease}
+.station-main-btn:active{transform:translateY(1px)}
+.station-main-btn.active{background:var(--gold-grad);color:var(--navy-deep);
+  border-color:#A9822F;box-shadow:0 8px 18px -9px rgba(160,124,40,.85)}
+.station-sub-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  margin-bottom:14px;color:var(--muted);font-size:13px;font-weight:700}
+.station-sub-nav .chip{min-height:42px;padding:7px 16px;font-size:13.5px}
+/* مفتاح الطريقة: مسار بطاقة بطاقة / كل الكلمات */
+.study-mode{display:grid;grid-template-columns:1fr 1fr;gap:4px;
+  background:var(--tag);border:1px solid var(--border);
+  border-radius:var(--r-pill);padding:4px;margin:2px 0 14px}
+.study-mode-btn{min-height:48px;border:none;border-radius:var(--r-pill);
+  background:transparent;color:var(--muted);font-size:15.5px;font-weight:800;
+  padding:9px 4px;transition:background-color .22s ease,color .22s ease}
+.study-mode-btn.active{background:linear-gradient(160deg,var(--navy),var(--navy-deep));
+  color:var(--gold-soft);box-shadow:0 6px 16px -8px rgba(9,20,38,.7)}
+html[data-theme="dark"] .study-mode-btn.active{background:var(--gold-grad);
+  color:var(--navy-deep)}
+/* شريط المسار */
+.study-flow{margin-bottom:12px}
+.study-flow-head{display:flex;justify-content:space-between;align-items:baseline;
+  gap:10px;margin-bottom:7px}
+.study-flow-head strong{font-size:16px;color:var(--heading);
+  font-variant-numeric:tabular-nums}
+.study-flow-head span{font-size:12.5px;color:var(--muted);font-weight:700}
+.study-flow-track{margin:0 0 12px}
+.study-flow .study-flow-track{margin:0}
+/* بطاقة المسار */
+.study-card{padding:16px 16px 18px;min-height:0;justify-content:flex-start;
+  gap:7px;animation:studyCardIn .32s ease both}
+@keyframes studyCardIn{from{opacity:0;transform:translateY(10px)}
+  to{opacity:1;transform:none}}
+.study-card-top{display:flex;justify-content:space-between;align-items:center;
+  gap:10px;width:100%}
+.study-pos{font-size:13px;font-weight:800;color:#C7D2E8;
+  font-variant-numeric:tabular-nums}
+.study-pill{flex:0 0 auto;font-size:12px;font-weight:800;border-radius:var(--r-pill);
+  padding:3px 12px;line-height:1.6;border:1px solid rgba(201,164,76,.55);
+  color:var(--gold-soft);background:rgba(201,164,76,.14)}
+.study-pill.pill-known{color:#7FDDB4;border-color:rgba(95,199,155,.6);
+  background:rgba(34,122,88,.28)}
+.study-pill.pill-new{color:#C7D2E8;border-color:rgba(199,210,232,.4);
+  background:rgba(245,243,238,.07)}
+.study-word{font-size:46px;margin-top:4px}
+.study-card .flash-pos{color:#A9B4CC;font-size:13px}
+.study-audio-row{display:flex;gap:9px;justify-content:center;margin:8px 0 2px}
+.study-listen{display:inline-flex;align-items:center;gap:8px;min-height:50px;
+  padding:9px 20px;border-radius:var(--r-pill);border:1.5px solid var(--gold);
+  background:rgba(201,164,76,.16);color:var(--gold-soft);
+  font-size:15px;font-weight:800;transition:background-color .2s ease,transform .12s ease}
+.study-listen svg{width:21px;height:21px}
+.study-listen:active{transform:translateY(1px)}
+.study-listen.playing{background:var(--gold);color:var(--navy-deep)}
+.study-listen-slow{background:rgba(245,243,238,.07);border-color:#3D5685;color:#D8DEEB}
+.study-listen-slow.playing{background:var(--gold);color:var(--navy-deep)}
+.study-meaning-zone{width:100%;min-height:104px;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:8px;margin-top:6px;
+  border-top:1px dashed rgba(201,164,76,.4);padding-top:14px}
+.study-meaning{font-size:30px;animation:cardIn .3s ease both}
+.study-hide-link{background:none;border:none;color:#A9B4CC;font-size:13px;
+  font-weight:700;min-height:40px;padding:6px 12px;text-decoration:underline}
+.study-mark-hint{text-align:center;margin-top:2px}
+.study-nav{margin-bottom:12px}
+.study-next-steps{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.study-step-btn{min-height:54px;font-size:15px;font-weight:800;margin-top:0;
+  padding:11px 6px}
+.study-done{text-align:center;padding:26px 18px 20px;border:1.5px solid var(--gold);
+  animation:cardIn .4s ease both}
+.study-done-mark{font-size:26px;color:var(--gold);margin-bottom:6px;
+  animation:emptyFloat 2.6s ease-in-out infinite alternate}
+.study-done p{color:var(--muted);margin:6px 0 0}
+/* قائمة كل الكلمات */
+.study-filters{margin-bottom:6px}
+.study-filters .chip{min-height:44px;padding:8px 15px;font-size:14px}
+.study-row-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:3px}
+.study-row-num{flex:0 0 auto;min-width:27px;height:27px;padding:0 6px;
+  border-radius:var(--r-pill);background:var(--tag);color:var(--heading);
+  display:inline-flex;align-items:center;justify-content:center;
+  font-size:12.5px;font-weight:800;font-variant-numeric:tabular-nums}
+.study-row .study-pill{color:var(--gold-deep);border-color:var(--border-strong);
+  background:var(--amber-bg)}
+html[data-theme="dark"] .study-row .study-pill{color:var(--gold-soft);
+  background:rgba(201,164,76,.14)}
+.study-row .study-pill.pill-known{color:var(--green);background:var(--green-bg);
+  border-color:var(--green)}
+html[data-theme="dark"] .study-row .study-pill.pill-known{color:#7FDDB4}
+.study-row .study-pill.pill-new{color:var(--muted);background:var(--soft)}
+.study-jump{margin-inline-start:auto;background:none;border:none;
+  color:var(--gold-deep);font-size:13px;font-weight:800;min-height:40px;
+  padding:6px 4px;text-decoration:underline}
+html[data-theme="dark"] .study-jump{color:var(--gold-soft)}
+/* مراجعة الصعب */
+.study-review-banner{display:flex;justify-content:space-between;align-items:center;
+  gap:12px;border:1.5px solid var(--gold);border-radius:var(--r-lg);
+  background:radial-gradient(320px 140px at 105% -50px,rgba(201,164,76,.18),transparent 65%),var(--card);
+  padding:13px 15px;margin-bottom:12px;animation:cardIn .35s ease both}
+.study-review-banner strong{color:var(--heading);font-size:16px}
+.study-review-banner .muted-note{margin:2px 0 0}
+.study-review-banner .study-pill{color:var(--gold-deep);background:var(--amber-bg);
+  border-color:var(--border-strong)}
+html[data-theme="dark"] .study-review-banner .study-pill{color:var(--gold-soft);
+  background:rgba(201,164,76,.14)}
+@media (max-width:380px){
+  .station-hero-title{font-size:21px}
+  .station-ring{width:82px;height:82px}
+  .station-ring-inner{width:66px;height:66px}
+  .station-ring-inner strong{font-size:18.5px}
+  .study-word{font-size:40px}
+  .study-meaning{font-size:27px}
+  .study-next-steps{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion: reduce){
+  .station-hero,.study-card,.study-done,.study-done-mark,
+  .study-review-banner,.study-meaning{animation:none !important}
+}
+
+/* v1.7 ضغط الهيرو: البطاقة تبان في أول شاشة */
+.station-hero{padding:14px 14px 12px;margin-bottom:10px}
+.station-hero-title{font-size:22px}
+.station-ring{width:80px;height:80px}
+.station-ring-inner{width:64px;height:64px}
+.station-ring-inner strong{font-size:19px}
+.station-hero-bar{margin:11px 0 10px}
+.station-stat{padding:6px 4px 5px}
+.station-stat strong{font-size:17px}
+.station-main-btn{min-height:49px;font-size:15.5px}
+.station-sub-nav{margin-bottom:11px}
+.station-sub-nav .chip{min-height:39px;padding:5px 14px}
+.study-mode{margin-bottom:11px}
+.study-mode-btn{min-height:45px}
+.study-filters{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+.study-filters .chip{min-width:0;padding:8px 2px;font-size:13.5px;text-align:center;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
