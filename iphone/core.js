@@ -68,6 +68,15 @@ var KonozCore = (function () {
     return a;
   }
 
+  // v2.1: مدخل مطبوع بلا معنى في الكتاب (cricket محطة 81) موجود في
+  // القاموس والمحطة بوسم صريح بدل حذفه، من غير اختراع معنى. ما يدخلش
+  // امتحانًا ولا كلمة اليوم لحد ما المالك/المستر يديله معنى حقيقي
+  // بتعديل كلمة (ساعتها معناه المعدّل ما يبقاش الوسم فيدخل عادي).
+  var NO_MEANING_TAG = "بلا معنى في الكتاب";
+  function isNoMeaningWord(w) {
+    return !!w && String(w.meaning || "").trim() === NO_MEANING_TAG;
+  }
+
   // Quick training: 10 mixed questions (5 grammar from the sample lesson
   // quizzes, 5 vocabulary questions from the teacher's station dictionary
   // words — diverse stations, same single source as the dictionary).
@@ -86,7 +95,9 @@ var KonozCore = (function () {
     });
     var grammar = shuffle(grammarPool, r).slice(0, 5);
 
-    var dict = dictionaryWords(data, edits);
+    var dict = dictionaryWords(data, edits).filter(function (w) {
+      return !isNoMeaningWord(w);
+    });
     var vocab = [];
     if (dict.length >= 8) {
       var seenWord = {}, seenStation = {}, picked = [];
@@ -1343,7 +1354,9 @@ var KonozCore = (function () {
   }
   // كلمة اليوم من كلمات محطات الكتاب، ثابتة طول اليوم وتتغير كل يوم.
   function dictionaryWordOfDay(data, date, edits) {
-    var pool = dictionaryWords(data, edits);
+    var pool = dictionaryWords(data, edits).filter(function (w) {
+      return !isNoMeaningWord(w);
+    });
     if (!pool.length) return null;
     var d = date || new Date();
     var idx = (d.getFullYear() * 372 + dayIndex(d)) % pool.length;
@@ -1425,8 +1438,10 @@ var KonozCore = (function () {
   // نفسها، من غير تكرار ومن غير بديل صحيح تاني لنفس المدخل.
   function dictionaryQuestion(words, word, mode, rand) {
     var r = rand || Math.random;
+    if (isNoMeaningWord(word)) return null;
     var pool = (words || []).filter(function (x) {
-      return normalizeAr(x.word) !== normalizeAr(word.word) &&
+      return !isNoMeaningWord(x) &&
+             normalizeAr(x.word) !== normalizeAr(word.word) &&
              normalizeAr(x.meaning) !== normalizeAr(word.meaning);
     });
     var distractors = [], seen = {};
@@ -1466,8 +1481,10 @@ var KonozCore = (function () {
   // من غير تكرار ومن غير معنى/كلمة بديلة صحيحة لنفس المدخل.
   function stationQuestion(words, word, mode, rand, station) {
     var r = rand || Math.random;
+    if (isNoMeaningWord(word)) return null;
     var pool = words.filter(function (x) {
-      return normalizeAr(x.word) !== normalizeAr(word.word) &&
+      return !isNoMeaningWord(x) &&
+             normalizeAr(x.word) !== normalizeAr(word.word) &&
              normalizeAr(x.meaning) !== normalizeAr(word.meaning);
     });
     var distractors = [], seen = {};
@@ -1509,6 +1526,7 @@ var KonozCore = (function () {
     var words = stationWords(data, station, opts.edits);
     var seen = {}, unique = [];
     words.forEach(function (w) {
+      if (isNoMeaningWord(w)) return;
       var key = normalizeAr(w.word) + "|" + normalizeAr(w.meaning);
       if (!seen[key]) { seen[key] = true; unique.push(w); }
     });
@@ -1591,6 +1609,7 @@ var KonozCore = (function () {
       var wanted = {};
       clean.wordKeys.forEach(function (k) { wanted[normalizeAr(k)] = true; });
       var chosen = words.filter(function (w) {
+        if (isNoMeaningWord(w)) return false;
         // كلمات اختارها المستر قبل تعديل إملائها تفضل مربوطة بالكلمة
         // نفسها: المطابقة بالصيغة المعدّلة أو بصيغة الكتاب الأصلية.
         return wanted[normalizeAr(w.word)] ||
@@ -1649,7 +1668,7 @@ var KonozCore = (function () {
   // ---- v1.5: نطق بشري حقيقي بفهرس موثّق ----
   // audio-index.js فيه خريطة كلمة -> ملف تسجيل بشري حر موجود فعليًا على
   // Wikimedia Commons (Wiktionary/Lingua Libre)، اتبنت واتقاست آليًا على
-  // كل كلمات المحطات الـ9023. التشغيل عند الطلب + كاش على الجهاز، فحجم
+  // كل مداخل المحطات الـ9100. التشغيل عند الطلب + كاش على الجهاز، فحجم
   // التطبيق ما يكبرش بملفات صوت. مفيش نطق جهاز ولا صوت مولّد أبدًا:
   // العبارة اللي ملهاش تسجيل كامل بتتنطق بتسجيلات كلماتها ورا بعض،
   // والجمع/الملكية اللي ملهمش تسجيل بيتنطقوا بأقرب صيغة مسجلة (موسومة
@@ -2710,6 +2729,7 @@ var KonozCore = (function () {
     stationStates: stationStates, currentStation: currentStation,
     recordStationAttempt: recordStationAttempt,
     applyStationAdmin: applyStationAdmin, stationSummary: stationSummary,
+    NO_MEANING_TAG: NO_MEANING_TAG, isNoMeaningWord: isNoMeaningWord,
     stationWords: stationWords, stationByNumber: stationByNumber,
     stationQuestion: stationQuestion, buildStationExam: buildStationExam,
     sanitizeTeacherExam: sanitizeTeacherExam,

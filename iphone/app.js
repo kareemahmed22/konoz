@@ -6132,16 +6132,16 @@
       // إجراءات سريعة: أهم 3 مهام متكررة بدوسة واحدة من فوق.
       '<div class="owner-quick" role="group" aria-label="إجراءات سريعة">' +
       '<button type="button" class="owner-quick-btn" id="owner-quick-exam">' +
-      '<span class="quick-icon">' + ICONS.exams + "</span>" +
+      '<span class="quick-icon" data-icon="exams">' + ICONS.exams + "</span>" +
       '<span class="owner-quick-label">امتحان جديد</span>' +
       '<span class="owner-quick-sub">انشر امتحان محطة</span></button>' +
       '<button type="button" class="owner-quick-btn" id="owner-quick-word">' +
-      '<span class="quick-icon">' + ICONS.dictionary + "</span>" +
+      '<span class="quick-icon" data-icon="dictionary">' + ICONS.dictionary + "</span>" +
       '<span class="owner-quick-label">تعديل كلمة</span>' +
       '<span class="owner-quick-sub">صحّح كلمة في القاموس</span></button>' +
       '<button type="button" class="owner-quick-btn" id="owner-quick-notif">' +
       '<span class="owner-quick-badge" id="owner-quick-notif-badge" hidden>0</span>' +
-      '<span class="quick-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg></span>' +
+      '<span class="quick-icon" data-icon="bell"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg></span>' +
       '<span class="owner-quick-label">الإشعارات</span>' +
       '<span class="owner-quick-sub">إكمال المراحل والتسليمات</span></button>' +
       "</div>" +
@@ -6578,7 +6578,7 @@
     if (gradeNote) gradeNote.textContent = STAGE_LOCK_NOTE;
     renderProgress($("#account-progress"));
     renderReviewSummary("account");
-    var v = "2.0";
+    var v = "2.1";
     if (window.KonozAndroid && typeof window.KonozAndroid.getVersionName === "function") {
       try { v = window.KonozAndroid.getVersionName() || v; } catch (e) { /* الافتراضي */ }
     }
@@ -6828,7 +6828,7 @@
   });
 
   // ---- التحديث داخل التطبيق (أندرويد عبر الجسر، آيفون PWA عبر Service Worker) ----
-  var CURRENT_VERSION_CODE = 21;
+  var CURRENT_VERSION_CODE = 22;
   var updateInfo = null;      // {version, versionCode, notes, sha256}
   var updateState = "none";   // none | available | downloading | ready | pwa
   function seenUpdateVc() {

@@ -1448,8 +1448,9 @@ html[data-theme="dark"] .name-hint.bad{color:#FF9B8A}
 .hero-bell-badge[hidden]{display:none}
 .home-search{position:relative;margin-top:15px;z-index:2}
 .home-search input{width:100%;min-height:52px;border-radius:16px;
-  border:1.5px solid rgba(201,164,76,.55);background:rgba(245,243,238,.96);
-  color:#1B2436;font-size:16px;padding:12px 46px 12px 44px;font-family:inherit}
+  border:1.5px solid rgba(201,164,76,.65);
+  background:linear-gradient(180deg,rgba(245,243,238,.16),rgba(245,243,238,.07));
+  color:#F5F3EE;font-size:16px;padding:12px 46px 12px 44px;font-family:inherit}
 .home-search input:focus{outline:2.5px solid var(--gold);outline-offset:1px}
 .home-search-icon{position:absolute;top:50%;inset-inline-start:15px;
   transform:translateY(-50%);width:21px;height:21px;color:#8A6D2F;pointer-events:none}
@@ -2449,4 +2450,147 @@ html[data-theme="dark"] .review-icon{color:var(--gold-soft)}
 .review-icon svg{width:21px;height:21px}
 @media (prefers-reduced-motion: reduce){
   .nav-icon,.sidebar-link .side-icon{transition:none}
+}
+
+/* =====================================================================
+   v2.1 — بحث لطيف متناسق مع الكحلي/الدهبي + أيقونات ملونة حية.
+   البحث في هيرو الرئيسية (كحلي دايمًا) زجاج كحلي بحافة دهبية ونص
+   عاجي، وبحث القاموس/المحطات/القواعد عاجي دافئ في الفاتح وكحلي
+   في الليلي — مفيش أبيض صارخ، والنص والـplaceholder مقروءين.
+   الأيقونات: لكل قسم لون جوهري ثابت (دهبي/تركوازي/سماوي/بنفسجي/
+   مرجاني...) في الشريط السفلي والسايدبار والرئيسية، والحالة النشطة
+   حبة/بلاطة ملونة بلون القسم نفسه. من غير زوم: ألوان وظلال بس.
+   ===================================================================== */
+:root{
+  --search-bg:linear-gradient(180deg,#FFF9EA 0%,#F6EBCB 100%);
+  --search-ink:#16233F; --search-placeholder:#6E5C33;
+  --search-border:rgba(160,124,40,.55);
+  --search-shadow:inset 0 1px 0 rgba(255,255,255,.75),
+    0 6px 16px -10px rgba(138,109,36,.55);
+}
+html[data-theme="dark"]{
+  --search-bg:linear-gradient(180deg,#1B2E55 0%,#101E3A 100%);
+  --search-ink:#F5F3EE; --search-placeholder:#CDBB8D;
+  --search-border:rgba(201,164,76,.6);
+  --search-shadow:inset 0 1px 0 rgba(245,243,238,.08),
+    0 8px 18px -12px rgba(0,0,0,.7);
+}
+.search-box input,.search-wrap input{
+  background:var(--search-bg);color:var(--search-ink);
+  border:1.5px solid var(--search-border);box-shadow:var(--search-shadow);
+  transition:border-color .18s ease,box-shadow .18s ease}
+.search-box input::placeholder,.search-wrap input::placeholder{
+  color:var(--search-placeholder);opacity:1}
+.search-box input:focus,.search-wrap input:focus{
+  border-color:var(--gold);
+  box-shadow:0 0 0 4px rgba(201,164,76,.22),var(--search-shadow)}
+/* بحث الرئيسية فوق هيرو كحلي في الوضعين: زجاج كحلي شفاف بحافة دهبية */
+.home-search input{
+  background:linear-gradient(180deg,rgba(245,243,238,.16),rgba(245,243,238,.07));
+  color:#F5F3EE;border:1.5px solid rgba(201,164,76,.65);
+  box-shadow:inset 0 1px 0 rgba(245,243,238,.14),
+    0 10px 22px -12px rgba(0,0,0,.65)}
+.home-search input::placeholder{color:#DCC98F;opacity:1}
+.home-search input:focus{
+  background:linear-gradient(180deg,rgba(245,243,238,.21),rgba(245,243,238,.1));
+  outline:none;border-color:var(--gold-soft);
+  box-shadow:0 0 0 4px rgba(201,164,76,.28),
+    inset 0 1px 0 rgba(245,243,238,.16)}
+.home-search-icon{color:var(--gold-soft)}
+.home-search-clear{color:var(--gold-soft);background:rgba(201,164,76,.18)}
+.home-search-clear:active{background:rgba(201,164,76,.35)}
+
+/* لوحة ألوان الأيقونات: --ic الأساسي، --ic-light للحبة النشطة،
+   --ic-deep لنسخة الفاتح المقروءة، --ic-soft خلفية البلاطة */
+[data-icon="home"],.nav-btn[data-nav="home"],.sidebar-link[data-side-nav="home"]{
+  --ic:#E8B84B;--ic-light:#F2D492;--ic-deep:#96690F;--ic-soft:rgba(232,184,75,.18)}
+[data-icon="stations"],.nav-btn[data-nav="stations"],
+.sidebar-link[data-side-nav="stations"],.quick-card[data-nav="stations"]{
+  --ic:#2FBFA8;--ic-light:#7FE3D2;--ic-deep:#0E7A68;--ic-soft:rgba(47,191,168,.16)}
+[data-icon="dictionary"],.nav-btn[data-nav="dictionary"],
+.sidebar-link[data-side-nav="dictionary"]{
+  --ic:#4FA8E8;--ic-light:#9CCBF2;--ic-deep:#1D6FB8;--ic-soft:rgba(79,168,232,.16)}
+[data-icon="grammar"],.nav-btn[data-nav="grammar"],
+.sidebar-link[data-side-nav="grammar"],.quick-card[data-nav="grammar"]{
+  --ic:#A78BFA;--ic-light:#CBB8FF;--ic-deep:#6D4AC8;--ic-soft:rgba(167,139,250,.17)}
+[data-icon="exams"],.nav-btn[data-nav="exams"],
+.sidebar-link[data-side-nav="exams"],.quick-card[data-nav="exams"]{
+  --ic:#FF7A66;--ic-light:#FFB09E;--ic-deep:#C23E2A;--ic-soft:rgba(255,122,102,.16)}
+[data-icon="homework"],.sidebar-link[data-side-nav="homework"],
+.quick-card[data-nav="homework"]{
+  --ic:#66BB6A;--ic-light:#A5D6A7;--ic-deep:#2E7D32;--ic-soft:rgba(102,187,106,.17)}
+[data-icon="flashcards"],.sidebar-link[data-side-nav="flashcards"]{
+  --ic:#F59E4C;--ic-light:#FBC98B;--ic-deep:#B45F0B;--ic-soft:rgba(245,158,76,.17)}
+[data-icon="mistakes"],.sidebar-link[data-side-nav="mistakes"]{
+  --ic:#F06A8A;--ic-light:#F7A8BC;--ic-deep:#BC3358;--ic-soft:rgba(240,106,138,.16)}
+[data-icon="progress"],.sidebar-link[data-side-nav="progress"]{
+  --ic:#38C6D9;--ic-light:#8FE0EC;--ic-deep:#12798C;--ic-soft:rgba(56,198,217,.16)}
+[data-icon="account"],.sidebar-link[data-side-nav="account"]{
+  --ic:#7FB2E5;--ic-light:#B3D2F2;--ic-deep:#33679E;--ic-soft:rgba(127,178,229,.17)}
+[data-icon="dashboard"],.sidebar-link[data-side-nav="owner"]{
+  --ic:#E8B84B;--ic-light:#F2D492;--ic-deep:#96690F;--ic-soft:rgba(232,184,75,.18)}
+[data-icon="update"]{
+  --ic:#4CC38A;--ic-light:#93DFB8;--ic-deep:#1E8A5A;--ic-soft:rgba(76,195,138,.16)}
+[data-icon="about"]{
+  --ic:#9FB0CE;--ic-light:#C6D2E8;--ic-deep:#4F6285;--ic-soft:rgba(159,176,206,.18)}
+[data-icon="bell"]{
+  --ic:#E8B84B;--ic-light:#F2D492;--ic-deep:#96690F;--ic-soft:rgba(232,184,75,.18)}
+
+/* الشريط السفلي (كحلي دايمًا): أيقونة ملونة، والنشطة حبة بلونها */
+.nav-btn .nav-icon{color:var(--ic)}
+.nav-btn .nav-label{transition:color .18s ease}
+.nav-btn.active .nav-label{color:var(--ic-light)}
+.nav-btn.active .nav-icon{
+  background:linear-gradient(160deg,var(--ic-light),var(--ic) 70%);
+  color:var(--navy-deep);
+  box-shadow:0 0 0 1px var(--ic-light),0 6px 18px -4px var(--ic-soft),
+    0 0 22px -2px var(--ic-soft)}
+.nav-btn:active .nav-icon{background:var(--ic-soft)}
+.nav-btn.active:active .nav-icon{
+  background:linear-gradient(160deg,var(--ic-light),var(--ic) 70%)}
+.nav-btn.active:after{background:var(--ic)}
+
+/* السايدبار: بلاطة ملونة خفيفة، والنشطة بلاطة مليانة بلون القسم */
+.sidebar-link .side-icon{
+  background:var(--ic-soft,var(--side-chip));
+  color:var(--ic-deep,var(--side-chip-ink));
+  border-color:transparent;
+  box-shadow:inset 0 0 0 1px var(--ic-soft,transparent)}
+html[data-theme="dark"] .sidebar-link .side-icon{color:var(--ic,var(--gold-soft))}
+.sidebar-link.active{
+  background:linear-gradient(90deg,var(--ic-soft,rgba(201,164,76,.26)),
+    rgba(201,164,76,.06));
+  box-shadow:inset 0 0 0 1px var(--ic-soft,rgba(201,164,76,.45))}
+.sidebar-link.active .side-icon{
+  background:linear-gradient(160deg,var(--ic-light,var(--gold-soft)),
+    var(--ic,var(--gold)) 72%);
+  color:var(--navy-deep);border-color:transparent;
+  box-shadow:0 6px 16px -6px var(--ic-soft,rgba(160,124,40,.85))}
+
+/* الرئيسية: بطاقات سريعة ومراجعة بأيقونات ملونة وخط علوي بلون القسم */
+.quick-card{border-top:3px solid var(--ic,var(--gold))}
+.quick-icon,.review-icon{
+  background:var(--ic-soft,var(--tag));
+  color:var(--ic-deep,var(--gold-deep));
+  border-color:transparent;
+  box-shadow:inset 0 0 0 1px var(--ic-soft,transparent)}
+html[data-theme="dark"] .quick-icon,html[data-theme="dark"] .review-icon{
+  color:var(--ic,var(--gold-soft))}
+/* أيقونات مراجعة حسابي بلا data-icon: فلاش برتقالي وأخطاء وردي */
+#account-flash{--ic:#F59E4C;--ic-deep:#B45F0B;--ic-soft:rgba(245,158,76,.17)}
+#account-mistakes{--ic:#F06A8A;--ic-deep:#BC3358;--ic-soft:rgba(240,106,138,.16)}
+#home-flash{--ic:#F59E4C;--ic-deep:#B45F0B;--ic-soft:rgba(245,158,76,.17)}
+#home-mistakes{--ic:#F06A8A;--ic-deep:#BC3358;--ic-soft:rgba(240,106,138,.16)}
+
+/* الهيدر: جرس دهبي ومشاركة تركوازي وحسابي سماوي */
+#top-notif-bell{color:#E8B84B}
+#top-share{color:#2FBFA8}
+#top-account .header-account-icon{color:#7FB2E5}
+/* v2.1 إصلاح تباين: أيقونة السايدبار النشطة كحلية على بلاطتها الملونة
+   في الليلي كمان (قاعدة الليلي العامة كانت بتغطيها)، وplaceholder بحث
+   الرئيسية أصغر على الشاشات الضيقة عشان ما يتقصّش */
+html[data-theme="dark"] .sidebar-link.active .side-icon{color:var(--navy-deep)}
+@media (max-width:380px){
+  .home-search input::placeholder{font-size:14px}
+  .search-box input::placeholder,.search-wrap input::placeholder{font-size:14.5px}
 }
