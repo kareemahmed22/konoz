@@ -430,3 +430,17 @@ td{word-break:normal;overflow-wrap:break-word}
 /* v1.4: غلطات الطالب بشرحها في تفاصيل الطالب */
 .attempt-wrong{margin-top:8px}
 .attempt-wrong summary{cursor:pointer;font-weight:800}
+
+/* v2.2: شعار No Pain No Gain في الداشبورد وبوابة الدخول */
+.brand-slogan .ltr{color:var(--gold-soft);font-weight:800;letter-spacing:.5px;
+  text-transform:uppercase}
+.gate-slogan{text-align:center;margin:-4px 0 10px;font-weight:800;
+  color:var(--muted);font-size:14.5px}
+.gate-slogan .ltr{color:#9A7A2E;font-weight:900;font-style:italic;
+  letter-spacing:1px;text-transform:uppercase}
+html[data-theme="dark"] .gate-slogan .ltr{color:var(--gold-soft)}
+@media (max-width:640px){
+  /* v2.2: الشعار ظاهر في هيدر الداشبورد على الموبايل كمان */
+  .brand-slogan{display:block;font-size:10px;max-width:56vw}
+  .slogan-teacher{display:none}
+}
