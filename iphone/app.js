@@ -1,4 +1,4 @@
-// KONOZ v1.5 — تسجيل مبهر بملء الشاشة بخطوات إرشادية (صفحتين: (متابعة Google ثم الاسم الثلاثي بالعربي
+// KONOZ v1.6 — تسجيل مبهر بملء الشاشة بخطوات إرشادية (صفحتين: (متابعة Google ثم الاسم الثلاثي بالعربي
 // إجباري وباقي البيانات، والقدامى يستكملوا اسمهم مرة واحدة من غير ما
 // بياناتهم تضيع، والمالك يتخطى الصفحتين)، جرس إشعارات طالب (امتحان/
 // واجب/إعلان المستر لمرحلته)، سكشن امتحانات فاضي من العينة لامتحانات
@@ -289,39 +289,41 @@
     var o = state.owner;
     var initial = esc((o.displayName || "م").charAt(0));
     var avatar = o.photo
-      ? '<div class="student-avatar owner-avatar"><img src="' + esc(o.photo) + '" alt=""></div>'
-      : '<div class="student-avatar owner-avatar" aria-hidden="true">' + initial + "</div>";
-    return avatar + "<div><div class=\"student-name\">أهلًا بيك يا مالك كنوز" +
-      (o.displayName ? "، " + esc(o.displayName) : "") + "</div>" +
-      '<div class="student-meta"><span class="ltr">' + esc(o.email) + "</span></div>" +
-      '<span class="provider-tag owner-tag">مالك كنوز · داشبورد المالك مفتوح لك</span>' +
-      "</div>";
+      ? '<span class="student-avatar owner-avatar"><img src="' + esc(o.photo) + '" alt=""></span>'
+      : '<span class="student-avatar owner-avatar" aria-hidden="true">' + initial + "</span>";
+    return avatar + '<span class="student-main"><span class="student-name">أهلًا بيك يا مالك كنوز' +
+      (o.displayName ? "، " + esc(o.displayName) : "") + "</span>" +
+      '<span class="student-email ltr">' + esc(o.email) + "</span>" +
+      '<span class="student-chips"><span class="provider-tag owner-tag">مالك كنوز · الداشبورد مفتوح لك</span></span>' +
+      "</span>" + '<span class="student-chev" aria-hidden="true">‹</span>';
   }
   function studentCardHtml() {
     if (isOwnerMode()) return ownerCardHtml();
     var p = state.profile;
     if (!p) {
-      return '<div class="student-avatar" aria-hidden="true">؟</div>' +
-        '<div><div class="student-name">لسه ما سجّلتش</div>' +
-        '<div class="student-meta">سجّل اسمك ثلاثيًا ومرحلتك عشان تجربتك تتظبط عليك.</div></div>';
+      return '<span class="student-avatar" aria-hidden="true">؟</span>' +
+        '<span class="student-main"><span class="student-name">لسه ما سجّلتش</span>' +
+        '<span class="student-meta">سجّل اسمك ثلاثيًا ومرحلتك عشان تجربتك تتظبط عليك.</span></span>' +
+        '<span class="student-chev" aria-hidden="true">‹</span>';
     }
     var initial = esc(p.fullName.split(" ")[0].charAt(0) || "ط");
     var avatar = p.photo
-      ? '<div class="student-avatar"><img src="' + esc(p.photo) + '" alt=""></div>'
-      : '<div class="student-avatar" aria-hidden="true">' + initial + "</div>";
+      ? '<span class="student-avatar"><img src="' + esc(p.photo) + '" alt=""></span>'
+      : '<span class="student-avatar" aria-hidden="true">' + initial + "</span>";
     var place = [p.governorate, p.city].filter(Boolean).join(" · ");
-    return avatar + "<div><div class=\"student-name\">" + esc(p.fullName) + "</div>" +
-      '<div class="student-meta">' + esc(gradeLabel(p.grade)) +
-      (place ? " · " + esc(place) : "") +
-      ' · <span class="ltr">' + esc(p.email) + "</span></div>" +
-      '<span class="provider-tag">' +
+    return avatar + '<span class="student-main"><span class="student-name">' +
+      esc(p.fullName) + "</span>" +
+      '<span class="student-meta">' + esc(gradeLabel(p.grade)) +
+      (place ? " · " + esc(place) : "") + "</span>" +
+      (p.email ? '<span class="student-email ltr">' + esc(p.email) + "</span>" : "") +
+      '<span class="student-chips"><span class="provider-tag">' +
       (p.provider === "google" ? "مسجل بحساب Google" : "تسجيل تجريبي على الجهاز") +
       "</span>" +
-      '<div class="stage-lock-note">' + STAGE_LOCK_NOTE + "</div>" +
       (p.studentCode
-        ? '<br><span class="sidebar-code" dir="ltr">' + esc(p.studentCode) + "</span>"
-        : "") +
-      "</div>";
+        ? '<span class="sidebar-code" dir="ltr">' + esc(p.studentCode) + "</span>"
+        : "") + "</span>" +
+      '<span class="stage-lock-note">' + STAGE_LOCK_NOTE + "</span>" +
+      "</span>" + '<span class="student-chev" aria-hidden="true">‹</span>';
   }
   function renderOwnerChrome() {
     var owner = isOwnerMode();
@@ -332,22 +334,60 @@
     }
     document.body.classList.toggle("owner-mode", owner);
   }
+  function setSideCount(id, text) {
+    var el = $(id);
+    if (!el) return;
+    el.hidden = !text;
+    if (text) el.textContent = text;
+  }
   function renderStudentCards() {
     renderOwnerChrome();
     var side = $("#sidebar-student"); if (side) side.innerHTML = studentCardHtml();
     var acc = $("#account-student"); if (acc) acc.innerHTML = studentCardHtml();
     var badge = $("#sidebar-mistakes-count");
     if (badge) { badge.hidden = !state.mistakes.length; badge.textContent = state.mistakes.length; }
+    var pending = Core.homeworkSummary(DATA, state.grade, state.homework).pending;
     var hwBadge = $("#sidebar-homework-count");
-    if (hwBadge) {
-      var pending = Core.homeworkSummary(DATA, state.grade, state.homework).pending;
-      hwBadge.hidden = !pending; hwBadge.textContent = pending;
-    }
+    if (hwBadge) { hwBadge.hidden = !pending; hwBadge.textContent = pending; }
+    var hwHome = $("#home-homework-badge");
+    if (hwHome) { hwHome.hidden = !pending; hwHome.textContent = pending; }
+    // عدّادات السايدبار جنب كل عنصر (v1.6)
+    try {
+      var sum = Core.stationSummary(DATA, effectiveStationProgress());
+      setSideCount("#side-count-stations", sum.doneCount + "/100");
+      setSideCount("#home-stations-count", sum.doneCount + "/100");
+      var lessonsDone = state.completed.filter(function (id) {
+        return DATA.lessons.some(function (l) { return l.id === id; });
+      }).length;
+      setSideCount("#side-count-grammar", lessonsDone + "/" + DATA.lessons.length);
+      setSideCount("#side-count-dictionary",
+        state.favorites.length ? "★ " + state.favorites.length : "");
+      var fs = Core.flashStats(DICT_WORDS, "all", state.flashcards);
+      setSideCount("#side-count-flash", fs.known ? fs.known + " أعرفها" : "");
+      var streak = Core.streakDays(state.activityDays, new Date());
+      setSideCount("#side-count-progress", streak ? streak + (streak === 1 ? " يوم" : " أيام") : "");
+      var examUnread = 0;
+      // من غير ensureHomeworkAssignedAll: العدّاد ما يعيّنش واجبات ولا يحفظ حالة
+      // (تصفير التقدم لازم يفضل مصفّر لحد ما الطالب يفتح الواجبات فعلًا).
+      if (!isOwnerMode() && state.profile &&
+          typeof announcements !== "undefined") {
+        Core.buildStudentNotifications({
+          announcements: announcements, grade: state.profile.grade,
+          homeworkDefs: DATA.homework || [], homeworkState: state.homework,
+          readIds: state.notifReadIds }).forEach(function (n) {
+          if (n.kind === "exam" && !n.read) examUnread++;
+        });
+      }
+      var exBadge = $("#side-count-exams");
+      if (exBadge) { exBadge.hidden = !examUnread; exBadge.textContent = examUnread; }
+      var exHome = $("#home-exams-badge");
+      if (exHome) { exHome.hidden = !examUnread; exHome.textContent = examUnread; }
+    } catch (e) { /* العدّادات تحسين شكلي، ما توقّفش البطاقة */ }
   }
 
   function fillGovernorateOptions(select, current) {
     if (!select) return;
-    select.innerHTML = '<option value="">اختر المحافظة (اختياري)…</option>' +
+    select.innerHTML = '<option value="">اختر المحافظة…</option>' +
       Core.GOVERNORATES.map(function (g) {
         return '<option value="' + esc(g) + '"' +
           (current === g ? " selected" : "") + ">" + esc(g) + "</option>";
@@ -457,7 +497,7 @@
     if (!hint) return;
     var v = Core.validateFullName($("#register-name").value);
     if (!$("#register-name").value.trim()) {
-      hint.textContent = "ثلاث كلمات بالعربي: الاسم الأول واسم الأب واسم العيلة.";
+      hint.textContent = "ثلاث كلمات بالعربي.";
       hint.classList.remove("ok", "bad");
     } else if (v.ok) {
       hint.textContent = "تمام، اسمك ثلاثي بالعربي ✓";
@@ -508,8 +548,7 @@
     if (note) {
       note.textContent = registerStageLocked
         ? "مرحلتك المسجلة: " + gradeLabel(registerStage) + ". " + STAGE_LOCK_NOTE
-        : "اختار مرحلتك كويس: هتتقفل بعد التسجيل ومش هتقدر تغيّرها بنفسك، " +
-          "وتغييرها بعد كده من المالك/المستر من الداشبورد بس.";
+        : "مرحلتك هتتقفل بعد التسجيل، وتغييرها من المالك/المستر بس.";
     }
   }
   function showRegisterGate(prefill) {
@@ -539,7 +578,7 @@
     registerError("");
     $("#register-step2-title").textContent = "بياناتك";
     $("#register-step2-sub").textContent =
-      "خطوة أخيرة: اكتب اسمك ثلاثيًا بالعربي، واختار مرحلتك، وابدأ محطاتك.";
+      "اسمك ثلاثيًا بالعربي ومرحلتك، وخلاص.";
     $("#register-submit").textContent = "إتمام التسجيل";
     $("#register-google-note").textContent = googleConfigured()
       ? (googleSignInMode() === "redirect"
@@ -1477,13 +1516,13 @@
   // ---- التنقل ----
   var VIEWS = ["home", "grammar", "lesson", "dictionary", "exams", "account",
                "flashcards", "mistakes", "homework", "homework-run", "progress",
-               "stations", "station", "station-exam", "owner"];
+               "stations", "station", "station-exam", "owner", "detail"];
   var NAV_OF = { home: "home", grammar: "dictionary", lesson: "dictionary",
                  dictionary: "dictionary", exams: "exams", account: "account",
                  flashcards: "dictionary", mistakes: "exams",
                  homework: "exams", "homework-run": "exams", progress: "account",
                  stations: "stations", station: "stations",
-                 "station-exam": "stations", owner: "account" };
+                 "station-exam": "stations", owner: "account", detail: "home" };
   var currentView = "home";
 
   function show(view) {
@@ -1511,13 +1550,17 @@
       if (openStation(sn)) { show("station"); return; }
       h = "stations";
     }
+    if (h.indexOf("detail/") === 0) {
+      detailKind = h.slice(7);
+      show("detail"); renderDetail(); return;
+    }
     if (h.indexOf("lesson/") === 0) {
       var id = h.slice(7);
       if (openLesson(id, true)) { show("lesson"); return; }
       h = "grammar";
     }
     if (VIEWS.indexOf(h) === -1 || h === "lesson" ||
-        h === "homework-run" || h === "station" || h === "station-exam") h = "home";
+        h === "homework-run" || h === "station" || h === "station-exam" || h === "detail") h = "home";
     // قسم الداشبورد للمالك بس؛ الطالب العادي ما يشوفوش ولا يوصله بالرابط.
     if (h === "owner" && !isOwnerMode()) h = "home";
     if (h !== "station-exam" && typeof stopStationExamTimer === "function") stopStationExamTimer();
@@ -1652,6 +1695,7 @@
         toast(on ? "اتضافت للمفضلة." : "اتشالت من المفضلة.");
         if (currentView === "dictionary" && $("#dict-fav-only").checked) renderDictionary();
         if (currentView === "home") renderProgress($("#home-progress"));
+        if (currentView === "detail" && detailKind === "favorites") renderDetail();
       });
     });
   }
@@ -1662,20 +1706,30 @@
       return DATA.lessons.some(function (l) { return l.id === id; });
     }).length;
     var fs = Core.flashStats(DICT_WORDS, "all", state.flashcards);
-    return '<div class="progress-cell"><div class="progress-num">' + done +
-      '<span class="of"> / ' + DATA.lessons.length + '</span></div><div class="progress-label">دروس مكتملة</div></div>' +
-      '<div class="progress-cell"><div class="progress-num">' + state.favorites.length +
-      '</div><div class="progress-label">كلمات مفضلة</div></div>' +
-      '<div class="progress-cell"><div class="progress-num">' + state.quizAttempts +
-      '</div><div class="progress-label">تدريبات سريعة</div></div>' +
-      '<div class="progress-cell"><div class="progress-num">' + fs.known +
-      '<span class="of"> / ' + fs.total + '</span></div><div class="progress-label">كلمات أعرفها</div></div>' +
-      '<div class="progress-cell"><div class="progress-num">' + fs.learning +
-      '</div><div class="progress-label">لسه بحفظها</div></div>' +
-      '<div class="progress-cell"><div class="progress-num">' + state.mistakes.length +
-      '</div><div class="progress-label">في بنك أخطائي</div></div>';
+    function cell(dest, num, label) {
+      return '<button type="button" class="progress-cell" data-home-dest="' + dest +
+        '" aria-label="افتح ' + label + '"><span class="progress-num">' + num +
+        '</span><span class="progress-label">' + label +
+        '</span><span class="cell-chev" aria-hidden="true">‹</span></button>';
+    }
+    return cell("detail/lessons-done", done + '<span class="of"> / ' + DATA.lessons.length + "</span>", "دروس مكتملة") +
+      cell("detail/favorites", state.favorites.length, "كلمات مفضلة") +
+      cell("detail/trainings", state.quizAttempts, "تدريبات سريعة") +
+      cell("detail/known", fs.known + '<span class="of"> / ' + fs.total + "</span>", "كلمات أعرفها") +
+      cell("detail/learning", fs.learning, "لسه بحفظها") +
+      cell("mistakes", state.mistakes.length, "في بنك أخطائي");
   }
-  function renderProgress(el) { if (el) el.innerHTML = progressHtml(); }
+  function bindHomeDest(container) {
+    if (!container) return;
+    container.querySelectorAll("[data-home-dest]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var dest = b.getAttribute("data-home-dest");
+        if (dest.indexOf("detail/") === 0) openDetail(dest.slice(7));
+        else nav(dest);
+      });
+    });
+  }
+  function renderProgress(el) { if (el) { el.innerHTML = progressHtml(); bindHomeDest(el); } }
 
   function renderReviewSummary(prefix) {
     var fs = Core.flashStats(DICT_WORDS, "all", state.flashcards);
@@ -1695,6 +1749,134 @@
         ? "عندك " + state.mistakes.length + " سؤال محتاج مراجعة لحد ما تحله صح"
         : "مفيش أخطاء محفوظة دلوقتي، أحسنت!";
     }
+  }
+
+  // ---- v1.6: تفاصيل عناصر الرئيسية (كل عنصر يدوس يفتح تفاصيله) ----
+  var detailKind = "stations-done";
+  function openDetail(kind) {
+    detailKind = kind;
+    if (location.hash !== "#detail/" + kind) location.hash = "detail/" + kind;
+    else { show("detail"); renderDetail(); }
+  }
+  function detailEmpty(big, small, btnLabel, dest) {
+    return '<div class="empty-state"><div class="big">' + big + "</div><p>" + small +
+      '</p><button type="button" class="btn-primary btn-gold detail-cta" data-detail-dest="' +
+      dest + '">' + btnLabel + "</button></div>";
+  }
+  function bindDetailBody(body) {
+    bindWordCards(body);
+    body.querySelectorAll("[data-detail-dest]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var d = b.getAttribute("data-detail-dest");
+        if (d.indexOf("station/") === 0 || d.indexOf("lesson/") === 0) location.hash = d;
+        else if (d.indexOf("detail/") === 0) openDetail(d.slice(7));
+        else nav(d);
+      });
+    });
+  }
+  function renderDetail() {
+    var title = $("#detail-title"), sub = $("#detail-sub"), body = $("#detail-body");
+    if (!body) return;
+    var kind = detailKind;
+    if (kind === "stations-done") {
+      var states = Core.stationStates(DATA, effectiveStationProgress());
+      var done = states.filter(function (st) { return st.status === "done"; });
+      var sum = Core.stationSummary(DATA, effectiveStationProgress());
+      title.textContent = "محطات خلّصتها";
+      sub.textContent = "خلّصت " + done.length + " من 100 محطة. دوس على أي محطة عشان تفتحها وتراجع كلماتها.";
+      body.innerHTML = done.length ? done.map(function (st) {
+        return '<button type="button" class="detail-row" data-detail-dest="station/' + st.n + '">' +
+          '<span class="station-num">' + st.n + "</span>" +
+          '<span class="detail-row-main"><strong>المحطة ' + st.n + " — " + esc(st.titleAr) +
+          '</strong><small><span class="ltr">' + esc(st.titleEn) + "</span> · " +
+          st.wordCount + " كلمة · محاولات: " + st.attempts + "</small></span>" +
+          '<span class="status-tag status-done">خلصت ✓ ' + st.bestPercent + "٪</span></button>";
+      }).join("") : detailEmpty("لسه ما خلّصتش محطة",
+        "محطتك الحالية هي المحطة " + sum.current + ". ذاكر كلماتها وامتحن عليها، والنجاح من " +
+        sum.passPercent + "٪ بيفتح اللي بعدها ويضيفها هنا بدرجتها.",
+        "افتح محطتك الحالية", "station/" + sum.current);
+    } else if (kind === "lessons-done") {
+      var doneLessons = DATA.lessons.filter(function (l) {
+        return state.completed.indexOf(l.id) !== -1;
+      });
+      var restLessons = DATA.lessons.filter(function (l) {
+        return state.completed.indexOf(l.id) === -1;
+      });
+      title.textContent = "دروس القواعد المكتملة";
+      sub.textContent = "خلّصت " + doneLessons.length + " من " + DATA.lessons.length +
+        " درس. دوس على أي درس عشان تفتحه.";
+      function lessonRow(l, doneFlag) {
+        return '<button type="button" class="detail-row" data-detail-dest="lesson/' + esc(l.id) + '">' +
+          '<span class="detail-row-main"><strong>' + esc(l.titleAr) +
+          '</strong><small><span class="ltr">' + esc(l.title) + "</span> · " +
+          esc(gradeLabel(l.grade)) + "</small></span>" +
+          (doneFlag ? '<span class="status-tag status-done">مكتمل ✓</span>'
+                    : '<span class="status-tag status-new">لسه</span>') + "</button>";
+      }
+      body.innerHTML =
+        (doneLessons.length ? doneLessons.map(function (l) { return lessonRow(l, true); }).join("")
+          : detailEmpty("لسه ما خلّصتش درس قواعد",
+              "ابدأ درس من القواعد وخلّص تدريبه، وهيظهر هنا.", "روح للقواعد", "grammar")) +
+        (restLessons.length ? '<h2 class="section-title">لسه ما خلّصتهاش</h2>' +
+          restLessons.map(function (l) { return lessonRow(l, false); }).join("") : "");
+    } else if (kind === "favorites" || kind === "known" || kind === "learning") {
+      var words = DICT_WORDS.filter(function (w) {
+        if (kind === "favorites") return state.favorites.indexOf(w.id) !== -1;
+        var e = state.flashcards[w.id];
+        return e && e.last === (kind === "known" ? "known" : "learning");
+      });
+      var labels = {
+        favorites: ["كلماتي المفضلة", "كلمات علّمت عليها بنجمة. اسمع نطقها البشري، أو شيل النجمة عشان تتشال من هنا."],
+        known: ["كلمات أعرفها", "كلمات قلت عليها «أعرفها» في الفلاش كاردز. اسمع نطقها وعلّم مفضلتك منها."],
+        learning: ["لسه بحفظها", "كلمات لسه بتتعلمها في الفلاش كاردز. راجعها لحد ما تبقى «أعرفها»."]
+      };
+      title.textContent = labels[kind][0];
+      sub.textContent = words.length + " كلمة. " + labels[kind][1];
+      var shown = words.slice(0, 200);
+      body.innerHTML = words.length
+        ? shown.map(wordCard).join("") +
+          (words.length > shown.length
+            ? '<p class="muted-note">بيعرض أول ' + shown.length + " من " + words.length +
+              " كلمة. كمّل مراجعة من الفلاش كاردز أو ابحث في القاموس.</p>" +
+              '<button type="button" class="btn-primary btn-gold detail-cta" data-detail-dest="flashcards">راجع بالفلاش كاردز</button>'
+            : '<button type="button" class="btn-primary detail-cta" data-detail-dest="flashcards">راجع بالفلاش كاردز</button>')
+        : detailEmpty(kind === "favorites" ? "مفيش كلمات مفضلة لسه"
+              : kind === "known" ? "لسه ما علّمتش كلمة «أعرفها»" : "مفيش كلمات لسه بتحفظها",
+            kind === "favorites"
+              ? "دوس نجمة أي كلمة في القاموس أو المحطات وهتتجمع هنا بنطقها."
+              : "افتح الفلاش كاردز وقيّم كل كلمة: أعرفها أو لسه بحفظها، وهتتجمع هنا.",
+            kind === "favorites" ? "افتح القاموس" : "افتح الفلاش كاردز",
+            kind === "favorites" ? "dictionary" : "flashcards");
+    } else if (kind === "word-day") {
+      var wod = Core.dictionaryWordOfDay(DATA, new Date(), wordEdits);
+      title.textContent = "كلمة اليوم";
+      sub.textContent = "كلمة النهاردة من قاموس محطات مستر خالد الباز، بنطقها البشري ومصدرها.";
+      body.innerHTML = wod ? '<div class="wod-detail">' + wordCard(wod) + "</div>" +
+        '<button type="button" class="btn-primary btn-gold detail-cta" data-detail-dest="station/' +
+        wod.station + '">افتح المحطة ' + wod.station + " اللي جت منها</button>" +
+        '<button type="button" class="btn-primary detail-cta" data-detail-dest="dictionary">ابحث في القاموس</button>' +
+        '<button type="button" class="btn-ghost detail-cta" data-detail-dest="detail/favorites">كلماتي المفضلة</button>'
+        : detailEmpty("مفيش كلمة يوم النهاردة", "ارجع للرئيسية وكمّل محطتك.", "الرئيسية", "home");
+    } else if (kind === "trainings") {
+      var r = Core.progressReport(DATA, state, new Date());
+      title.textContent = "تدريباتي السريعة";
+      sub.textContent = "عملت " + state.quizAttempts + " تدريب سريع لحد دلوقتي.";
+      body.innerHTML =
+        '<div class="card"><h2 class="card-title">ملخص تدريبك</h2>' +
+        "<p>تدريبات سريعة: <strong>" + state.quizAttempts + "</strong> · " +
+        "محاولات امتحانات: <strong>" + r.exams.attempts + "</strong>" +
+        (r.exams.attempts ? " · أفضل امتحان: <strong>" + r.exams.bestPercent + "٪</strong>" : "") +
+        " · في بنك أخطائي: <strong>" + state.mistakes.length + "</strong></p>" +
+        '<button type="button" class="btn-primary btn-gold detail-cta" data-detail-dest="grammar">تدرّب على دروس القواعد</button>' +
+        '<button type="button" class="btn-primary detail-cta" data-detail-dest="exams">امتحانات المستر ونتائجي</button>' +
+        '<button type="button" class="btn-ghost detail-cta" data-detail-dest="mistakes">راجع بنك أخطائي</button></div>';
+    } else {
+      title.textContent = "التفاصيل";
+      sub.textContent = "";
+      body.innerHTML = detailEmpty("العنصر ده مش موجود", "ارجع للرئيسية واختار عنصر تاني.", "الرئيسية", "home");
+    }
+    bindDetailBody(body);
+    stagger(body);
   }
 
   // ---- الرئيسية ----
@@ -1757,9 +1939,12 @@
     } else if (state.profile && Core.isStage(state.profile.grade)) {
       // الطالب: مرحلته للعرض بس، مقفولة من التسجيل.
       state.grade = state.profile.grade;
-      picker.innerHTML = '<span class="chip active stage-locked-chip" ' +
-        'data-locked-grade="' + esc(state.profile.grade) + '">' +
-        esc(gradeLabel(state.profile.grade)) + "</span>";
+      picker.innerHTML = '<button type="button" class="chip active stage-locked-chip" ' +
+        'data-locked-grade="' + esc(state.profile.grade) +
+        '" aria-label="مرحلتك ' + esc(gradeLabel(state.profile.grade)) +
+        ' — افتح حسابي">' + esc(gradeLabel(state.profile.grade)) + "</button>";
+      picker.querySelector("[data-locked-grade]").addEventListener("click",
+        function () { nav("account"); });
     } else {
       picker.innerHTML = '<span class="chip">هتختار مرحلتك عند التسجيل</span>';
     }
@@ -1770,8 +1955,21 @@
         : "هتختار مرحلتك مرة واحدة عند التسجيل، وبعدها هتتقفل وتغييرها من المالك/المستر بس.";
     var wod = Core.dictionaryWordOfDay(DATA, new Date(), wordEdits);
     var wodEl = $("#word-of-day");
-    wodEl.innerHTML = wod ? wordCard(wod) : "";
+    wodEl.innerHTML = wod ? wordCard(wod) +
+      '<button type="button" class="wod-open" id="wod-open">افتح بطاقة كلمة اليوم كاملة' +
+      '<span aria-hidden="true">‹</span></button>' : "";
     bindWordCards(wodEl);
+    if (wod) {
+      $("#wod-open").addEventListener("click", function () { openDetail("word-day"); });
+      var wodCard = wodEl.querySelector(".word-card");
+      if (wodCard) {
+        wodCard.classList.add("tappable");
+        wodCard.addEventListener("click", function (ev) {
+          if (ev.target.closest("button")) return;
+          openDetail("word-day");
+        });
+      }
+    }
     renderReviewSummary("home");
     renderHomeStats();
     renderHomeStations();
@@ -1792,16 +1990,20 @@
     var sum = Core.stationSummary(DATA, effectiveStationProgress());
     var fs = Core.flashStats(DICT_WORDS, "all", state.flashcards);
     var streak = Core.streakDays(state.activityDays, new Date());
+    function stat(dest, num, label) {
+      return '<button type="button" class="home-stat" data-home-dest="' + dest +
+        '" aria-label="افتح ' + label + '"><span class="home-stat-num">' + num +
+        '</span><span class="home-stat-label">' + label +
+        '</span><span class="cell-chev" aria-hidden="true">‹</span></button>';
+    }
     el.innerHTML =
-      '<div class="home-stat"><div class="home-stat-num" dir="ltr">' + sum.doneCount +
-      '<span class="of"> / 100</span></div>' +
-      '<div class="home-stat-label">محطة خلّصتها</div></div>' +
-      '<div class="home-stat"><div class="home-stat-num">' + fs.known +
-      '</div><div class="home-stat-label">كلمة أعرفها</div></div>' +
-      '<div class="home-stat"><div class="home-stat-num">' + streak +
-      '</div><div class="home-stat-label">' +
-      (streak === 1 ? "يوم سلسلة مذاكرة" : "أيام سلسلة مذاكرة") +
-      "</div></div>";
+      stat("detail/stations-done",
+        '<span dir="ltr">' + sum.doneCount + '<span class="of"> / 100</span></span>',
+        "محطة خلّصتها") +
+      stat("detail/known", fs.known, "كلمة أعرفها") +
+      stat("progress", streak,
+        streak === 1 ? "يوم سلسلة مذاكرة" : "أيام سلسلة مذاكرة");
+    bindHomeDest(el);
   }
   // ---- بحث الرئيسية (كلمات + محطات + دروس) + نطق من البحث ----
   function renderHomeSearch() {
@@ -2183,6 +2385,14 @@
     countUp($("#home-mastery-num"), r.masteryPercent);
     animateBars(el);
     $("#home-progress-open").addEventListener("click", function () { nav("progress"); });
+    var hero = el.querySelector(".progress-hero");
+    if (hero) {
+      hero.classList.add("tappable");
+      hero.addEventListener("click", function (ev) {
+        if (ev.target.closest("button")) return;
+        nav("progress");
+      });
+    }
   }
   function renderHomework() {
     ensureHomeworkAssignedAll();
@@ -2850,6 +3060,14 @@
       $("#home-exam-all").addEventListener("click", function () {
         nav("exams");
       });
+      var examHero = el.querySelector(".home-exam-waiting");
+      if (examHero) {
+        examHero.classList.add("tappable");
+        examHero.addEventListener("click", function (ev) {
+          if (ev.target.closest("button")) return;
+          openStudentNotification(waitingExam);
+        });
+      }
       return;
     }
     var sum = Core.stationSummary(DATA, effectiveStationProgress());
@@ -2879,10 +3097,19 @@
       (curState && curState.imported ? "كمّل محطتك الحالية" : "افتح خريطة المحطات") +
       "</button></div>";
     animateBars(el);
-    $("#home-stations-open").addEventListener("click", function () {
+    function openCurrentStation() {
       if (curState && curState.imported) location.hash = "station/" + sum.current;
       else nav("stations");
-    });
+    }
+    $("#home-stations-open").addEventListener("click", openCurrentStation);
+    var stHero = el.querySelector(".progress-hero");
+    if (stHero) {
+      stHero.classList.add("tappable");
+      stHero.addEventListener("click", function (ev) {
+        if (ev.target.closest("button")) return;
+        openCurrentStation();
+      });
+    }
   }
   function stationStatusTag(st) {
     if (st.status === "done") return '<span class="status-tag status-done">خلصت ✓ ' + st.bestPercent + "٪</span>";
@@ -6051,7 +6278,7 @@
     if (gradeNote) gradeNote.textContent = STAGE_LOCK_NOTE;
     renderProgress($("#account-progress"));
     renderReviewSummary("account");
-    var v = "1.5";
+    var v = "1.6";
     if (window.KonozAndroid && typeof window.KonozAndroid.getVersionName === "function") {
       try { v = window.KonozAndroid.getVersionName() || v; } catch (e) { /* الافتراضي */ }
     }
@@ -6073,6 +6300,14 @@
   $("#flash-back").addEventListener("click", function () { nav("home"); });
   $("#mistakes-back").addEventListener("click", function () { nav("exams"); });
   $("#home-flash").addEventListener("click", function () { nav("flashcards"); });
+  $("#detail-back").addEventListener("click", function () { nav("home"); });
+  $("#home-wod-btn").addEventListener("click", function () { openDetail("word-day"); });
+  $("#home-progress-title-btn").addEventListener("click", function () { nav("progress"); });
+  $("#home-next-btn").addEventListener("click", function () { nav("stations"); });
+  $("#sidebar-student").addEventListener("click", function () {
+    closeSidebar();
+    nav(isOwnerMode() ? "owner" : "account");
+  });
   $("#home-mistakes").addEventListener("click", function () { nav("mistakes"); });
   $("#dict-flash").addEventListener("click", function () { nav("flashcards"); });
   $("#exam-mistakes-open").addEventListener("click", function () { nav("mistakes"); });
@@ -6267,7 +6502,7 @@
   });
 
   // ---- التحديث داخل التطبيق (أندرويد عبر الجسر، آيفون PWA عبر Service Worker) ----
-  var CURRENT_VERSION_CODE = 16;
+  var CURRENT_VERSION_CODE = 17;
   var updateInfo = null;      // {version, versionCode, notes, sha256}
   var updateState = "none";   // none | available | downloading | ready | pwa
   function seenUpdateVc() {

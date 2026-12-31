@@ -1694,3 +1694,236 @@ html[data-theme="dark"] .step-dot.active{background:var(--gold-grad,var(--gold))
 .hero-grade{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .hero-grade-label{margin-bottom:0}
 .hero-grade-note{flex-basis:100%}
+
+/* ---------- v1.6: سايدبار مبهر عصري + كل عنصر في الرئيسية يدوس ---------- */
+.sidebar{
+  --side-ink:#16233F; --side-muted:#5A6579; --side-line:#E7DFC9;
+  --side-chip:#F3EDDA; --side-chip-ink:#8A6D24; --side-hover:#FAF5E7;
+  width:min(338px,90vw);
+  background:
+    radial-gradient(340px 220px at 115% -60px,rgba(201,164,76,.28),transparent 62%),
+    linear-gradient(180deg,#FFFDF7 0%,#F6F1E3 100%);
+  color:var(--side-ink);border-inline-end:1.5px solid var(--gold);
+  padding:16px 15px calc(18px + env(safe-area-inset-bottom,0px));
+  transition:transform .34s cubic-bezier(.32,.72,.24,1),visibility .34s;
+  scrollbar-width:none;
+}
+.sidebar::-webkit-scrollbar{display:none}
+html[data-theme="dark"] .sidebar{
+  --side-ink:#F5F3EE; --side-muted:#A9B4CC; --side-line:#26365A;
+  --side-chip:rgba(201,164,76,.14); --side-chip-ink:#E7D3A1;
+  --side-hover:rgba(245,243,238,.06);
+  background:
+    radial-gradient(340px 220px at 115% -60px,rgba(201,164,76,.22),transparent 62%),
+    linear-gradient(180deg,#122344 0%,var(--navy-deep) 100%);
+}
+.sidebar-head{margin-bottom:13px}
+.sidebar-head .brand-ar{color:var(--gold-deep)}
+html[data-theme="dark"] .sidebar-head .brand-ar{color:var(--gold-soft)}
+.sidebar .brand-slogan{color:var(--side-muted)}
+.sidebar-close{border-color:var(--side-line);background:var(--side-hover);
+  color:var(--gold-deep);border-radius:14px;transition:transform .15s ease,background-color .15s ease}
+html[data-theme="dark"] .sidebar-close{color:var(--gold-soft)}
+.sidebar-close:active{transform:scale(.94)}
+/* بطاقة الطالب: صورة دائرية ثابتة المقاس (إصلاح البيضاوية: flex كان بيشدّها) */
+.student-card{
+  display:flex;align-items:center;gap:12px;width:100%;text-align:right;
+  font-family:inherit;color:#F5F3EE;cursor:pointer;
+  border:1.5px solid rgba(201,164,76,.75);border-radius:20px;
+  background:
+    radial-gradient(300px 170px at 110% -50px,rgba(201,164,76,.34),transparent 62%),
+    linear-gradient(155deg,#1B2E55 0%,var(--navy-deep) 100%);
+  padding:15px 14px;margin-bottom:15px;
+  box-shadow:0 14px 28px -16px rgba(9,20,38,.65);
+  transition:transform .15s ease,border-color .15s ease;
+}
+button.student-card:active{transform:translateY(1px)}
+.student-avatar{
+  flex:0 0 58px !important;width:58px;height:58px;aspect-ratio:1/1;
+  border-radius:50%;overflow:hidden;border:2px solid var(--gold);
+  box-shadow:0 0 0 3px rgba(201,164,76,.25);
+}
+.student-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.student-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px}
+.student-name{display:block;font-size:16.5px}
+.student-meta{display:block;font-size:12.5px;color:#C7CEDD}
+.student-email{display:block;direction:ltr;text-align:right;unicode-bidi:isolate;
+  font-size:12px;color:#9FB0CE;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.student-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+.student-chips .provider-tag{margin-top:0}
+.student-chips .sidebar-code{margin-top:0}
+.student-card .stage-lock-note{display:block;font-size:11px;color:#93A2C0;line-height:1.55;margin-top:6px}
+.student-chev{direction:ltr;unicode-bidi:isolate;flex:0 0 auto;font-size:24px;font-weight:800;color:var(--gold-soft);line-height:1}
+.account-student .student-chev{display:none}
+/* عناصر القائمة: أيقونة في شيب + اسم + عدّاد/بادج جنبه + سهم في الآخر */
+.sidebar-nav{gap:2px}
+.side-group-title{font-size:11.5px;font-weight:800;letter-spacing:.4px;
+  color:var(--gold-deep);margin:13px 6px 5px}
+html[data-theme="dark"] .side-group-title{color:var(--gold-soft)}
+.sidebar-link{
+  gap:11px;min-height:52px;padding:7px 10px;border-radius:15px;
+  color:var(--side-ink);font-size:15.5px;
+  transition:background-color .16s ease,color .16s ease,transform .12s ease;
+}
+.sidebar-link:active{transform:translateY(1px)}
+.sidebar-link .side-icon{
+  width:38px;height:38px;border-radius:12px;flex:0 0 38px;
+  align-items:center;justify-content:center;
+  background:var(--side-chip);color:var(--side-chip-ink);
+  border:1px solid var(--side-line);
+}
+.sidebar-link .side-icon svg{width:20px;height:20px}
+.side-label{flex:0 1 auto;min-width:0}
+.side-count{
+  flex:0 0 auto;font-size:11.5px;font-weight:800;color:var(--side-chip-ink);
+  background:var(--side-chip);border:1px solid var(--side-line);
+  border-radius:999px;padding:2px 9px;font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+.sidebar-link .count-badge.side-badge{margin-inline-start:0;flex:0 0 auto}
+.side-chev{direction:ltr;unicode-bidi:isolate;margin-inline-start:auto;flex:0 0 auto;font-size:21px;font-weight:800;
+  color:var(--side-muted);line-height:1;opacity:.75}
+.sidebar-link:hover{background:var(--side-hover)}
+.sidebar-link.active{
+  background:linear-gradient(90deg,rgba(201,164,76,.26),rgba(201,164,76,.10));
+  color:var(--side-ink);box-shadow:inset 0 0 0 1px rgba(201,164,76,.45);
+}
+.sidebar-link.active .side-icon{background:var(--gold);color:var(--navy-deep);border-color:var(--gold)}
+.sidebar-link.active .side-chev{color:var(--gold-deep);opacity:1}
+html[data-theme="dark"] .sidebar-link.active .side-chev{color:var(--gold-soft)}
+.sidebar-link.active:before{inset-inline-start:0;top:12px;bottom:12px}
+.sidebar-section{border-top:1px solid var(--side-line)}
+.sidebar-section-title{color:var(--gold-deep)}
+html[data-theme="dark"] .sidebar-section-title{color:var(--gold-soft)}
+.sidebar .theme-btn{background:var(--side-hover);border-color:var(--side-line);color:var(--side-ink)}
+.sidebar .theme-btn.active{background:var(--gold);border-color:var(--gold);color:var(--navy-deep)}
+.sidebar-actions{border-top:1px solid var(--side-line)}
+.sidebar-foot{color:var(--side-muted)}
+/* دخول عناصر السايدبار متدرج مع الانزلاق */
+.sidebar.open .sidebar-link,.sidebar.open .student-card,.sidebar.open .side-group-title{
+  animation:sideIn .42s var(--ease-out,ease) both;
+}
+.sidebar.open .student-card{animation-delay:.03s}
+.sidebar.open .sidebar-nav > *:nth-child(2){animation-delay:.05s}
+.sidebar.open .sidebar-nav > *:nth-child(3){animation-delay:.08s}
+.sidebar.open .sidebar-nav > *:nth-child(4){animation-delay:.11s}
+.sidebar.open .sidebar-nav > *:nth-child(5){animation-delay:.14s}
+.sidebar.open .sidebar-nav > *:nth-child(6){animation-delay:.17s}
+.sidebar.open .sidebar-nav > *:nth-child(7){animation-delay:.20s}
+.sidebar.open .sidebar-nav > *:nth-child(8){animation-delay:.23s}
+.sidebar.open .sidebar-nav > *:nth-child(9){animation-delay:.26s}
+.sidebar.open .sidebar-nav > *:nth-child(10){animation-delay:.29s}
+.sidebar.open .sidebar-nav > *:nth-child(11){animation-delay:.32s}
+.sidebar.open .sidebar-nav > *:nth-child(12){animation-delay:.35s}
+.sidebar.open .sidebar-nav > *:nth-child(13){animation-delay:.38s}
+@keyframes sideIn{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){
+  .sidebar.open .sidebar-link,.sidebar.open .student-card,.sidebar.open .side-group-title{animation:none !important}
+}
+/* الرئيسية: كل عنصر زرار واضح */
+button.home-stat,button.progress-cell{
+  font-family:inherit;color:var(--ink);cursor:pointer;position:relative;
+  display:flex;flex-direction:column;align-items:center;gap:1px;width:100%;
+  transition:transform .13s ease,border-color .16s ease,background-color .16s ease;
+}
+button.home-stat:active,button.progress-cell:active{transform:translateY(1px);background:var(--soft)}
+button.home-stat:hover,button.progress-cell:hover{border-color:var(--gold)}
+.home-stat-num,.progress-num{display:block}
+.home-stat-label,.progress-label{display:block}
+.cell-chev{direction:ltr;unicode-bidi:isolate;position:absolute;top:6px;inset-inline-end:9px;font-size:17px;
+  font-weight:800;color:var(--gold-deep);line-height:1;opacity:.8}
+html[data-theme="dark"] .cell-chev{color:var(--gold-soft)}
+.section-title-btn{
+  display:flex;align-items:center;gap:6px;width:100%;text-align:right;
+  background:none;border:none;padding:4px 2px;margin:16px 0 9px;
+  font-family:inherit;font-size:18px;font-weight:800;color:var(--heading);cursor:pointer;
+}
+.section-title-btn .section-chev{direction:ltr;unicode-bidi:isolate;margin-inline-start:auto;font-size:22px;
+  color:var(--gold-deep);line-height:1}
+html[data-theme="dark"] .section-title-btn .section-chev{color:var(--gold-soft)}
+.section-title-btn:active{opacity:.75}
+.tappable{cursor:pointer}
+.wod-open{
+  display:flex;align-items:center;justify-content:center;gap:8px;width:100%;
+  min-height:48px;margin-top:9px;border-radius:14px;font-family:inherit;
+  border:1.5px solid rgba(201,164,76,.65);background:var(--soft);
+  color:var(--heading);font-size:14.5px;font-weight:800;cursor:pointer;
+}
+.wod-open:active{background:var(--tag)}
+.quick-count{font-size:10.5px;padding:1px 7px;vertical-align:middle}
+.stage-locked-chip{font-family:inherit;cursor:pointer}
+/* شاشة التفاصيل */
+.detail-row{
+  display:flex;align-items:center;gap:11px;width:100%;text-align:right;
+  font-family:inherit;color:var(--ink);cursor:pointer;
+  background:var(--card);border:1px solid var(--border);border-radius:var(--r-lg);
+  padding:13px 14px;margin-bottom:10px;box-shadow:var(--shadow-card);
+  transition:transform .13s ease,border-color .16s ease;
+}
+.detail-row:active{transform:translateY(1px)}
+.detail-row:hover{border-color:var(--gold)}
+.detail-row-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+.detail-row-main strong{color:var(--heading);line-height:1.55;overflow-wrap:break-word}
+.detail-row-main small{color:var(--muted);font-size:12.5px;line-height:1.6}
+.detail-cta{width:100%;margin-top:10px}
+.wod-detail .word-card{border:1.5px solid rgba(201,164,76,.65);
+  background:linear-gradient(160deg,var(--card),var(--soft))}
+.wod-detail .word-en{font-size:27px}
+@media (max-width:360px){
+  .sidebar{width:min(318px,92vw);padding-inline:12px}
+  .student-avatar{flex-basis:52px !important;width:52px;height:52px}
+  .student-name{font-size:15.5px}
+  .sidebar-link{font-size:15px;padding-inline:8px;gap:9px}
+  .sidebar-link .side-icon{width:35px;height:35px;flex-basis:35px}
+}
+
+/* ---------- v1.6: تسجيل خفيف — صفحة أولى بلا زحمة وثانية مضغوطة ---------- */
+#register-step-1{justify-content:center;padding-bottom:8px}
+.register-logo-wrap{width:min(138px,40vw);margin:0 auto 10px}
+.register-ring.ring-1{inset:-10px}
+.register-ring.ring-2{inset:-19px}
+.register-gate .register-title{font-size:26px;margin-top:4px}
+.register-gate .register-sub{margin:4px auto 18px;font-size:14.5px;font-weight:700;color:var(--gold-deep)}
+html[data-theme="dark"] .register-gate .register-sub{color:var(--gold-soft)}
+.register-guide{flex-direction:row;gap:8px;margin:0 0 20px}
+.register-guide li{flex:1 1 0;flex-direction:column;gap:7px;text-align:center;
+  padding:12px 4px 11px;border-radius:16px;min-width:0}
+.guide-num{width:30px;height:30px;font-size:15px}
+.register-guide strong{font-size:13px;line-height:1.45;overflow-wrap:break-word}
+#register-step-1 .btn-google{margin-top:0;min-height:58px}
+.register-privacy{margin-top:12px}
+/* صفحة 2: مسافات أضيق وحقول جنب بعض */
+.register-step2-head{margin:2px 0 6px}
+.register-logo-small{width:48px;height:48px}
+.register-step2-title{font-size:22px}
+.register-gate .field-label{margin-top:13px;margin-bottom:6px}
+.register-gate input[type=text],.register-gate input[type=email],
+.register-gate select{min-height:52px}
+.name-hint{margin-top:5px;font-size:12.5px}
+.register-local-tag{padding:10px 13px;font-size:13px;line-height:1.65;margin:8px 0 2px}
+.register-divider{margin:10px 0 2px}
+.stage-grid{gap:8px}
+.stage-btn{min-height:50px;padding:9px 6px}
+.register-place-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.register-place-grid > div{min-width:0}
+.register-place-grid select,.register-place-grid input{width:100%}
+#register-stage-note{margin-top:7px}
+#register-submit{margin-top:18px}
+.form-error{margin-top:14px}
+@media (max-width:380px){
+  .register-logo-wrap{width:min(124px,38vw)}
+  .register-gate .register-title{font-size:24px}
+  .register-guide{gap:6px}
+  .register-guide strong{font-size:12.5px}
+  .register-place-grid{gap:8px}
+}
+@media (max-height:700px){
+  .register-logo-wrap{width:min(108px,34vw)}
+  .register-guide li{padding:9px 3px 8px}
+  .register-gate .register-sub{margin-bottom:13px}
+  .register-guide{margin-bottom:15px}
+}
+/* أسهم الاتجاه LTR عشان ما تتقلبش، والهوامش فيزيائية عشان تروح لآخر الصف */
+.side-chev{margin-inline-start:0;margin-right:auto}
+.section-title-btn .section-chev{margin-inline-start:0;margin-right:auto}
+.cell-chev{inset-inline-end:auto;left:9px}
+.student-name{font-size:15.5px}

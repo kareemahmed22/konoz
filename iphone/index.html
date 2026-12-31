@@ -57,22 +57,24 @@
     </div>
     <button class="sidebar-close" id="sidebar-close" aria-label="اقفل القائمة">×</button>
   </div>
-  <div class="student-card" id="sidebar-student"></div>
+  <button type="button" class="student-card" id="sidebar-student" aria-label="افتح حسابي"></button>
   <nav class="sidebar-nav" aria-label="روابط القائمة">
-    <button class="sidebar-link" data-side-nav="home"><span class="side-icon" data-icon="home"></span>الرئيسية</button>
-    <button class="sidebar-link owner-only" id="sidebar-owner" data-side-nav="owner" hidden><span class="side-icon" data-icon="dashboard"></span>داشبورد المالك</button>
-    <button class="sidebar-link" data-side-nav="stations"><span class="side-icon" data-icon="stations"></span>محطات كنوز</button>
-    <button class="sidebar-link" data-side-nav="grammar"><span class="side-icon" data-icon="grammar"></span>القواعد</button>
-    <button class="sidebar-link" data-side-nav="dictionary"><span class="side-icon" data-icon="dictionary"></span>القاموس</button>
-    <button class="sidebar-link" data-side-nav="flashcards"><span class="side-icon" data-icon="flashcards"></span>الفلاش كاردز</button>
-    <button class="sidebar-link" data-side-nav="mistakes"><span class="side-icon" data-icon="mistakes"></span>أخطائي <span class="count-badge" id="sidebar-mistakes-count" hidden>0</span></button>
-    <button class="sidebar-link" data-side-nav="exams"><span class="side-icon" data-icon="exams"></span>الامتحانات</button>
-    <button class="sidebar-link" data-side-nav="homework"><span class="side-icon" data-icon="homework"></span>واجباتي <span class="count-badge" id="sidebar-homework-count" hidden>0</span></button>
-    <button class="sidebar-link" data-side-nav="progress"><span class="side-icon" data-icon="progress"></span>تقدّمي</button>
-    <button class="sidebar-link" data-side-nav="account"><span class="side-icon" data-icon="account"></span>حسابي</button>
+    <button class="sidebar-link" data-side-nav="home"><span class="side-icon" data-icon="home"></span><span class="side-label">الرئيسية</span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <button class="sidebar-link owner-only" id="sidebar-owner" data-side-nav="owner" hidden><span class="side-icon" data-icon="dashboard"></span><span class="side-label">داشبورد المالك</span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <div class="side-group-title">ذاكر</div>
+    <button class="sidebar-link" data-side-nav="stations"><span class="side-icon" data-icon="stations"></span><span class="side-label">محطات كنوز</span><span class="side-count" id="side-count-stations" hidden></span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <button class="sidebar-link" data-side-nav="grammar"><span class="side-icon" data-icon="grammar"></span><span class="side-label">القواعد</span><span class="side-count" id="side-count-grammar" hidden></span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <button class="sidebar-link" data-side-nav="dictionary"><span class="side-icon" data-icon="dictionary"></span><span class="side-label">القاموس</span><span class="side-count" id="side-count-dictionary" hidden></span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <button class="sidebar-link" data-side-nav="flashcards"><span class="side-icon" data-icon="flashcards"></span><span class="side-label">الفلاش كاردز</span><span class="side-count" id="side-count-flash" hidden></span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <div class="side-group-title">تابع تقدّمك</div>
+    <button class="sidebar-link" data-side-nav="mistakes"><span class="side-icon" data-icon="mistakes"></span><span class="side-label">أخطائي</span><span class="count-badge side-badge" id="sidebar-mistakes-count" hidden>0</span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <button class="sidebar-link" data-side-nav="exams"><span class="side-icon" data-icon="exams"></span><span class="side-label">الامتحانات</span><span class="count-badge side-badge" id="side-count-exams" hidden>0</span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <button class="sidebar-link" data-side-nav="homework"><span class="side-icon" data-icon="homework"></span><span class="side-label">واجباتي</span><span class="count-badge side-badge" id="sidebar-homework-count" hidden>0</span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <button class="sidebar-link" data-side-nav="progress"><span class="side-icon" data-icon="progress"></span><span class="side-label">تقدّمي</span><span class="side-count" id="side-count-progress" hidden></span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <button class="sidebar-link" data-side-nav="account"><span class="side-icon" data-icon="account"></span><span class="side-label">حسابي</span><span class="side-chev" aria-hidden="true">‹</span></button>
   </nav>
   <div class="sidebar-section">
-    <div class="sidebar-section-title">الوضع الليلي</div>
+    <div class="sidebar-section-title">المظهر</div>
     <div class="theme-row" role="group" aria-label="اختيار الوضع">
       <button class="theme-btn" data-theme="light">فاتح</button>
       <button class="theme-btn" data-theme="dark">ليلي</button>
@@ -80,8 +82,8 @@
     </div>
   </div>
   <div class="sidebar-actions">
-    <button class="sidebar-link" id="sidebar-update"><span class="side-icon" data-icon="update"></span>فحص التحديث</button>
-    <button class="sidebar-link" id="sidebar-about"><span class="side-icon" data-icon="about"></span>عن التطبيق ومصادر النطق</button>
+    <button class="sidebar-link" id="sidebar-update"><span class="side-icon" data-icon="update"></span><span class="side-label">فحص التحديث</span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <button class="sidebar-link" id="sidebar-about"><span class="side-icon" data-icon="about"></span><span class="side-label">عن التطبيق ومصادر النطق</span><span class="side-chev" aria-hidden="true">‹</span></button>
   </div>
   <p class="sidebar-foot">القاموس ومحطاته من كتاب مستر خالد الباز، والقواعد وامتحانات المرحلة والواجبات محتوى عينة موسوم.</p>
 </aside>
@@ -105,23 +107,18 @@
         <span class="register-ring ring-2" aria-hidden="true"></span>
         <img class="register-logo" src="logo-full.jpg" alt="KONOZ | كنوز — مع مستر خالد الباز.. العلم كنز">
       </div>
-      <div class="register-kicker">قاموس مستر خالد الباز · 100 محطة · 9023 كلمة</div>
       <h1 class="register-title">أهلًا بيك في <span class="ltr">KONOZ</span> كنوز</h1>
-      <p class="register-sub">مع مستر خالد الباز.. العلم كنز. سجّل في أقل من دقيقة،
-        وابدأ محطات القاموس محطة محطة بالنطق البشري والامتحانات.</p>
+      <p class="register-sub">مع مستر خالد الباز.. العلم كنز</p>
       <ol class="register-guide" aria-label="إيه اللي هيحصل">
-        <li><span class="guide-num">1</span><span><strong>سجّل بحساب Google</strong>
-          <small>تقدمك ودرجاتك بيتحفظوا على حسابك</small></span></li>
-        <li><span class="guide-num">2</span><span><strong>اكتب اسمك ثلاثيًا بالعربي واختار مرحلتك</strong>
-          <small>عشان المستر يعرفك ويتابعك</small></span></li>
-        <li><span class="guide-num">3</span><span><strong>ابدأ محطاتك</strong>
-          <small>ذاكر وامتحن، والنجاح بيفتح المحطة اللي بعدها</small></span></li>
+        <li><span class="guide-num">1</span><strong>سجّل بـGoogle</strong></li>
+        <li><span class="guide-num">2</span><strong>اسمك ومرحلتك</strong></li>
+        <li><span class="guide-num">3</span><strong>ابدأ محطاتك</strong></li>
       </ol>
       <button class="btn-google" id="register-google" type="button">
         <span class="g-mark" aria-hidden="true">G</span> المتابعة بحساب Google
       </button>
       <p class="register-note" id="register-google-note"></p>
-      <p class="register-privacy">تسجيل Google هو الأساسي، ومفيش تتبع موقع ولا إذن GPS.</p>
+      <p class="register-privacy">100 محطة قاموس · تقدمك بيتحفظ على حسابك</p>
     </div>
 
     <!-- صفحة 2: الاسم الثلاثي بالعربي إجباري + باقي البيانات -->
@@ -130,28 +127,30 @@
         <img class="register-logo-small" src="logo-mark.jpg" alt="" width="54" height="54">
         <div>
           <h2 class="register-step2-title" id="register-step2-title">بياناتك</h2>
-          <p class="register-step2-sub" id="register-step2-sub">خطوة أخيرة: اكتب اسمك ثلاثيًا بالعربي، واختار مرحلتك، وابدأ محطاتك.</p>
+          <p class="register-step2-sub" id="register-step2-sub">اسمك ثلاثيًا بالعربي ومرحلتك، وخلاص.</p>
         </div>
       </div>
       <div id="register-form">
         <div class="register-divider" id="register-local-divider" hidden><span>تسجيل احتياطي على الجهاز</span></div>
-        <p class="register-local-tag" id="register-local-tag" hidden>تسجيل تجريبي على الجهاز — ده احتياطي بس لأن تسجيل Google ما كملش، وبياناتك هتتحفظ على موبايلك بس ومش هتوصل المنصة.</p>
+        <p class="register-local-tag" id="register-local-tag" hidden>تسجيل تجريبي على الجهاز (احتياطي): بياناتك على موبايلك بس ومش هتوصل المنصة.</p>
         <label class="field-label" for="register-name">الاسم ثلاثيًا بالعربي <span class="required-mark">*</span></label>
         <input id="register-name" type="text" placeholder="مثال: أحمد محمد علي" autocomplete="name" lang="ar">
-        <p class="name-hint" id="register-name-hint">ثلاث كلمات بالعربي: الاسم الأول واسم الأب واسم العيلة.</p>
+        <p class="name-hint" id="register-name-hint">ثلاث كلمات بالعربي.</p>
         <label class="field-label" for="register-email">بريد Gmail</label>
-        <p class="field-hint">ده حسابك اللي سجلت بيه، وتقدمك هيتربط بيه.</p>
         <input id="register-email" type="email" inputmode="email" dir="ltr" placeholder="name@gmail.com" autocomplete="email">
         <div class="field-label">مرحلتك الدراسية <span class="required-mark">*</span></div>
-        <p class="field-hint">اختار مرحلتك الحالية؛ امتحانات المستر هتوصلك على أساسها.</p>
         <div id="register-stages" class="stage-grid" role="group" aria-label="اختيار المرحلة"></div>
         <p class="register-note" id="register-stage-note"></p>
-        <label class="field-label" for="register-governorate">المحافظة (اختياري)</label>
-        <p class="field-hint">اختيارية، بتساعد المستر يعرف طلابه منين.</p>
-        <select id="register-governorate"></select>
-        <label class="field-label" for="register-city">المدينة / المركز (اختياري)</label>
-        <input id="register-city" type="text" placeholder="مثال: الزقازيق" autocomplete="address-level2">
-        <p class="register-note">المحافظة والمدينة بتكتبهم بنفسك عشان المستر يعرف طلابه منين، ومفيش تتبع موقع ولا إذن GPS.</p>
+        <div class="register-place-grid">
+          <div>
+            <label class="field-label" for="register-governorate">المحافظة (اختياري)</label>
+            <select id="register-governorate"></select>
+          </div>
+          <div>
+            <label class="field-label" for="register-city">المدينة (اختياري)</label>
+            <input id="register-city" type="text" placeholder="مثال: الزقازيق" autocomplete="address-level2">
+          </div>
+        </div>
         <button class="btn-primary btn-gold" id="register-submit" type="button">إتمام التسجيل</button>
         <button class="btn-ghost" id="register-back" type="button" hidden style="width:100%;margin-top:10px">رجوع لصفحة Google</button>
       </div>
@@ -201,28 +200,28 @@
     <div class="home-stats" id="home-stats" aria-label="ملخص تقدّمك"></div>
     <div id="home-owner"></div>
 
-    <h2 class="section-title" id="home-next-title">كمّل من هنا</h2>
+    <button type="button" class="section-title-btn" id="home-next-btn"><span id="home-next-title">كمّل من هنا</span><span class="section-chev" aria-hidden="true">‹</span></button>
     <div id="home-stations"></div>
 
     <div class="quick-grid">
       <button class="quick-card" data-nav="stations">
         <span class="quick-icon" data-icon="stations"></span>
-        <span class="quick-label">المحطات</span>
+        <span class="quick-label">المحطات <span class="side-count quick-count" id="home-stations-count" hidden></span></span>
         <span class="quick-sub">قاموس المستر محطة محطة</span>
       </button>
       <button class="quick-card" data-nav="exams">
         <span class="quick-icon" data-icon="exams"></span>
-        <span class="quick-label">امتحانات المستر</span>
+        <span class="quick-label">امتحانات المستر <span class="count-badge" id="home-exams-badge" hidden>0</span></span>
         <span class="quick-sub" id="home-exams-sub">امتحاناتك المنشورة ونتائجك</span>
       </button>
       <button class="quick-card" data-nav="homework">
         <span class="quick-icon" data-icon="homework"></span>
-        <span class="quick-label">واجباتي</span>
+        <span class="quick-label">واجباتي <span class="count-badge" id="home-homework-badge" hidden>0</span></span>
         <span class="quick-sub" id="home-homework-sub">واجبات مرحلتك</span>
       </button>
     </div>
 
-    <h2 class="section-title">كلمة اليوم</h2>
+    <button type="button" class="section-title-btn" id="home-wod-btn"><span>كلمة اليوم</span><span class="section-chev" aria-hidden="true">‹</span></button>
     <div id="word-of-day"></div>
 
     <div class="review-grid">
@@ -236,9 +235,17 @@
       </button>
     </div>
 
-    <h2 class="section-title">بطاقة تقدّمي</h2>
+    <button type="button" class="section-title-btn" id="home-progress-title-btn"><span>بطاقة تقدّمي</span><span class="section-chev" aria-hidden="true">‹</span></button>
     <div id="home-progress-card"></div>
     <div class="progress-grid" id="home-progress"></div>
+  </section>
+
+  <!-- تفاصيل عنصر من الرئيسية: محطات/دروس مخلّصة، كلمات أعرفها/مفضلة، كلمة اليوم -->
+  <section id="view-detail" class="view" hidden>
+    <button class="back-btn" id="detail-back">→ رجوع للرئيسية</button>
+    <h1 class="page-title" id="detail-title">التفاصيل</h1>
+    <p class="page-sub" id="detail-sub"></p>
+    <div id="detail-body"></div>
   </section>
 
   <!-- القواعد -->
@@ -412,7 +419,7 @@
       <h2 class="card-title">عن مستر خالد الباز</h2>
       <p>مدرس اللغة الإنجليزية لطلاب الثانوي والإعدادي. تطبيق «كنوز» بيجمع القاموس والقواعد والتدريب في مكان واحد: مع مستر خالد الباز.. العلم كنز.</p>
       <p class="muted-note">القاموس ومحطاته الـ100 من كتاب مستر خالد الباز كاملة، والقواعد وامتحانات المرحلة والواجبات لسه محتوى عينة موسوم.</p>
-      <p class="version-line">KONOZ | كنوز — النسخة <span id="app-version">1.5</span></p>
+      <p class="version-line">KONOZ | كنوز — النسخة <span id="app-version">1.6</span></p>
     </div>
     <div class="card">
       <h2 class="card-title" id="audio-sources">مصادر النطق البشري</h2>
