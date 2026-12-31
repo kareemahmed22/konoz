@@ -30,7 +30,15 @@
       <div class="brand-slogan">مع مستر خالد الباز.. العلم كنز</div>
     </div>
   </div>
-  <span class="sample-badge" id="header-badge">محطات كنوز</span>
+  <div class="header-actions">
+    <button type="button" class="header-icon-btn" id="top-notif-bell" aria-label="إشعاراتي">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg>
+      <span class="header-bell-badge" id="top-notif-badge" hidden>0</span>
+    </button>
+    <button type="button" class="header-icon-btn" id="top-share" aria-label="مشاركة التطبيق">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>
+    </button>
+  </div>
 </header>
 
 <div id="owner-preview-bar" class="owner-preview-bar" hidden>
@@ -90,18 +98,30 @@
       </span>
     </div>
 
-    <!-- صفحة 1: لوجو + متابعة Google بس -->
+    <!-- صفحة 1: ترحيب + خطوات إرشادية + متابعة Google -->
     <div id="register-step-1" class="register-step">
       <div class="register-logo-wrap">
         <span class="register-ring ring-1" aria-hidden="true"></span>
         <span class="register-ring ring-2" aria-hidden="true"></span>
         <img class="register-logo" src="logo-full.jpg" alt="KONOZ | كنوز — مع مستر خالد الباز.. العلم كنز">
       </div>
-      <h1 class="register-title sr-only"><span class="ltr">KONOZ</span> | كنوز</h1>
+      <div class="register-kicker">قاموس مستر خالد الباز · 100 محطة · 9023 كلمة</div>
+      <h1 class="register-title">أهلًا بيك في <span class="ltr">KONOZ</span> كنوز</h1>
+      <p class="register-sub">مع مستر خالد الباز.. العلم كنز. سجّل في أقل من دقيقة،
+        وابدأ محطات القاموس محطة محطة بالنطق البشري والامتحانات.</p>
+      <ol class="register-guide" aria-label="إيه اللي هيحصل">
+        <li><span class="guide-num">1</span><span><strong>سجّل بحساب Google</strong>
+          <small>تقدمك ودرجاتك بيتحفظوا على حسابك</small></span></li>
+        <li><span class="guide-num">2</span><span><strong>اكتب اسمك ثلاثيًا بالعربي واختار مرحلتك</strong>
+          <small>عشان المستر يعرفك ويتابعك</small></span></li>
+        <li><span class="guide-num">3</span><span><strong>ابدأ محطاتك</strong>
+          <small>ذاكر وامتحن، والنجاح بيفتح المحطة اللي بعدها</small></span></li>
+      </ol>
       <button class="btn-google" id="register-google" type="button">
         <span class="g-mark" aria-hidden="true">G</span> المتابعة بحساب Google
       </button>
       <p class="register-note" id="register-google-note"></p>
+      <p class="register-privacy">تسجيل Google هو الأساسي، ومفيش تتبع موقع ولا إذن GPS.</p>
     </div>
 
     <!-- صفحة 2: الاسم الثلاثي بالعربي إجباري + باقي البيانات -->
@@ -110,7 +130,7 @@
         <img class="register-logo-small" src="logo-mark.jpg" alt="" width="54" height="54">
         <div>
           <h2 class="register-step2-title" id="register-step2-title">بياناتك</h2>
-          <p class="register-step2-sub" id="register-step2-sub">اكتب اسمك ثلاثيًا بالعربي وكمّل بياناتك.</p>
+          <p class="register-step2-sub" id="register-step2-sub">خطوة أخيرة: اكتب اسمك ثلاثيًا بالعربي، واختار مرحلتك، وابدأ محطاتك.</p>
         </div>
       </div>
       <div id="register-form">
@@ -120,11 +140,14 @@
         <input id="register-name" type="text" placeholder="مثال: أحمد محمد علي" autocomplete="name" lang="ar">
         <p class="name-hint" id="register-name-hint">ثلاث كلمات بالعربي: الاسم الأول واسم الأب واسم العيلة.</p>
         <label class="field-label" for="register-email">بريد Gmail</label>
+        <p class="field-hint">ده حسابك اللي سجلت بيه، وتقدمك هيتربط بيه.</p>
         <input id="register-email" type="email" inputmode="email" dir="ltr" placeholder="name@gmail.com" autocomplete="email">
-        <div class="field-label">مرحلتك الدراسية</div>
+        <div class="field-label">مرحلتك الدراسية <span class="required-mark">*</span></div>
+        <p class="field-hint">اختار مرحلتك الحالية؛ امتحانات المستر هتوصلك على أساسها.</p>
         <div id="register-stages" class="stage-grid" role="group" aria-label="اختيار المرحلة"></div>
         <p class="register-note" id="register-stage-note"></p>
         <label class="field-label" for="register-governorate">المحافظة (اختياري)</label>
+        <p class="field-hint">اختيارية، بتساعد المستر يعرف طلابه منين.</p>
         <select id="register-governorate"></select>
         <label class="field-label" for="register-city">المدينة / المركز (اختياري)</label>
         <input id="register-city" type="text" placeholder="مثال: الزقازيق" autocomplete="address-level2">
@@ -160,15 +183,6 @@
           <h1 id="home-greeting">أهلًا بيك في كنوز</h1>
           <p id="home-hero-sub">قاموس وقواعد وتدريب سريع لطلاب الثانوي والإعدادي، في مكان واحد.</p>
         </div>
-        <div class="hero-actions">
-          <button type="button" class="hero-icon-btn" id="home-notif-bell" aria-label="إشعاراتي">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg>
-            <span class="hero-bell-badge" id="home-notif-badge" hidden>0</span>
-          </button>
-          <button type="button" class="hero-icon-btn" id="home-share" aria-label="مشاركة التطبيق">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>
-          </button>
-        </div>
       </div>
       <div class="home-search">
         <svg class="home-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
@@ -184,6 +198,7 @@
       </div>
     </div>
 
+    <div class="home-stats" id="home-stats" aria-label="ملخص تقدّمك"></div>
     <div id="home-owner"></div>
 
     <h2 class="section-title" id="home-next-title">كمّل من هنا</h2>
@@ -397,11 +412,11 @@
       <h2 class="card-title">عن مستر خالد الباز</h2>
       <p>مدرس اللغة الإنجليزية لطلاب الثانوي والإعدادي. تطبيق «كنوز» بيجمع القاموس والقواعد والتدريب في مكان واحد: مع مستر خالد الباز.. العلم كنز.</p>
       <p class="muted-note">القاموس ومحطاته الـ100 من كتاب مستر خالد الباز كاملة، والقواعد وامتحانات المرحلة والواجبات لسه محتوى عينة موسوم.</p>
-      <p class="version-line">KONOZ | كنوز — النسخة <span id="app-version">1.4</span></p>
+      <p class="version-line">KONOZ | كنوز — النسخة <span id="app-version">1.5</span></p>
     </div>
     <div class="card">
       <h2 class="card-title" id="audio-sources">مصادر النطق البشري</h2>
-      <p>نطق كلمات القاموس والمحطات تسجيلات بشرية حقيقية حرة الترخيص من Wikimedia Commons وWiktionary، بتتنزّل عند الطلب وقت ما تدوس السماعة عشان حجم التطبيق ما يكبرش، ومعاها زرار «ببطء». الكلمة أو العبارة اللي ملهاش تسجيل متاح بيظهر لك إنها لسه من غير صوت — مفيش نطق جهاز ولا صوت آلي أبدًا.</p>
+      <p>نطق كلمات القاموس والمحطات تسجيلات بشرية حقيقية حرة الترخيص من Wikimedia Commons وWiktionary وLingua Libre، بفهرس موثّق اتقاس على الـ9023 كلمة: 8719 كلمة ليها تسجيل بشري فعلي (مباشر أو بتسجيلات كلمات العبارة)، و201 كلمة بتتنطق بأقرب صيغة مسجلة (زي مفرد الجمع)، و103 كلمات لسه ملهاش تسجيل بشري حر متاح وبيظهر لك ده بصراحة. التسجيل بيتنزّل عند الطلب وبيتحفظ على جهازك بعد أول سماع، ومعاه زرار «ببطء» — مفيش نطق جهاز ولا صوت آلي أبدًا.</p>
     </div>
     <div class="card">
       <h2 class="card-title">تحديث التطبيق</h2>
@@ -462,6 +477,7 @@
 
 <script src="config.js"></script>
 <script src="data.js"></script>
+<script src="audio-index.js"></script>
 <script src="core.js"></script>
 <script src="app.js"></script>
 <script>

@@ -1,4 +1,4 @@
-// KONOZ v1.4 — تسجيل صفحتين (متابعة Google ثم الاسم الثلاثي بالعربي
+// KONOZ v1.5 — تسجيل مبهر بملء الشاشة بخطوات إرشادية (صفحتين: (متابعة Google ثم الاسم الثلاثي بالعربي
 // إجباري وباقي البيانات، والقدامى يستكملوا اسمهم مرة واحدة من غير ما
 // بياناتهم تضيع، والمالك يتخطى الصفحتين)، جرس إشعارات طالب (امتحان/
 // واجب/إعلان المستر لمرحلته)، سكشن امتحانات فاضي من العينة لامتحانات
@@ -327,8 +327,9 @@
     var owner = isOwnerMode();
     var link = $("#sidebar-owner"); if (link) link.hidden = !owner;
     var bar = $("#owner-preview-bar"); if (bar) bar.hidden = !owner;
-    var badge = $("#header-badge");
-    if (badge) badge.textContent = owner ? "مالك كنوز" : "محطات كنوز";
+    if (owner && typeof renderOwnerNotifBadge === "function") {
+      renderOwnerNotifBadge();
+    }
     document.body.classList.toggle("owner-mode", owner);
   }
   function renderStudentCards() {
@@ -538,7 +539,7 @@
     registerError("");
     $("#register-step2-title").textContent = "بياناتك";
     $("#register-step2-sub").textContent =
-      "اكتب اسمك ثلاثيًا بالعربي وكمّل بياناتك.";
+      "خطوة أخيرة: اكتب اسمك ثلاثيًا بالعربي، واختار مرحلتك، وابدأ محطاتك.";
     $("#register-submit").textContent = "إتمام التسجيل";
     $("#register-google-note").textContent = googleConfigured()
       ? (googleSignInMode() === "redirect"
@@ -1055,11 +1056,11 @@
   }
   function renderNotifBadge() {
     var unread = studentUnreadCount();
-    ["#home-notif-badge", "#notif-panel-badge"].forEach(function (sel) {
+    ["#top-notif-badge", "#notif-panel-badge"].forEach(function (sel) {
       var badge = $(sel);
       if (badge) { badge.hidden = !unread; badge.textContent = unread; }
     });
-    var bell = $("#home-notif-bell");
+    var bell = $("#top-notif-bell");
     if (bell) bell.setAttribute("aria-label",
       unread ? "إشعاراتي، عندك " + unread + " إشعار جديد" : "إشعاراتي");
     var examsSub = $("#home-exams-sub");
@@ -1587,13 +1588,14 @@
     audioEl = $("#word-audio");
     if (!audioEl) return;
     audioEl.addEventListener("ended", function () {
-      $all("[data-station-speak]").forEach(function (b) {
-        b.classList.remove("playing");
-      });
+      if (typeof stationAudio !== "undefined" && stationAudio.word) {
+        nextStationAudio(false);
+      }
     });
     audioEl.addEventListener("error", function () {
-      if (typeof stationAudio !== "undefined" && stationAudio.word) {
-        nextStationAudio();
+      if (typeof stationAudio !== "undefined" && stationAudio.word &&
+          audioEl.getAttribute("src")) {
+        nextStationAudio(true);
       }
     });
   }
@@ -1764,13 +1766,14 @@
     $("#grade-note").textContent = isOwnerMode()
       ? "دي مرحلة المعاينة بس (" + gradeLabel(state.grade) + ")، ومش مرحلة طالب ولا بتتحفظ في ملف طالب."
       : state.profile
-        ? "مرحلتك: " + gradeLabel(state.profile.grade) + ". " + STAGE_LOCK_NOTE
+        ? "مرحلتك مقفولة بعد التسجيل، وتغييرها من المالك/المستر بس."
         : "هتختار مرحلتك مرة واحدة عند التسجيل، وبعدها هتتقفل وتغييرها من المالك/المستر بس.";
     var wod = Core.dictionaryWordOfDay(DATA, new Date(), wordEdits);
     var wodEl = $("#word-of-day");
     wodEl.innerHTML = wod ? wordCard(wod) : "";
     bindWordCards(wodEl);
     renderReviewSummary("home");
+    renderHomeStats();
     renderHomeStations();
     renderHomeHomework();
     renderHomeProgressCard();
@@ -1781,7 +1784,26 @@
     stagger($("#view-home .review-grid"));
   }
 
-  // ---- v1.4: بحث الرئيسية (كلمات + محطات + دروس) ----
+
+  // شريط ملخص الرئيسية: محطات مخلّصة + كلمات أعرفها + سلسلة مذاكرة.
+  function renderHomeStats() {
+    var el = $("#home-stats");
+    if (!el) return;
+    var sum = Core.stationSummary(DATA, effectiveStationProgress());
+    var fs = Core.flashStats(DICT_WORDS, "all", state.flashcards);
+    var streak = Core.streakDays(state.activityDays, new Date());
+    el.innerHTML =
+      '<div class="home-stat"><div class="home-stat-num" dir="ltr">' + sum.doneCount +
+      '<span class="of"> / 100</span></div>' +
+      '<div class="home-stat-label">محطة خلّصتها</div></div>' +
+      '<div class="home-stat"><div class="home-stat-num">' + fs.known +
+      '</div><div class="home-stat-label">كلمة أعرفها</div></div>' +
+      '<div class="home-stat"><div class="home-stat-num">' + streak +
+      '</div><div class="home-stat-label">' +
+      (streak === 1 ? "يوم سلسلة مذاكرة" : "أيام سلسلة مذاكرة") +
+      "</div></div>";
+  }
+  // ---- بحث الرئيسية (كلمات + محطات + دروس) + نطق من البحث ----
   function renderHomeSearch() {
     var input = $("#home-search"), box = $("#home-search-results");
     var clear = $("#home-search-clear");
@@ -1798,7 +1820,10 @@
             esc(w.id) + '" data-search-station="' + w.station + '">' +
             '<span class="ltr"><strong>' + esc(w.word) + "</strong></span>" +
             "<span>" + esc(w.meaning) + "</span>" +
-            '<span class="home-search-meta">المحطة ' + w.station + "</span></button>";
+            '<span class="home-search-meta">المحطة ' + w.station + "</span>" +
+            '<span class="search-speak" role="button" tabindex="0" ' +
+            'data-search-speak="' + esc(w.word) + '" aria-label="اسمع نطق ' +
+            esc(w.word) + ' بصوت بشري">' + ICONS.speaker + "</span></button>";
         }).join("");
     }
     if (res.stations.length) {
@@ -1823,6 +1848,17 @@
       '<div class="home-search-empty">مفيش نتيجة لـ«' + esc(q) +
       "». جرّب كلمة تانية بالإنجليزي أو العربي.</div>";
     box.hidden = false;
+    box.querySelectorAll("[data-search-speak]").forEach(function (sp) {
+      function speakFromSearch(ev) {
+        ev.stopPropagation();
+        ev.preventDefault();
+        playStationWord(sp.getAttribute("data-search-speak"), 1);
+      }
+      sp.addEventListener("click", speakFromSearch);
+      sp.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" || ev.key === " ") speakFromSearch(ev);
+      });
+    });
     box.querySelectorAll("[data-search-word]").forEach(function (b) {
       b.addEventListener("click", function () {
         // الكلمة تفتح في القاموس ببحثها، ومحطتها باينة في بطاقتها.
@@ -2973,45 +3009,167 @@
         });
     });
   }
-  // نطق كلمة محطة عند الطلب: تسجيل بشري حر من Wikimedia/Wiktionary.
-  var stationAudio = { word: null, urls: [], idx: 0, rate: 1 };
+  // ---- v1.5: نطق بشري بفهرس موثّق + كاش على الجهاز ----
+  // الخطة من Core.audioPlan: تسجيل مباشر، أو تسجيلات مكوّنات العبارة
+  // ورا بعض، أو أقرب صيغة مسجلة (موسومة)، أو مرشحات لكلمة معدّلة.
+  // كل ملف بيتنزّل مرة ويتحفظ في IndexedDB، فالسماع بعد كده أوفلاين.
+  var stationAudio = { word: null, urls: [], files: [], idx: 0, rate: 1,
+                       kind: "none", objectUrl: null };
+  var audioDbPromise = null;
+  function audioDb() {
+    if (audioDbPromise) return audioDbPromise;
+    audioDbPromise = new Promise(function (resolve) {
+      try {
+        if (!("indexedDB" in window)) { resolve(null); return; }
+        var req = indexedDB.open("konoz_audio_cache_v1", 1);
+        req.onupgradeneeded = function () {
+          req.result.createObjectStore("files", { keyPath: "file" });
+        };
+        req.onsuccess = function () { resolve(req.result); };
+        req.onerror = function () { resolve(null); };
+      } catch (e) { resolve(null); }
+    });
+    return audioDbPromise;
+  }
+  function audioCacheGet(file) {
+    return audioDb().then(function (db) {
+      if (!db) return null;
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction("files", "readonly");
+          var req = tx.objectStore("files").get(file);
+          req.onsuccess = function () {
+            resolve(req.result && req.result.blob ? req.result.blob : null);
+          };
+          req.onerror = function () { resolve(null); };
+        } catch (e) { resolve(null); }
+      });
+    });
+  }
+  function audioCachePut(file, blob) {
+    audioDb().then(function (db) {
+      if (!db) return;
+      try {
+        var tx = db.transaction("files", "readwrite");
+        tx.objectStore("files").put({ file: file, blob: blob, at: Date.now() });
+        // سقف بسيط: لو الكاش كبر عن 600 ملف نمسح الأقدم.
+        var countReq = tx.objectStore("files").count();
+        countReq.onsuccess = function () {
+          if (countReq.result <= 600) return;
+          var cursorReq = tx.objectStore("files").openCursor();
+          var toDelete = countReq.result - 500;
+          cursorReq.onsuccess = function () {
+            var cursor = cursorReq.result;
+            if (cursor && toDelete > 0) {
+              cursor.delete(); toDelete--; cursor.continue();
+            }
+          };
+        };
+      } catch (e) { /* الكاش تحسين، مش شرط للتشغيل */ }
+    });
+  }
   function playStationWord(word, rate) {
-    var urls = Core.stationAudioUrls(word);
-    if (!urls.length) {
-      toast("الكلمة دي عبارة، ولسه ملهاش تسجيل نطق بشري. اقرأها بصوت عالي وكمّل.");
+    var plan = Core.audioPlan(word);
+    if (plan.kind === "none" || !plan.urls.length) {
+      toast("كلمة «" + word + "» لسه ملهاش تسجيل نطق بشري حر متاح. " +
+            "اقرأها بصوت عالي وكمّل، ومفيش نطق جهاز بديل.");
       return;
     }
     if (!audioEl) audioEl = $("#word-audio");
-    stationAudio = { word: word, urls: urls, idx: 0, rate: rate || 1 };
+    stationAudio = { word: word, urls: plan.urls, files: plan.files,
+                     idx: 0, rate: rate || 1, kind: plan.kind,
+                     objectUrl: null };
+    if (plan.kind === "close") {
+      toast("بنطق «" + word + "» بأقرب صيغة مسجلة بصوت بشري.");
+    }
     tryStationAudio();
   }
-  function tryStationAudio() {
-    if (!audioEl) audioEl = $("#word-audio");
-    try { audioEl.pause(); } catch (e) { /* تجاهل */ }
-    audioEl.src = stationAudio.urls[stationAudio.idx];
-    audioEl.playbackRate = stationAudio.rate || 1;
-    if ("preservesPitch" in audioEl) audioEl.preservesPitch = true;
+  function markPlayingButtons() {
     $all("[data-station-speak]").forEach(function (b) {
       b.classList.toggle("playing",
         b.getAttribute("data-station-speak") === stationAudio.word &&
         (+b.getAttribute("data-rate") || 1) === (stationAudio.rate || 1));
     });
+  }
+  function tryStationAudio() {
+    if (!audioEl) audioEl = $("#word-audio");
+    if (!stationAudio.word) return;
+    var file = stationAudio.files[stationAudio.idx];
+    var url = stationAudio.urls[stationAudio.idx];
+    var myWord = stationAudio.word, myIdx = stationAudio.idx;
+    markPlayingButtons();
+    audioCacheGet(file).then(function (blob) {
+      if (stationAudio.word !== myWord || stationAudio.idx !== myIdx) return;
+      if (blob) {
+        if (stationAudio.objectUrl) URL.revokeObjectURL(stationAudio.objectUrl);
+        stationAudio.objectUrl = URL.createObjectURL(blob);
+        startAudioSrc(stationAudio.objectUrl);
+        return;
+      }
+      // شغّل مباشرة من غير انتظار، ونزّل نسخة للكاش في الخلفية عشان
+      // السماع اللي بعده يبقى أوفلاين.
+      startAudioSrc(url);
+      if (typeof fetch === "function") {
+        fetch(url).then(function (r) {
+          if (!r.ok) throw new Error("http " + r.status);
+          return r.blob();
+        }).then(function (fresh) {
+          audioCachePut(file, fresh);
+        }).catch(function () { /* التشغيل المباشر هو الأساس */ });
+      }
+    });
+  }
+  function startAudioSrc(src) {
+    try { audioEl.pause(); } catch (e) { /* تجاهل */ }
+    audioEl.src = src;
+    audioEl.playbackRate = stationAudio.rate || 1;
+    if ("preservesPitch" in audioEl) audioEl.preservesPitch = true;
     var p = audioEl.play();
     if (p && typeof p.catch === "function") {
-      p.catch(function () { nextStationAudio(); });
+      p.catch(function () { nextStationAudio(true); });
     }
   }
-  function nextStationAudio() {
+  function nextStationAudio(failed) {
     if (!stationAudio.word) return;
+    if (failed) stationAudio.failedAny = true;
+    // مرشحات كلمة معدّلة: جرّب اللي بعده. مكوّنات عبارة: كمّل للكلمة
+    // اللي بعدها. فشل ملف موثّق: جرّب مرشحات Commons قبل الاستسلام.
+    if (failed && stationAudio.kind !== "candidate" &&
+        stationAudio.idx === 0 && stationAudio.files.length === 1) {
+      var cand = Core.audioPlan(stationAudio.word, {});
+      if (cand.kind === "candidate" && cand.urls.length) {
+        stationAudio.kind = "candidate";
+        stationAudio.files = cand.files;
+        stationAudio.urls = cand.urls;
+        stationAudio.idx = 0;
+        tryStationAudio();
+        return;
+      }
+    }
     stationAudio.idx++;
-    if (stationAudio.idx < stationAudio.urls.length) { tryStationAudio(); return; }
-    var word = stationAudio.word;
-    stationAudio = { word: null, urls: [], idx: 0, rate: 1 };
+    if (stationAudio.idx < stationAudio.urls.length) {
+      if (stationAudio.kind === "candidate" && !failed) {
+        finishStationAudio();
+        return;
+      }
+      tryStationAudio();
+      return;
+    }
+    if (failed || stationAudio.failedAny) {
+      var word = stationAudio.word;
+      finishStationAudio();
+      toast("كلمة «" + word + "» لسه من غير تسجيل نطق بشري متاح، أو النت مش شغال. " +
+            "النطق بيتنزّل عند الطلب وبيتحفظ على جهازك بعد أول سماع.");
+      return;
+    }
+    finishStationAudio();
+  }
+  function finishStationAudio() {
+    stationAudio = { word: null, urls: [], files: [], idx: 0, rate: 1,
+                     kind: "none", objectUrl: null };
     $all("[data-station-speak]").forEach(function (b) {
       b.classList.remove("playing");
     });
-    toast("كلمة «" + word + "» لسه من غير تسجيل نطق بشري متاح، أو النت مش شغال. " +
-          "النطق بيتنزّل عند الطلب ومش بياخد مساحة من التطبيق.");
   }
   function bindStationSpeak(container) {
     container.querySelectorAll("[data-station-speak]").forEach(function (b) {
@@ -3953,7 +4111,8 @@
   function renderOwnerNotifBadge() {
     var unread = ownerUnreadCount();
     ["#owner-notif-badge", "#owner-tab-notif-badge",
-     "#owner-quick-notif-badge"].forEach(function (sel) {
+     "#owner-quick-notif-badge",
+     ...(isOwnerMode() ? ["#top-notif-badge"] : [])].forEach(function (sel) {
       var badge = $(sel);
       if (badge) {
         badge.hidden = !unread;
@@ -5892,7 +6051,7 @@
     if (gradeNote) gradeNote.textContent = STAGE_LOCK_NOTE;
     renderProgress($("#account-progress"));
     renderReviewSummary("account");
-    var v = "1.4";
+    var v = "1.5";
     if (window.KonozAndroid && typeof window.KonozAndroid.getVersionName === "function") {
       try { v = window.KonozAndroid.getVersionName() || v; } catch (e) { /* الافتراضي */ }
     }
@@ -6032,8 +6191,13 @@
     setRegisterStep(1);
   });
   // جرس إشعارات الطالب + مشاركة التطبيق + بحث الرئيسية
-  var homeBell = $("#home-notif-bell");
+  var homeBell = $("#top-notif-bell");
   if (homeBell) homeBell.addEventListener("click", function () {
+    if (isOwnerMode()) {
+      ownerUi.tab = "notifications";
+      nav("owner");
+      return;
+    }
     // إذن إشعارات الجهاز يطلب عند أول دوسة جرس، مش عند الفتح.
     try {
       if (isAndroidApp() &&
@@ -6046,7 +6210,7 @@
     } catch (e) { /* الجرس شغال من غير إذن نظام */ }
     openNotifPanel();
   });
-  var homeShare = $("#home-share");
+  var homeShare = $("#top-share");
   if (homeShare) homeShare.addEventListener("click", shareApp);
   $("#notif-close").addEventListener("click", closeNotifPanel);
   $("#notif-backdrop").addEventListener("click", closeNotifPanel);
@@ -6103,7 +6267,7 @@
   });
 
   // ---- التحديث داخل التطبيق (أندرويد عبر الجسر، آيفون PWA عبر Service Worker) ----
-  var CURRENT_VERSION_CODE = 15;
+  var CURRENT_VERSION_CODE = 16;
   var updateInfo = null;      // {version, versionCode, notes, sha256}
   var updateState = "none";   // none | available | downloading | ready | pwa
   function seenUpdateVc() {

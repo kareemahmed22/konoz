@@ -1,6 +1,6 @@
-// KONOZ v1.4 — pure logic: two-page registration with mandatory Arabic
-// triple name, student notifications/announcements, teacher-exams-only
-// section data, home search, on top of v1.3/v1.2/v1.1.
+// KONOZ v1.5 — pure logic: full-screen guided registration, top-bar
+// notifications/share, simpler home, and a verified human-audio index
+// (Wikimedia/Wiktionary/Lingua Libre) on top of v1.4.
 var KonozCore = (function () {
   "use strict";
 
@@ -1631,19 +1631,118 @@ var KonozCore = (function () {
     };
     return sanitizeTeacherExam(exam);
   }
-  // نطق كلمات المحطات عند الطلب: تسجيل بشري حر من Wikimedia Commons /
-  // Wiktionary (En-us-*.ogg) بيتنزّل وقت الدوس بس، فحجم التطبيق ما
-  // يكبرش. الكلمة اللي ملهاش تسجيل يظهر لها «لسه من غير صوت».
-  function stationAudioUrls(word) {
-    var w = String(word || "").trim().toLowerCase()
-      .replace(/[^a-z' -]/g, "").replace(/\s+/g, "-");
-    if (!w || w.indexOf("-") !== -1) return [];
-    var cap = w.charAt(0).toUpperCase() + w.slice(1);
-    var base = "https://commons.wikimedia.org/wiki/Special:FilePath/";
-    return [base + "En-us-" + w + ".ogg",
-            base + "en-us-" + w + ".ogg",
-            base + "En-uk-" + w + ".ogg",
-            base + "En-us-" + cap + ".ogg"];
+  // ---- v1.5: نطق بشري حقيقي بفهرس موثّق ----
+  // audio-index.js فيه خريطة كلمة -> ملف تسجيل بشري حر موجود فعليًا على
+  // Wikimedia Commons (Wiktionary/Lingua Libre)، اتبنت واتقاست آليًا على
+  // كل كلمات المحطات الـ9023. التشغيل عند الطلب + كاش على الجهاز، فحجم
+  // التطبيق ما يكبرش بملفات صوت. مفيش نطق جهاز ولا صوت مولّد أبدًا:
+  // العبارة اللي ملهاش تسجيل كامل بتتنطق بتسجيلات كلماتها ورا بعض،
+  // والجمع/الملكية اللي ملهمش تسجيل بيتنطقوا بأقرب صيغة مسجلة (موسومة
+  // close)، واللي ملوش أي تسجيل حر بيظهر له تنبيه صريح.
+  var AUDIO_FILE_BASE = "https://commons.wikimedia.org/wiki/Special:FilePath/";
+  function audioFileUrl(file) {
+    return AUDIO_FILE_BASE + encodeURIComponent(String(file || ""));
+  }
+  function audioKey(word) {
+    return String(word || "").trim().toLowerCase().replace(/\s+/g, " ");
+  }
+  function audioUsVariants(w) {
+    var out = [];
+    if (w.indexOf("our") !== -1) out.push(w.replace(/our/g, "or"));
+    if (/isation$/.test(w)) out.push(w.replace(/isation$/, "ization"));
+    if (/ised$/.test(w)) out.push(w.replace(/ised$/, "ized"));
+    else if (/ise$/.test(w)) out.push(w.replace(/ise$/, "ize"));
+    if (w.indexOf("ae") !== -1) out.push(w.replace(/ae/g, "e"));
+    if (/[^aeiou]re$/.test(w) && w.length > 4) out.push(w.slice(0, -2) + "er");
+    if (/ogue$/.test(w)) out.push(w.replace(/ogue$/, "og"));
+    return out;
+  }
+  function audioLookup(index, word) {
+    if (!index) return "";
+    var w = audioKey(word);
+    if (index[w]) return index[w];
+    var variants = audioUsVariants(w);
+    for (var i = 0; i < variants.length; i++) {
+      if (index[variants[i]]) return index[variants[i]];
+    }
+    // من غير تشكيل/لكنات: café -> cafe والعكس لو الفهرس فيه الصيغة التانية
+    var plain = w.normalize ? w.normalize("NFKD").replace(/[\u0300-\u036f]/g, "") : w;
+    if (plain !== w && index[plain]) return index[plain];
+    return "";
+  }
+  function audioComponents(word, hyphen) {
+    var parts = audioKey(word).split(hyphen ? /[\s\/=–—…+\-]+/ : /[\s\/=–—…+]+/);
+    return parts.map(function (p) { return p.replace(/^[.,()]+|[.,()]+$/g, ""); })
+      .filter(Boolean);
+  }
+  function audioCloseBases(w) {
+    var out = [];
+    if (/'s$/.test(w)) out.push(w.slice(0, -2));
+    if (/ies$/.test(w)) out.push(w.slice(0, -3) + "y");
+    if (/es$/.test(w)) out.push(w.slice(0, -2));
+    if (/s$/.test(w)) out.push(w.slice(0, -1));
+    if (/ing$/.test(w)) { out.push(w.slice(0, -3)); out.push(w.slice(0, -3) + "e"); }
+    if (/ed$/.test(w)) { out.push(w.slice(0, -2)); out.push(w.slice(0, -1)); }
+    return out;
+  }
+  // خطة نطق كلمة: {kind: direct|components|close|candidate|none, files, urls}
+  function audioPlan(word, index) {
+    var idx = index || (typeof KONOZ_AUDIO_INDEX !== "undefined"
+      ? KONOZ_AUDIO_INDEX : null);
+    var w = audioKey(word);
+    if (!w) return { kind: "none", files: [], urls: [] };
+    var direct = audioLookup(idx, w);
+    if (direct) {
+      return { kind: "direct", files: [direct], urls: [audioFileUrl(direct)] };
+    }
+    var tiers = [false, true];
+    for (var t = 0; t < tiers.length; t++) {
+      var parts = audioComponents(w, tiers[t]);
+      if (parts.length > 1) {
+        var files = parts.map(function (p) { return audioLookup(idx, p); });
+        if (files.every(Boolean)) {
+          return { kind: "components", files: files,
+                   urls: files.map(audioFileUrl) };
+        }
+      }
+    }
+    // أقرب صيغة مسجلة: مفرد الجمع أو أصل الملكية/التصريف، أو عبارة
+    // مكوّناتها كلها مباشرة أو قريبة.
+    var bases = audioCloseBases(w);
+    for (var i = 0; i < bases.length; i++) {
+      var bf = audioLookup(idx, bases[i]);
+      if (bf) return { kind: "close", files: [bf], urls: [audioFileUrl(bf)] };
+    }
+    var cparts = audioComponents(w, true);
+    if (cparts.length > 1) {
+      var cfiles = [], cok = true, anyClose = false;
+      cparts.forEach(function (p) {
+        var f = audioLookup(idx, p);
+        if (!f) {
+          var pb = audioCloseBases(p);
+          for (var j = 0; j < pb.length && !f; j++) f = audioLookup(idx, pb[j]);
+          if (f) anyClose = true;
+        }
+        if (!f) cok = false; else cfiles.push(f);
+      });
+      if (cok && anyClose) {
+        return { kind: "close", files: cfiles, urls: cfiles.map(audioFileUrl) };
+      }
+    }
+    // كلمة معدّلة من المالك أو جديدة مش في الفهرس: مرشحات Commons
+    // المعتادة بالترتيب، واللي يفشل بيتنقل للي بعده.
+    var single = w.replace(/[^a-z' -]/g, "").trim();
+    if (single && single.indexOf(" ") === -1 && single.indexOf("-") === -1) {
+      var cap = single.charAt(0).toUpperCase() + single.slice(1);
+      var cand = ["En-us-" + single + ".ogg", "en-us-" + single + ".ogg",
+                  "En-uk-" + single + ".ogg", "en-uk-" + single + ".ogg",
+                  "En-au-" + single + ".ogg", "En-us-" + cap + ".ogg"];
+      return { kind: "candidate", files: cand, urls: cand.map(audioFileUrl) };
+    }
+    return { kind: "none", files: [], urls: [] };
+  }
+  function stationAudioUrls(word, index) {
+    return audioPlan(word, index).urls;
   }
 
 
@@ -2576,7 +2675,8 @@ var KonozCore = (function () {
     sanitizeTeacherExam: sanitizeTeacherExam,
     buildTeacherExamQuestions: buildTeacherExamQuestions,
     teacherExamFromDoc: teacherExamFromDoc,
-    stationAudioUrls: stationAudioUrls,
+    stationAudioUrls: stationAudioUrls, audioPlan: audioPlan,
+    audioFileUrl: audioFileUrl,
     dictionaryWords: dictionaryWords, dictionaryGroups: dictionaryGroups,
     dictionaryStations: dictionaryStations,
     diverseDictionaryOrder: diverseDictionaryOrder,
