@@ -2636,3 +2636,121 @@ html[data-theme="dark"] .register-slogan-main{color:var(--gold-soft)}
 .meta-tag-offline{background:var(--green-bg);color:var(--green);
   font-weight:800}
 .status-progress{background:var(--amber-bg);color:var(--amber-ink)}
+
+/* ---- v2.4: خريطة مراحل القواعد + Practise + ملاحق ---- */
+.grammar-hero-v24{display:flex;gap:16px;align-items:center;
+  background:linear-gradient(150deg,var(--navy) 0%,var(--navy-deep) 70%);
+  border:1px solid color-mix(in srgb,var(--gold) 45%,transparent);
+  box-shadow:0 14px 34px rgba(9,20,38,.28)}
+.grammar-ring{--pct:0;flex:0 0 auto;width:86px;height:86px;border-radius:50%;
+  display:grid;place-items:center;color:#fff;font-weight:900;font-size:19px;
+  background:radial-gradient(closest-side,var(--navy-deep) 72%,transparent 73%),
+    conic-gradient(var(--gold) calc(var(--pct)*1%),rgba(255,255,255,.16) 0);
+  animation:grammarRingIn .8s var(--ease-spring) both}
+@keyframes grammarRingIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.grammar-hero-main{flex:1;min-width:0}
+.grammar-hero-v24 .grammar-continue{margin-top:12px;width:100%}
+.grammar-map{position:relative;display:flex;flex-direction:column;gap:10px}
+.grammar-map::before{content:"";position:absolute;inset-inline-start:27px;top:8px;bottom:8px;
+  width:3px;border-radius:3px;
+  background:linear-gradient(180deg,var(--gold),color-mix(in srgb,var(--gold) 18%,transparent))}
+.grammar-part-title{margin:16px 0 2px;padding-inline-start:44px;position:relative}
+.grammar-stage{display:flex;gap:12px;align-items:flex-start;position:relative;
+  padding:14px 14px 14px 12px;border-radius:var(--r-lg);text-align:right;width:100%;
+  transition:transform .16s ease,border-color .18s ease,background-color .18s ease}
+.grammar-stage:active{transform:translateY(1px)}
+.stage-node{flex:0 0 auto;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;
+  font-weight:900;font-size:16px;position:relative;z-index:1;
+  background:var(--card);border:2px solid var(--gold);color:var(--ink);
+  box-shadow:0 4px 14px rgba(9,20,38,.16)}
+.stage-done .stage-node{background:linear-gradient(150deg,#1E9E6A,#14714C);border-color:#1E9E6A;color:#fff}
+.stage-current{border-color:var(--gold);
+  background:linear-gradient(160deg,color-mix(in srgb,var(--gold) 13%,var(--card)),var(--card));
+  box-shadow:0 10px 26px rgba(201,164,76,.24)}
+.stage-current .stage-node{background:linear-gradient(150deg,var(--gold-soft),var(--gold));
+  color:var(--navy-deep);animation:stagePulse 2.2s ease-in-out infinite}
+@keyframes stagePulse{0%,100%{box-shadow:0 0 0 0 rgba(201,164,76,.45)}50%{box-shadow:0 0 0 8px rgba(201,164,76,0)}}
+.stage-locked{opacity:.72}
+.stage-locked .stage-node{border-color:var(--line);filter:grayscale(.4)}
+.stage-main{flex:1;min-width:0;display:block}
+.stage-badge{flex:0 0 auto;font-size:11.5px;font-weight:800;border-radius:999px;
+  padding:4px 10px;border:1px solid var(--line)}
+.badge-done{background:var(--green-bg);color:var(--green);border-color:var(--green)}
+.badge-current{background:var(--gold);color:var(--navy-deep);border-color:var(--gold)}
+.badge-open{background:var(--soft);color:var(--ink)}
+.badge-locked{background:var(--soft);color:var(--muted)}
+.stage-lock-reason{display:block;margin-top:8px;font-size:13px;line-height:1.6;color:var(--muted)}
+.part-basics{--part-color:#2E7CD6}.part-skills{--part-color:#1E9E6A}
+.part-advanced{--part-color:#8B5CF6}.part-practice{--part-color:#E0653A}
+.part-appendix{--part-color:#0E9594}
+.grammar-stage{border-inline-start:4px solid var(--part-color,var(--gold))}
+.grammar-part-title{color:var(--part-color,var(--gold))}
+.chip-basics.active{background:#2E7CD6;border-color:#2E7CD6;color:#fff}
+.chip-skills.active{background:#1E9E6A;border-color:#1E9E6A;color:#fff}
+.chip-advanced.active{background:#8B5CF6;border-color:#8B5CF6;color:#fff}
+.chip-practice.active{background:#E0653A;border-color:#E0653A;color:#fff}
+.chip-appendix.active{background:#0E9594;border-color:#0E9594;color:#fff}
+.grammar-unit-hero{border-inline-start:4px solid var(--part-color,var(--gold))}
+.practice-intro{line-height:1.8}
+.quiz-progress{display:flex;align-items:center;gap:12px;margin:10px 0 14px}
+.quiz-progress .bar-track{flex:1}
+.quiz-progress span{font-size:13px;font-weight:700;color:var(--muted);white-space:nowrap}
+#lesson-quiz-bar{transition:width .45s var(--ease-spring)}
+.quiz-card{animation:cardIn .35s var(--ease-spring) both}
+.quiz-card-head{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
+.quiz-num{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;
+  background:linear-gradient(150deg,var(--navy),var(--navy-deep));color:var(--gold-soft);
+  font-weight:900;font-size:13px}
+.quiz-type-tag.type-mcq{background:#E8F1FC;color:#1D5FA8}
+.quiz-type-tag.type-fill{background:#E4F5EC;color:#14714C}
+.quiz-type-tag.type-correct{background:#F3EAFE;color:#6D3FC4}
+.quiz-type-tag.type-open{background:#FDEEE6;color:#B44A22}
+html[data-theme="dark"] .quiz-type-tag.type-mcq{background:#17324F;color:#9CC8F5}
+html[data-theme="dark"] .quiz-type-tag.type-fill{background:#123B2A;color:#8FE3BB}
+html[data-theme="dark"] .quiz-type-tag.type-correct{background:#2E2150;color:#C4A9F7}
+html[data-theme="dark"] .quiz-type-tag.type-open{background:#452414;color:#F5B48F}
+.quiz-context{background:var(--soft);border:1px solid var(--line);border-radius:var(--r-md);
+  padding:12px 14px;margin-bottom:12px;line-height:1.75;white-space:pre-wrap}
+.quiz-context .en{direction:ltr;unicode-bidi:isolate;display:block;text-align:left}
+.grammar-answer-input{width:100%;box-sizing:border-box;min-height:52px;border-radius:var(--r-md);
+  border:1.5px solid var(--line);background:var(--card);color:var(--ink);
+  padding:12px 14px;font:inherit;font-size:16px;margin:6px 0 10px}
+.grammar-answer-input:focus{outline:none;border-color:var(--gold);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--gold) 28%,transparent)}
+.grammar-answer-area{min-height:104px;resize:vertical;line-height:1.7}
+.grammar-check-btn{width:100%}
+.model-answer{background:var(--green-bg);border:1px solid var(--green);border-radius:var(--r-md);
+  padding:12px 14px;margin:10px 0;line-height:1.75;white-space:pre-wrap}
+.model-answer .en{direction:ltr;unicode-bidi:isolate;display:block;text-align:left}
+.self-assess-row{display:flex;gap:10px}
+.self-assess-row>*{flex:1}
+.grammar-result-card{text-align:center;padding:22px 16px;animation:cardIn .45s var(--ease-spring) both}
+.grammar-result-card.passed{border:1.5px solid var(--gold);
+  background:linear-gradient(170deg,color-mix(in srgb,var(--gold) 12%,var(--card)),var(--card))}
+.grammar-result-icon{font-size:40px;line-height:1.2}
+.grammar-result-pct{font-weight:900;color:var(--gold);font-size:18px}
+.grammar-result-card .btn-primary{display:block;width:100%;margin-top:10px}
+.grammar-locked-card{text-align:center;padding:26px 18px}
+.grammar-locked-icon{font-size:44px}
+.grammar-locked-card .btn-primary{display:block;width:100%;margin-top:12px}
+.appendix-list{display:flex;flex-direction:column;gap:10px}
+.appendix-card{background:var(--card);border:1px solid var(--line);
+  border-inline-start:4px solid #0E9594;border-radius:var(--r-lg);padding:6px 14px}
+.appendix-card summary{display:flex;gap:10px;align-items:center;cursor:pointer;
+  list-style:none;padding:10px 0;min-height:48px}
+.appendix-card summary::-webkit-details-marker{display:none}
+.appendix-icon{font-size:20px}
+.appendix-head{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.appendix-head small{color:var(--muted)}
+.appendix-chev{transition:transform .25s ease;color:var(--muted);font-size:20px}
+.appendix-card[open] .appendix-chev{transform:rotate(-90deg)}
+.appendix-body{padding:4px 0 14px;animation:cardIn .3s ease both}
+.appendix-entries{display:grid;grid-template-columns:1fr;gap:6px;margin-top:8px}
+.appendix-entry{display:flex;justify-content:space-between;gap:14px;padding:8px 10px;
+  background:var(--soft);border-radius:var(--r-sm);line-height:1.6}
+.appendix-entry .en{direction:ltr;unicode-bidi:isolate;text-align:left;font-weight:650}
+.appendix-entry .ar{color:var(--muted);text-align:left}
+@media (min-width:560px){.appendix-entries{grid-template-columns:1fr 1fr}}
+@media (prefers-reduced-motion:reduce){
+  .stage-current .stage-node,.grammar-ring{animation:none}
+}

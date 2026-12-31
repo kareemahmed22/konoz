@@ -85,8 +85,8 @@ var KonozCore = (function () {
     var grammarPool = [];
     data.lessons.forEach(function (lesson) {
       lesson.quiz.forEach(function (q) {
-        if (q.options.length !== 4) return;
-        grammarPool.push({
+        if (!Array.isArray(q.options) || q.options.length !== 4) return;
+        if(q.type&&q.type!=="mcq")return; if(!q.options||q.options.length!==4)return; grammarPool.push({
           kind: "grammar", source: lesson.title, lessonId: lesson.id,
           key: "grammar:" + lesson.id + ":" + q.q + "|" + q.options.join("|"),
           q: q.q, options: q.options.slice(), answer: q.answer, why: q.why
@@ -363,6 +363,37 @@ var KonozCore = (function () {
       fields.stationAdminUnlock = num(adm.unlockThrough);
       fields.stationPassPercent = num(adm.passPercent);
       if (adm.resetAt) fields.stationResetAt = ts(adm.resetAt);
+      // v2.4: تقدم مراحل القواعد (دروس + Practise) في نفس المستند.
+      var gr = summary.grammar || {};
+      fields.grammarCurrent = num(gr.current);
+      fields.grammarDoneCount = num(gr.doneCount);
+      fields.grammarTotal = num(gr.total);
+      fields.grammarAttemptsCount = num(gr.attempts);
+      fields.grammarLastPercent = num(gr.lastPercent);
+      if (gr.lastAt) fields.grammarLastAt = ts(gr.lastAt);
+      fields.grammarDone = { arrayValue: { values: (gr.done || []).slice(0, 160).map(function (d) {
+        return { mapValue: { fields: {
+          unit: str(d.unit), title: str(d.title),
+          bestPercent: num(d.bestPercent), attempts: num(d.attempts),
+          passedAt: ts(d.passedAt) } } };
+      }) } };
+      fields.grammarAttempts = { arrayValue: { values: (summary.grammarAttempts || []).slice(-50).map(function (a) {
+        return { mapValue: { fields: {
+          unit: str(a.unit), kind: str(a.kind), title: str(a.title),
+          score: num(a.score), total: num(a.total), percent: num(a.percent),
+          passed: { booleanValue: a.passed === true },
+          passPercent: num(a.passPercent), attemptNo: num(a.attemptNo),
+          at: ts(a.at),
+          wrongDetails: { arrayValue: { values: (a.wrongDetails || []).slice(0, 60).map(function (d) {
+            return { mapValue: { fields: {
+              q: str(d.q), your: str(d.your), correct: str(d.correct),
+              why: str(d.why), word: str(d.word) } } };
+          }) } } } } };
+      }) } };
+      var gadm = summary.grammarAdmin || {};
+      fields.grammarAdminUnlock = num(gadm.unlockThrough);
+      fields.grammarPassPercent = num(gadm.passPercent);
+      if (gadm.resetAt) fields.grammarResetAt = ts(gadm.resetAt);
     }
     return { fields: fields };
   }
@@ -389,7 +420,12 @@ var KonozCore = (function () {
         parseInt(f.stationAdminUnlock && f.stationAdminUnlock.integerValue, 10) || 0)),
       stationPassPercent: Math.max(0, Math.min(100,
         parseInt(f.stationPassPercent && f.stationPassPercent.integerValue, 10) || 0)),
-      stationResetAt: ms("stationResetAt")
+      stationResetAt: ms("stationResetAt"),
+      grammarAdminUnlock: Math.max(0, Math.min(200,
+        parseInt(f.grammarAdminUnlock && f.grammarAdminUnlock.integerValue, 10) || 0)),
+      grammarPassPercent: Math.max(0, Math.min(100,
+        parseInt(f.grammarPassPercent && f.grammarPassPercent.integerValue, 10) || 0)),
+      grammarResetAt: ms("grammarResetAt")
     };
     if (!profile.fullName && !profile.email && !profile.grade) return null;
     return profile;
@@ -529,7 +565,7 @@ var KonozCore = (function () {
              dailyCounts: {}, dailyGoal: 10,
              reminder: { enabled: false, hour: 19, minute: 0 },
              notifReadIds: [],
-             stations: defaultStationProgress() };
+             stations: defaultStationProgress(), grammar: defaultGrammarProgress() };
   }
 
   function sanitizeFlashcards(raw) {
@@ -604,6 +640,7 @@ var KonozCore = (function () {
     s.reminder = sanitizeReminder(raw.reminder);
     s.notifReadIds = sanitizeNotifReadIds(raw.notifReadIds);
     s.stations = sanitizeStationProgress(raw.stations);
+    s.grammar = sanitizeGrammarProgress(raw.grammar);
     return s;
   }
 
@@ -615,6 +652,7 @@ var KonozCore = (function () {
     s.examResults = []; s.homework = {};
     s.activityDays = []; s.dailyCounts = {};
     s.stations = defaultStationProgress();
+    s.grammar = defaultGrammarProgress();
     return s;
   }
 
@@ -778,7 +816,7 @@ var KonozCore = (function () {
   function grammarQuestions(data, lessonId) {
     var lesson = lessonById(data, lessonId);
     if (!lesson) return [];
-    return lesson.quiz.filter(function (q) { return q.options.length === 4; })
+    return (lesson.quiz||[]).filter(function (q) { return q.type!=="fill"&&q.type!=="correct"&&q.type!=="open"&&q.options&&q.options.length===4; })
       .map(function (q) {
       return { kind: "grammar", source: lesson.title, lessonId: lesson.id,
         key: "grammar:" + lesson.id + ":" + q.q + "|" + q.options.join("|"),
@@ -1013,7 +1051,12 @@ var KonozCore = (function () {
              stationAttempts: s.stations.attempts.slice(-50),
              stationAdmin: { unlockThrough: s.stations.adminUnlockThrough,
                              passPercent: s.stations.adminPassPercent,
-                             resetAt: s.stations.adminResetAt } };
+                             resetAt: s.stations.adminResetAt },
+             grammar: grammarSummary(data, s),
+             grammarAttempts: s.grammar.attempts.slice(-50),
+             grammarAdmin: { unlockThrough: s.grammar.adminUnlockThrough,
+                             passPercent: s.grammar.adminPassPercent,
+                             resetAt: s.grammar.adminResetAt } };
   }
   // ---- تذكير مذاكرة يومي ----
   function sanitizeReminder(raw) {
@@ -1322,6 +1365,219 @@ var KonozCore = (function () {
              lastPassed: last ? last.passed : false,
              passPercent: stationPassPercent(p) };
   }
+
+  // ---- v2.4: مراحل القواعد المتسلسلة (ذي محطات القاموس) ----
+  // التسلسل: دروس الكتاب 83 بترتيبه ثم مراحل Practise بترتيب الكتاب.
+  // اللي بعده لا يفتح إلا بنجاح الحالي بحد 70% (أو حد المالك للطالب).
+  // التقدم القديم محفوظ: أي درس في completed يفضل مفتوحًا/مخلّصًا،
+  // وكل ما قبله مفتوح (وصل له قبل كده فلا يُقفل عليه شيء).
+  var GRAMMAR_PASS_DEFAULT = 70;
+  function grammarUnits(data) {
+    var units = [];
+    var practice = (data && data.practice) || [];
+    function pushPractice(pr, i) {
+      units.push({ id: pr.id, kind: "practice", n: i + 1, part: "practice",
+        title: pr.title || "", titleAr: pr.titleAr || "", pages: pr.pages || [],
+        quiz: pr.quiz || [], explain: pr.explain || "",
+        afterLesson: pr.afterLesson || 0 });
+    }
+    ((data && data.lessons) || []).forEach(function (l) {
+      units.push({ id: l.id, kind: "lesson", n: l.n, part: l.part || "",
+        title: l.title || "", titleAr: l.titleAr || "", pages: l.pages || [],
+        quiz: l.quiz || [], explain: l.explain || "" });
+      // Practise on Tenses ص211-213 مطبوعة بين درسي 61 و62: مكانها
+      // في التسلسل بعد درسها في الكتاب، وباقي Practise بعد الدرس 83.
+      practice.forEach(function (pr, i) {
+        if (pr.afterLesson === l.n) pushPractice(pr, i);
+      });
+    });
+    practice.forEach(function (pr, i) {
+      if (!pr.afterLesson) pushPractice(pr, i);
+    });
+    return units;
+  }
+  function defaultGrammarProgress() {
+    return { attempts: [], adminUnlockThrough: 0, adminPassPercent: 0,
+             adminResetAt: 0, resetAppliedAt: 0 };
+  }
+  function sanitizeGrammarAttempt(a) {
+    if (!a || typeof a !== "object") return null;
+    var unit = typeof a.unit === "string" ? a.unit.slice(0, 40) : "";
+    var total = Math.floor(+a.total || 0), score = Math.floor(+a.score || 0);
+    if (!unit || total < 0 || score < 0 || score > Math.max(total, 0)) return null;
+    var passPercent = sanitizePassPercent(a.passPercent, GRAMMAR_PASS_DEFAULT);
+    var percent = total > 0 ? percentOf(score, total) : 100;
+    return { unit: unit, kind: a.kind === "practice" ? "practice" : "lesson",
+      title: typeof a.title === "string" ? a.title.slice(0, 160) : "",
+      score: score, total: total, percent: percent,
+      passed: percent >= passPercent, passPercent: passPercent,
+      attemptNo: Math.max(1, Math.floor(+a.attemptNo || 1)),
+      at: (typeof a.at === "number" && a.at > 0) ? a.at : 0,
+      wrongDetails: sanitizeWrongDetails(a.wrongDetails) };
+  }
+  function sanitizeGrammarProgress(raw) {
+    var out = defaultGrammarProgress();
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+    if (Array.isArray(raw.attempts)) {
+      raw.attempts.forEach(function (a) {
+        var clean = sanitizeGrammarAttempt(a);
+        if (clean) out.attempts.push(clean);
+      });
+      out.attempts = out.attempts.slice(-300);
+    }
+    out.adminUnlockThrough = Math.max(0, Math.min(200,
+      Math.floor(+raw.adminUnlockThrough || 0)));
+    out.adminPassPercent = Math.max(0, Math.min(100,
+      Math.floor(+raw.adminPassPercent || 0)));
+    out.adminResetAt = (typeof raw.adminResetAt === "number" && raw.adminResetAt > 0)
+      ? raw.adminResetAt : 0;
+    out.resetAppliedAt = (typeof raw.resetAppliedAt === "number" && raw.resetAppliedAt > 0)
+      ? raw.resetAppliedAt : 0;
+    return out;
+  }
+  function grammarPassPercent(progress) {
+    var p = sanitizeGrammarProgress(progress);
+    return p.adminPassPercent
+      ? sanitizePassPercent(p.adminPassPercent, GRAMMAR_PASS_DEFAULT)
+      : GRAMMAR_PASS_DEFAULT;
+  }
+  function grammarAttemptsFor(progress, unitId) {
+    return sanitizeGrammarProgress(progress).attempts.filter(function (a) {
+      return a.unit === unitId;
+    });
+  }
+  function grammarUnitPassed(data, state, unitId) {
+    var s = state || {};
+    if ((s.completed || []).indexOf(unitId) !== -1) return true;
+    return grammarAttemptsFor(s.grammar, unitId).some(function (a) { return a.passed; });
+  }
+  // حالات التسلسل: done/current/open/locked + سبب القفل الواضح.
+  function grammarStates(data, state) {
+    var s = state || {};
+    var p = sanitizeGrammarProgress(s.grammar);
+    var units = grammarUnits(data);
+    var legacyThrough = 0;
+    units.forEach(function (u, i) {
+      if ((s.completed || []).indexOf(u.id) !== -1) legacyThrough = Math.max(legacyThrough, i + 1);
+    });
+    var currentAssigned = false;
+    return units.map(function (u, i) {
+      var pos = i + 1;
+      var attempts = grammarAttemptsFor(p, u.id);
+      var best = null;
+      attempts.forEach(function (a) { if (!best || a.percent > best.percent) best = a; });
+      var passed = grammarUnitPassed(data, s, u.id);
+      var prevPassed = i === 0 || grammarUnitPassed(data, s, units[i - 1].id);
+      var accessible = pos === 1 || passed || prevPassed ||
+        p.adminUnlockThrough >= pos || legacyThrough >= pos;
+      var status;
+      if (passed) status = "done";
+      else if (accessible && !currentAssigned) status = "current";
+      else if (accessible) status = "open";
+      else status = "locked";
+      if (status === "current") currentAssigned = true;
+      var prev = i > 0 ? units[i - 1] : null;
+      return { id: u.id, kind: u.kind, n: u.n, pos: pos, part: u.part,
+        title: u.title, titleAr: u.titleAr, pages: u.pages,
+        questionCount: (u.quiz || []).length, status: status,
+        accessible: accessible, passed: passed,
+        bestPercent: best ? best.percent : (passed ? 100 : 0),
+        attempts: attempts.length,
+        adminUnlocked: p.adminUnlockThrough >= pos && !prevPassed && pos > 1,
+        legacy: (s.completed || []).indexOf(u.id) !== -1,
+        lockReason: status === "locked" && prev
+          ? "خلّص " + (prev.kind === "practice" ? "مرحلة Practise" : "درس " + prev.n) +
+            " «" + prev.titleAr + "» بنجاح " + grammarPassPercent(p) + "٪ على الأقل عشان تفتح دي."
+          : "" };
+    });
+  }
+  function grammarAccessible(data, state, unitId) {
+    var found = null;
+    grammarStates(data, state).forEach(function (u) { if (u.id === unitId) found = u; });
+    return !!(found && found.accessible);
+  }
+  function currentGrammarUnit(data, state) {
+    var states = grammarStates(data, state);
+    for (var i = 0; i < states.length; i++) {
+      if (states[i].status === "current") return states[i];
+    }
+    return states.length ? states[states.length - 1] : null;
+  }
+  function recordGrammarAttempt(progress, attempt) {
+    var p = sanitizeGrammarProgress(progress);
+    var clean = sanitizeGrammarAttempt(attempt);
+    if (!clean) return p;
+    clean.attemptNo = grammarAttemptsFor(p, clean.unit).length + 1;
+    p.attempts.push(clean);
+    p.attempts = p.attempts.slice(-300);
+    return p;
+  }
+  function applyGrammarAdmin(progress, admin) {
+    var p = sanitizeGrammarProgress(progress);
+    if (!admin || typeof admin !== "object") return p;
+    p.adminUnlockThrough = Math.max(0, Math.min(200,
+      Math.floor(+admin.unlockThrough || 0)));
+    p.adminPassPercent = Math.max(0, Math.min(100,
+      Math.floor(+admin.passPercent || 0)));
+    var resetAt = (typeof admin.resetAt === "number" && admin.resetAt > 0)
+      ? admin.resetAt : 0;
+    if (resetAt > p.resetAppliedAt) {
+      p.attempts = [];
+      p.adminResetAt = resetAt;
+      p.resetAppliedAt = resetAt;
+    } else if (resetAt) {
+      p.adminResetAt = Math.max(p.adminResetAt, resetAt);
+    }
+    return p;
+  }
+  function grammarSummary(data, state) {
+    var s = state || {};
+    var p = sanitizeGrammarProgress(s.grammar);
+    var states = grammarStates(data, s);
+    var done = states.filter(function (u) { return u.passed; }).map(function (u) {
+      var passedAttempt = null;
+      grammarAttemptsFor(p, u.id).forEach(function (a) {
+        if (a.passed && !passedAttempt) passedAttempt = a;
+      });
+      return { unit: u.id, title: u.titleAr || u.title,
+        bestPercent: u.bestPercent, attempts: u.attempts,
+        passedAt: passedAttempt ? passedAttempt.at : 0 };
+    });
+    var last = p.attempts.length ? p.attempts[p.attempts.length - 1] : null;
+    var cur = currentGrammarUnit(data, s);
+    return { current: cur ? cur.pos : 1, currentId: cur ? cur.id : "",
+      doneCount: done.length, total: states.length, done: done,
+      attempts: p.attempts.length,
+      lastPercent: last ? last.percent : 0, lastAt: last ? last.at : 0,
+      passPercent: grammarPassPercent(p) };
+  }
+  // مقارنة مرنة لإجابات ملء الفراغ/التصحيح: حالة أحرف ومسافات
+  // وعلامات ترقيم طرفية واختصارات شائعة، من غير تساهل يغيّر المعنى.
+  function normalizeAnswerText(v) {
+    var t = String(v == null ? "" : v).trim().toLowerCase()
+      .replace(/[’‘]/g, "'").replace(/[“”]/g, '"')
+      .replace(/\s+/g, " ").replace(/[.!?]+$/, "");
+    var contractions = { "don't": "do not", "doesn't": "does not",
+      "didn't": "did not", "can't": "cannot", "won't": "will not",
+      "isn't": "is not", "aren't": "are not", "wasn't": "was not",
+      "weren't": "were not", "haven't": "have not", "hasn't": "has not",
+      "hadn't": "had not", "i'm": "i am", "it's": "it is",
+      "that's": "that is", "there's": "there is", "i've": "i have",
+      "we've": "we have", "they've": "they have", "i'll": "i will",
+      "he's": "he is", "she's": "she is" };
+    Object.keys(contractions).forEach(function (k) {
+      t = t.split(k).join(contractions[k]);
+    });
+    return t.replace(/\s+/g, " ").trim();
+  }
+  function checkTextAnswer(question, value) {
+    var given = normalizeAnswerText(value);
+    if (!given) return false;
+    var accepts = (question && question.accept) || [];
+    if (question && question.model) accepts = accepts.concat([question.model]);
+    return accepts.some(function (a) { return normalizeAnswerText(a) === given; });
+  }
+
   // كلمات محطة بصيغة موحدة {id, word, meaning, extra} من التخزين
   // المضغوط. المعرف ثابت st{محطة}-{ترتيب}، وتعديلات المالك/المستر
   // (wordEdits من Firestore) بتتطبق هنا في طبقة البيانات نفسها، فتوصل
@@ -2105,6 +2361,11 @@ var KonozCore = (function () {
     if (!Array.isArray(student.examResults)) student.examResults = [];
     if (!Array.isArray(student.stationAttempts)) student.stationAttempts = [];
     if (!Array.isArray(student.stationDone)) student.stationDone = [];
+    student.grammarCurrent = Math.max(1, Math.floor(+student.grammarCurrent || 1));
+    student.grammarDoneCount = Math.max(0, Math.floor(+student.grammarDoneCount || 0));
+    student.grammarAttemptsCount = Math.max(0, Math.floor(+student.grammarAttemptsCount || 0));
+    if (!Array.isArray(student.grammarAttempts)) student.grammarAttempts = [];
+    if (!Array.isArray(student.grammarDone)) student.grammarDone = [];
     if (!student.homeworkStatus || typeof student.homeworkStatus !== "object") {
       student.homeworkStatus = {};
     }
@@ -3084,6 +3345,20 @@ var KonozCore = (function () {
     sanitizeCachedTeacherExams: sanitizeCachedTeacherExams,
     cachedTeacherExam: cachedTeacherExam,
     applyStationAdmin: applyStationAdmin, stationSummary: stationSummary,
+    GRAMMAR_PASS_DEFAULT: GRAMMAR_PASS_DEFAULT,
+    grammarUnits: grammarUnits,
+    defaultGrammarProgress: defaultGrammarProgress,
+    sanitizeGrammarProgress: sanitizeGrammarProgress,
+    sanitizeGrammarAttempt: sanitizeGrammarAttempt,
+    grammarPassPercent: grammarPassPercent,
+    grammarAttemptsFor: grammarAttemptsFor,
+    grammarUnitPassed: grammarUnitPassed,
+    grammarStates: grammarStates, grammarAccessible: grammarAccessible,
+    currentGrammarUnit: currentGrammarUnit,
+    recordGrammarAttempt: recordGrammarAttempt,
+    applyGrammarAdmin: applyGrammarAdmin, grammarSummary: grammarSummary,
+    normalizeAnswerText: normalizeAnswerText,
+    checkTextAnswer: checkTextAnswer,
     NO_MEANING_TAG: NO_MEANING_TAG, isNoMeaningWord: isNoMeaningWord,
     stationWords: stationWords, stationByNumber: stationByNumber,
     stationQuestion: stationQuestion, buildStationExam: buildStationExam,

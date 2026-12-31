@@ -361,10 +361,9 @@
       var sum = Core.stationSummary(DATA, effectiveStationProgress());
       setSideCount("#side-count-stations", sum.doneCount + "/100");
       setSideCount("#home-stations-count", sum.doneCount + "/100");
-      var lessonsDone = state.completed.filter(function (id) {
-        return DATA.lessons.some(function (l) { return l.id === id; });
-      }).length;
-      setSideCount("#side-count-grammar", lessonsDone + "/" + DATA.lessons.length);
+      var gsum = Core.grammarSummary(DATA, state);
+      var lessonsDone = gsum.doneCount;
+      setSideCount("#side-count-grammar", lessonsDone + "/" + gsum.total);
       setSideCount("#side-count-dictionary",
         state.favorites.length ? "★ " + state.favorites.length : "");
       var fs = Core.flashStats(DICT_WORDS, "all", state.flashcards);
@@ -391,9 +390,9 @@
       setSideCount("#nav-count-stations",
         sum.doneCount ? sum.doneCount + "/100" : "");
       setSideCount("#nav-count-grammar",
-        lessonsDone ? lessonsDone + "/" + DATA.lessons.length : "");
+        lessonsDone ? lessonsDone + "/" + gsum.total : "");
       setSideCount("#home-grammar-count",
-        lessonsDone + "/" + DATA.lessons.length);
+        lessonsDone + "/" + gsum.total);
       var navEx = $("#nav-badge-exams");
       if (navEx) { navEx.hidden = !examUnread; navEx.textContent = examUnread; }
     } catch (e) { /* العدّادات تحسين شكلي، ما توقّفش البطاقة */ }
@@ -1773,6 +1772,18 @@
               passPercent: existing.stationPassPercent || 0,
               resetAt: existing.stationResetAt || 0
             });
+            var grammarResetBefore = state.grammar.resetAppliedAt || 0;
+            state.grammar = Core.applyGrammarAdmin(state.grammar, {
+              unlockThrough: existing.grammarAdminUnlock || 0,
+              passPercent: existing.grammarPassPercent || 0,
+              resetAt: existing.grammarResetAt || 0
+            });
+            if ((state.grammar.resetAppliedAt || 0) > grammarResetBefore) {
+              // تصفير المالك: شيل علامات إكمال مراحل القواعد بس.
+              var unitIds = {};
+              Core.grammarUnits(DATA).forEach(function (u) { unitIds[u.id] = true; });
+              state.completed = state.completed.filter(function (id) { return !unitIds[id]; });
+            }
             saveState();
             renderStudentCards();
             if (state.profile.blocked) { showBlockedOverlay(); return null; }
@@ -2083,9 +2094,8 @@
 
   // ---- التقدم ----
   function progressHtml() {
-    var done = state.completed.filter(function (id) {
-      return DATA.lessons.some(function (l) { return l.id === id; });
-    }).length;
+    var gsum2 = Core.grammarSummary(DATA, state);
+    var done = gsum2.doneCount;
     var fs = Core.flashStats(DICT_WORDS, "all", state.flashcards);
     function cell(dest, num, label) {
       return '<button type="button" class="progress-cell" data-home-dest="' + dest +
@@ -2093,7 +2103,7 @@
         '</span><span class="progress-label">' + label +
         '</span><span class="cell-chev" aria-hidden="true">‹</span></button>';
     }
-    return cell("detail/lessons-done", done + '<span class="of"> / ' + DATA.lessons.length + "</span>", "دروس مكتملة") +
+    return cell("detail/lessons-done", done + '<span class="of"> / ' + gsum2.total + "</span>", "مراحل قواعد مكتملة") +
       cell("detail/favorites", state.favorites.length, "كلمات مفضلة") +
       cell("detail/trainings", state.quizAttempts, "تدريبات سريعة") +
       cell("detail/known", fs.known + '<span class="of"> / ' + fs.total + "</span>", "كلمات أعرفها") +
@@ -2177,29 +2187,31 @@
         sum.passPercent + "٪ بيفتح اللي بعدها ويضيفها هنا بدرجتها.",
         "افتح محطتك الحالية", "station/" + sum.current);
     } else if (kind === "lessons-done") {
-      var doneLessons = DATA.lessons.filter(function (l) {
-        return state.completed.indexOf(l.id) !== -1;
-      });
-      var restLessons = DATA.lessons.filter(function (l) {
-        return state.completed.indexOf(l.id) === -1;
-      });
-      title.textContent = "دروس القواعد المكتملة";
-      sub.textContent = "خلّصت " + doneLessons.length + " من " + DATA.lessons.length +
-        " درس. دوس على أي درس عشان تفتحه.";
-      function lessonRow(l, doneFlag) {
-        return '<button type="button" class="detail-row" data-detail-dest="lesson/' + esc(l.id) + '">' +
-          '<span class="detail-row-main"><strong>' + esc(l.titleAr) +
-          '</strong><small><span class="ltr">' + esc(l.title) + "</span> · " +
-          esc(partLabel(l.part)) + "</small></span>" +
-          (doneFlag ? '<span class="status-tag status-done">مكتمل ✓</span>'
-                    : '<span class="status-tag status-new">لسه</span>') + "</button>";
-      }
+      var gstates = Core.grammarStates(DATA, grammarStateForUi());
+      var doneUnits = gstates.filter(function (u) { return u.passed; });
+      var curUnit = Core.currentGrammarUnit(DATA, grammarStateForUi());
+      title.textContent = "مراحل القواعد المكتملة";
+      sub.textContent = "خلّصت " + doneUnits.length + " من " + gstates.length +
+        " مرحلة (دروس + Practise). دوس على أي مرحلة عشان تفتحها.";
       body.innerHTML =
-        (doneLessons.length ? doneLessons.map(function (l) { return lessonRow(l, true); }).join("")
-          : detailEmpty("لسه ما خلّصتش درس قواعد",
-              "ابدأ درس من القواعد وخلّص تدريبه، وهيظهر هنا.", "روح للقواعد", "grammar")) +
-        (restLessons.length ? '<h2 class="section-title">لسه ما خلّصتهاش</h2>' +
-          restLessons.map(function (l) { return lessonRow(l, false); }).join("") : "");
+        (doneUnits.length ? doneUnits.map(function (u) {
+          return '<button type="button" class="detail-row" data-detail-dest="lesson/' + esc(u.id) + '">' +
+            '<span class="station-num">' + (u.kind === "practice" ? "★" : u.n) + "</span>" +
+            '<span class="detail-row-main"><strong>' + esc(u.titleAr) +
+            '</strong><small><span class="ltr">' + esc(u.title) + "</span> · " +
+            esc(partLabel(u.part)) + " · " + u.questionCount + " سؤال</small></span>" +
+            '<span class="status-tag status-done">خلصت ✓ ' + u.bestPercent + "٪</span></button>";
+        }).join("")
+          : detailEmpty("لسه ما خلّصتش مرحلة قواعد",
+              "ابدأ من الدرس الأول واجمع حد النجاح عشان تفتح اللي بعده.",
+              "روح لخريطة المراحل", "grammar")) +
+        (curUnit && curUnit.status !== "done"
+          ? '<h2 class="section-title">مرحلتك الحالية</h2>' +
+            '<button type="button" class="detail-row" data-detail-dest="lesson/' + esc(curUnit.id) + '">' +
+            '<span class="detail-row-main"><strong>' + esc(curUnit.titleAr) +
+            '</strong><small>' + esc(partLabel(curUnit.part)) + " · " + curUnit.questionCount +
+            ' سؤال</small></span><span class="status-tag status-progress">الحالية ▶</span></button>'
+          : "");
     } else if (kind === "favorites" || kind === "known" || kind === "learning") {
       var words = DICT_WORDS.filter(function (w) {
         if (kind === "favorites") return state.favorites.indexOf(w.id) !== -1;
@@ -2475,8 +2487,9 @@
     });
   }
 
-  // ---- القواعد: دروس كتاب مستر خالد الباز بترتيب الكتاب (v1.9) ----
-  var PART_LABELS = { basics: "الأساسيات", skills: "مهارات", advanced: "متقدم" };
+  // ---- v2.4: القواعد مراحل متسلسلة ذي القاموس + Practise + ملاحق ----
+  var PART_LABELS = { basics: "الأساسيات", skills: "مهارات",
+    advanced: "متقدم", practice: "Practise — تدريب عام", appendix: "ملاحق مرجعية" };
   function partLabel(part) { return PART_LABELS[part] || "قواعد"; }
   var grammarFilter = { part: "all", query: "" };
   function lessonPagesLabel(l) {
@@ -2484,43 +2497,64 @@
     return l.pages[0] === l.pages[1] ? "صفحة " + l.pages[0] + " من الكتاب"
       : "من صفحة " + l.pages[0] + " لصفحة " + l.pages[1] + " في الكتاب";
   }
+  function grammarStateForUi() {
+    if (!isOwnerMode()) return state;
+    var copy = {};
+    Object.keys(state).forEach(function (k) { copy[k] = state[k]; });
+    var g = Core.sanitizeGrammarProgress(state.grammar);
+    g.adminUnlockThrough = 200;
+    copy.grammar = g;
+    return copy;
+  }
+  function grammarUnitById(id) {
+    var found = null;
+    Core.grammarUnits(DATA).forEach(function (u) { if (u.id === id) found = u; });
+    return found;
+  }
+  function grammarStatusMeta(st) {
+    if (st.status === "done") return { label: "خلصت ✓", cls: "done", icon: "✓" };
+    if (st.status === "current") return { label: "مرحلتك الحالية", cls: "current", icon: "▶" };
+    if (st.status === "open") return { label: "مفتوحة", cls: "open", icon: "○" };
+    return { label: "مقفولة 🔒", cls: "locked", icon: "🔒" };
+  }
   function renderGrammar() {
-    var doneCount = DATA.lessons.filter(function (l) {
-      return state.completed.indexOf(l.id) !== -1;
-    }).length;
-    var total = DATA.lessons.length;
-    var pct = total ? Math.round(doneCount * 100 / total) : 0;
-    var nextLesson = null;
-    DATA.lessons.forEach(function (l) {
-      if (!nextLesson && state.completed.indexOf(l.id) === -1) nextLesson = l;
-    });
+    var uiState = grammarStateForUi();
+    var states = Core.grammarStates(DATA, uiState);
+    var sum = Core.grammarSummary(DATA, uiState);
+    var totalQ = states.reduce(function (a, u) { return a + u.questionCount; }, 0);
+    var pct = sum.total ? Math.round(sum.doneCount * 100 / sum.total) : 0;
+    var cur = Core.currentGrammarUnit(DATA, uiState);
     var hero = $("#grammar-progress");
     if (hero) {
-      hero.innerHTML = '<div class="grammar-hero">' +
-        '<div class="grammar-hero-top"><div><div class="grammar-hero-title">تقدّمك في القواعد</div>' +
-        '<div class="grammar-hero-sub">خلّصت ' + doneCount + ' من ' + total + ' درس (' + pct + '٪)</div></div>' +
-        '<div class="grammar-hero-num">' + doneCount + '<span>/' + total + '</span></div></div>' +
-        '<div class="bar-track"><div class="bar-fill" data-w="' + pct + '"></div></div>' +
-        (nextLesson
+      hero.innerHTML = '<div class="grammar-hero grammar-hero-v24">' +
+        '<div class="grammar-ring" style="--pct:' + pct + '" aria-hidden="true">' +
+          '<span>' + pct + '٪</span></div>' +
+        '<div class="grammar-hero-main"><div class="grammar-hero-title">خريطة مراحل القواعد</div>' +
+        '<div class="grammar-hero-sub">خلّصت ' + sum.doneCount + ' من ' + sum.total +
+          ' مرحلة · ' + totalQ + ' سؤال من الكتاب · النجاح من ' + sum.passPercent +
+          '٪ بيفتح المرحلة اللي بعدها</div>' +
+        (cur && cur.status !== "done"
           ? '<button type="button" class="btn-primary btn-gold grammar-continue" data-grammar-next="' +
-            esc(nextLesson.id) + '">كمّل من درس ' + nextLesson.n + ': ' + esc(nextLesson.titleAr) + '</button>'
-          : '<div class="grammar-hero-done">خلّصت دروس الكتاب كلها، أحسنت! راجع أي درس من القائمة.</div>') +
-        '</div>';
-      animateBars(hero);
+            esc(cur.id) + '">كمّل مرحلتك: ' +
+            (cur.kind === "practice" ? "Practise — " : "درس " + cur.n + ": ") +
+            esc(cur.titleAr) + '</button>'
+          : '<div class="grammar-hero-done">خلّصت مراحل القواعد وPractise كلها، أحسنت! راجع أي مرحلة من الخريطة.</div>') +
+        '</div></div>';
       var nb = hero.querySelector("[data-grammar-next]");
       if (nb) nb.addEventListener("click", function () {
         location.hash = "lesson/" + nb.getAttribute("data-grammar-next");
       });
     }
-    var parts = [{ id: "all", label: "كل الدروس" },
-      { id: "basics", label: "الأساسيات" },
-      { id: "skills", label: "مهارات" },
-      { id: "advanced", label: "متقدم" }];
+    var parts = [{ id: "all", label: "الخريطة كلها" },
+      { id: "basics", label: "الأساسيات" }, { id: "skills", label: "مهارات" },
+      { id: "advanced", label: "متقدم" }, { id: "practice", label: "Practise" },
+      { id: "appendix", label: "الملاحق" }];
     var chipsEl = $("#grammar-part-chips");
     chipsEl.innerHTML = parts.map(function (pt) {
-      var c = pt.id === "all" ? total
-        : DATA.lessons.filter(function (l) { return l.part === pt.id; }).length;
-      return '<button class="chip' + (grammarFilter.part === pt.id ? " active" : "") +
+      var c = pt.id === "all" ? states.length
+        : pt.id === "appendix" ? (DATA.appendix || []).length
+        : states.filter(function (u) { return u.part === pt.id; }).length;
+      return '<button class="chip chip-' + pt.id + (grammarFilter.part === pt.id ? " active" : "") +
         '" data-part-chip="' + pt.id + '">' + esc(pt.label) + ' (' + c + ')</button>';
     }).join("");
     chipsEl.querySelectorAll("[data-part-chip]").forEach(function (b) {
@@ -2531,107 +2565,205 @@
     var searchEl = $("#grammar-search");
     if (searchEl && searchEl.value !== grammarFilter.query) searchEl.value = grammarFilter.query;
     var q = Core.normalizeAr(grammarFilter.query || "");
-    var lessons = DATA.lessons.filter(function (l) {
-      if (grammarFilter.part !== "all" && l.part !== grammarFilter.part) return false;
-      if (!q) return true;
-      return Core.normalizeAr(l.titleAr).indexOf(q) !== -1 ||
-        Core.normalizeAr(l.title).indexOf(q) !== -1 ||
-        String(l.n) === String(grammarFilter.query || "").trim();
-    });
     var list = $("#lesson-list");
-    if (!lessons.length) {
-      list.innerHTML = '<div class="empty-state"><div class="big">مفيش درس مطابق</div>جرّب كلمة تانية أو «كل الدروس».</div>';
+    if (grammarFilter.part === "appendix") {
+      renderGrammarAppendix(list, q);
       return;
     }
-    var html = "", lastPart = "";
-    lessons.forEach(function (l) {
-      if (grammarFilter.part === "all" && !q && l.part !== lastPart) {
-        lastPart = l.part;
-        html += '<h2 class="section-title">' + esc(partLabel(l.part)) + '</h2>';
-      }
-      var done = state.completed.indexOf(l.id) !== -1;
-      html += '<button class="lesson-card" data-lesson="' + esc(l.id) + '">' +
-        '<div class="lesson-top"><span class="lesson-num">' + l.n + '</span><div class="lesson-head">' +
-          '<div class="lesson-title-en">' + esc(l.title) + "</div>" +
-          '<div class="lesson-title-ar">' + esc(l.titleAr) + "</div>" +
-        "</div>" + (done ? '<span class="done-badge">مكتمل ✓</span>' : "") + "</div>" +
-        '<div class="word-meta"><span class="meta-tag">' + esc(partLabel(l.part)) + '</span>' +
-        '<span class="meta-tag">' + esc(lessonPagesLabel(l)) + '</span>' +
-        '<span class="meta-tag">تدريب ' + (l.quiz ? l.quiz.length : 0) + ' سؤال</span></div>' +
-        '<div class="lesson-hint">' + esc(l.explain || "") + '</div>' +
-      "</button>";
+    var units = states.filter(function (u) {
+      if (grammarFilter.part !== "all" && u.part !== grammarFilter.part) return false;
+      if (!q) return true;
+      return Core.normalizeAr(u.titleAr).indexOf(q) !== -1 ||
+        Core.normalizeAr(u.title).indexOf(q) !== -1 ||
+        String(u.n) === String(grammarFilter.query || "").trim() ||
+        String(u.pos) === String(grammarFilter.query || "").trim();
     });
+    if (!units.length) {
+      list.innerHTML = '<div class="empty-state"><div class="big">مفيش مرحلة مطابقة</div>جرّب كلمة تانية أو «الخريطة كلها».</div>';
+      return;
+    }
+    var html = '<div class="grammar-map">', lastPart = "";
+    units.forEach(function (u) {
+      if (grammarFilter.part === "all" && !q && u.part !== lastPart) {
+        lastPart = u.part;
+        html += '<h2 class="section-title grammar-part-title part-' + u.part + '">' +
+          esc(partLabel(u.part)) + '</h2>';
+      }
+      var meta = grammarStatusMeta(u);
+      html += '<button class="lesson-card grammar-stage stage-' + meta.cls + ' part-' + u.part +
+        '" data-lesson="' + esc(u.id) + '" aria-label="' +
+        esc((u.kind === "practice" ? "مرحلة Practise " : "درس " + u.n + " ") + u.titleAr + " — " + meta.label) + '">' +
+        '<span class="stage-node" aria-hidden="true">' +
+          (u.status === "done" ? "✓" : u.status === "locked" ? "🔒" : u.kind === "practice" ? "★" : u.n) +
+        '</span><span class="stage-main">' +
+        '<span class="lesson-top"><span class="lesson-head">' +
+          '<span class="lesson-title-en">' + esc(u.title) + '</span>' +
+          '<span class="lesson-title-ar">' +
+            (u.kind === "practice" ? "Practise · " : "درس " + u.n + " · ") + esc(u.titleAr) + '</span>' +
+        '</span><span class="stage-badge badge-' + meta.cls + '">' + meta.label + '</span></span>' +
+        '<span class="word-meta"><span class="meta-tag">' + esc(partLabel(u.part)) + '</span>' +
+        '<span class="meta-tag">' + esc(lessonPagesLabel(u)) + '</span>' +
+        '<span class="meta-tag">' + u.questionCount + ' سؤال</span>' +
+        (u.bestPercent ? '<span class="meta-tag">أفضل درجة ' + u.bestPercent + '٪</span>' : "") +
+        (u.attempts ? '<span class="meta-tag">محاولات ' + u.attempts + '</span>' : "") +
+        '</span>' +
+        (u.status === "locked" && u.lockReason
+          ? '<span class="stage-lock-reason">' + esc(u.lockReason) + '</span>' : "") +
+        '</span></button>';
+    });
+    html += "</div>";
+    if (grammarFilter.part === "all" && !q && (DATA.appendix || []).length) {
+      html += '<h2 class="section-title grammar-part-title part-appendix">ملاحق مرجعية (ص145–184)</h2>' +
+        '<div id="grammar-appendix-home"></div>';
+    }
     list.innerHTML = html;
     list.querySelectorAll("[data-lesson]").forEach(function (b) {
       b.addEventListener("click", function () { location.hash = "lesson/" + b.getAttribute("data-lesson"); });
     });
+    var apHome = $("#grammar-appendix-home");
+    if (apHome) renderGrammarAppendix(apHome, "");
     stagger(list);
   }
+  function renderGrammarAppendix(list, q) {
+    var sections = (DATA.appendix || []).filter(function (sec) {
+      if (!q) return true;
+      var hay = Core.normalizeAr((sec.title || "") + " " + (sec.titleAr || "") + " " +
+        (sec.lines || []).join(" ") + " " +
+        (sec.entries || []).map(function (e) { return (e.en || "") + " " + (e.ar || ""); }).join(" "));
+      return hay.indexOf(q) !== -1;
+    });
+    if (!sections.length) {
+      list.innerHTML = '<div class="empty-state"><div class="big">مفيش ملحق مطابق</div>جرّب كلمة تانية.</div>';
+      return;
+    }
+    list.innerHTML = '<div class="appendix-list">' + sections.map(function (sec) {
+      var entries = (sec.entries || []).filter(function (e) {
+        return !q || Core.normalizeAr((e.en || "") + " " + (e.ar || "")).indexOf(q) !== -1;
+      });
+      return '<details class="appendix-card"><summary>' +
+        '<span class="appendix-icon" aria-hidden="true">📚</span><span class="appendix-head">' +
+        '<strong>' + esc(sec.titleAr || sec.title) + '</strong>' +
+        '<small><span class="ltr">' + esc(sec.title || "") + '</span> · ' +
+        esc(lessonPagesLabel(sec)) + ' · ' + ((sec.entries || []).length + (sec.lines || []).length) + ' مدخل وشرح</small></span>' +
+        '<span class="appendix-chev" aria-hidden="true">‹</span></summary>' +
+        '<div class="appendix-body">' +
+        ((sec.lines || []).length ? '<ul class="lesson-lines">' + sec.lines.map(function (ln) {
+          return "<li>" + esc(ln) + "</li>"; }).join("") + "</ul>" : "") +
+        (entries.length ? '<div class="appendix-entries">' + entries.map(function (e) {
+          return '<div class="appendix-entry"><span class="en">' + esc(e.en || "") + '</span>' +
+            (e.ar ? '<span class="ar">' + esc(e.ar) + '</span>' : "") + '</div>';
+        }).join("") + '</div>' : "") +
+        ((sec.quiz || []).length ? '<p class="muted-note">فيه ' + sec.quiz.length +
+          ' سؤال تدريب في الملحق ده ضمن أسئلة مرحلته.</p>' : "") +
+        '</div></details>';
+    }).join("") + "</div>";
+  }
 
-  // ---- درس + تدريبه ----
-  var lessonQuiz = null; // {lesson, answers:[], checked:[]}
+  // ---- مرحلة قواعد/Practise + أسئلتها ----
+  var lessonQuiz = null;
   function lessonExampleHtml(e) {
     return '<div class="example-item"><div class="en">' + esc(e.en) + '</div>' +
       (e.ar ? '<div class="ar">' + esc(e.ar) + "</div>" : "") + "</div>";
   }
   function openLesson(id, fromRoute) {
-    var lesson = null, idx = -1;
-    DATA.lessons.forEach(function (l, i) { if (l.id === id) { lesson = l; idx = i; } });
-    if (!lesson) return false;
-    var quiz = lesson.quiz || [];
-    lessonQuiz = { lesson: lesson,
+    var uiState = grammarStateForUi();
+    var states = Core.grammarStates(DATA, uiState);
+    var st = null, idx = -1;
+    states.forEach(function (u, i) { if (u.id === id) { st = u; idx = i; } });
+    if (!st) return false;
+    var unit = grammarUnitById(id);
+    var lesson = null;
+    (DATA.lessons || []).forEach(function (l) { if (l.id === id) lesson = l; });
+    var practice = null;
+    (DATA.practice || []).forEach(function (pr) { if (pr.id === id) practice = pr; });
+    var quiz = unit.quiz || [];
+    lessonQuiz = { lesson: lesson || practice, unit: unit, stateInfo: st,
       answers: quiz.map(function () { return null; }),
-      checked: quiz.map(function () { return false; }) };
-    var done = state.completed.indexOf(lesson.id) !== -1;
-    var prev = idx > 0 ? DATA.lessons[idx - 1] : null;
-    var next = idx >= 0 && idx < DATA.lessons.length - 1 ? DATA.lessons[idx + 1] : null;
+      texts: quiz.map(function () { return ""; }),
+      revealed: quiz.map(function () { return false; }),
+      checked: quiz.map(function () { return false; }),
+      recorded: false };
+    var prev = idx > 0 ? states[idx - 1] : null;
+    var next = idx >= 0 && idx < states.length - 1 ? states[idx + 1] : null;
+    var meta = grammarStatusMeta(st);
+    if (!st.accessible) {
+      var cur = Core.currentGrammarUnit(DATA, uiState);
+      $("#lesson-detail").innerHTML =
+        '<div class="card grammar-locked-card anim-in"><div class="grammar-locked-icon" aria-hidden="true">🔒</div>' +
+        '<h2>' + esc(unit.titleAr) + '</h2><p class="ltr">' + esc(unit.title) + '</p>' +
+        '<p>' + esc(st.lockReason || "المرحلة دي لسه مقفولة.") + '</p>' +
+        (cur ? '<button class="btn-primary btn-gold" id="grammar-go-current">روح لمرحلتك الحالية: ' +
+          esc(cur.titleAr) + '</button>' : "") +
+        '<button class="btn-primary" id="grammar-back-map">رجوع لخريطة المراحل</button></div>';
+      var gc = $("#grammar-go-current");
+      if (gc && cur) gc.addEventListener("click", function () { location.hash = "lesson/" + cur.id; });
+      $("#grammar-back-map").addEventListener("click", function () { nav("grammar"); });
+      return true;
+    }
     var html =
-      '<div class="lesson-hero"><span class="lesson-num lesson-num-big">' + lesson.n + '</span><div>' +
-      '<div class="lesson-title-en" style="font-size:23px">' + esc(lesson.title) + "</div>" +
-      '<div class="lesson-title-ar" style="font-size:17px">' + esc(lesson.titleAr) + "</div></div></div>" +
-      '<div class="word-meta"><span class="meta-tag">' + esc(partLabel(lesson.part)) + '</span>' +
-      '<span class="meta-tag">' + esc(lessonPagesLabel(lesson)) + '</span>' +
-      (done ? '<span class="meta-tag">مكتمل ✓</span>' : "") + "</div>" +
-      '<h2 class="lesson-h">الشرح</h2><p>' + esc(lesson.explain || "") + "</p>";
-    if (lesson.formation && lesson.formation.length) {
-      html += '<h2 class="lesson-h">التكوين والقواعد</h2><div class="formation">' +
-        lesson.formation.map(function (f) { return "<div>" + esc(f) + "</div>"; }).join("") + "</div>";
-    }
-    if (lesson.signals && lesson.signals.length) {
-      html += '<h2 class="lesson-h">كلمات دالة</h2><div class="signal-row">' +
-        lesson.signals.map(function (sg) { return '<span class="signal-tag">' + esc(sg) + "</span>"; }).join("") + "</div>";
-    }
-    (lesson.sections || []).forEach(function (sec) {
-      html += '<div class="lesson-section"><h2 class="lesson-h">' + esc(sec.h || "") + "</h2>";
-      if (sec.lines && sec.lines.length) {
-        html += '<ul class="lesson-lines">' + sec.lines.map(function (ln) {
-          return "<li>" + esc(ln) + "</li>";
-        }).join("") + "</ul>";
+      '<div class="lesson-hero grammar-unit-hero part-' + st.part + '">' +
+      '<span class="lesson-num lesson-num-big">' + (st.kind === "practice" ? "★" : st.n) + '</span><div>' +
+      '<div class="lesson-title-en" style="font-size:23px">' + esc(unit.title) + "</div>" +
+      '<div class="lesson-title-ar" style="font-size:17px">' +
+        (st.kind === "practice" ? "مرحلة Practise · " : "درس " + st.n + " · ") + esc(unit.titleAr) + "</div></div>" +
+      '<span class="stage-badge badge-' + meta.cls + '">' + meta.label + '</span></div>' +
+      '<div class="word-meta"><span class="meta-tag">' + esc(partLabel(st.part)) + '</span>' +
+      '<span class="meta-tag">' + esc(lessonPagesLabel(unit)) + '</span>' +
+      '<span class="meta-tag">' + quiz.length + ' سؤال بترتيب الكتاب</span>' +
+      '<span class="meta-tag">النجاح من ' + Core.grammarPassPercent(state.grammar) + '٪</span>' +
+      (st.bestPercent ? '<span class="meta-tag">أفضل درجة ' + st.bestPercent + '٪</span>' : "") +
+      "</div>";
+    if (lesson) {
+      html += '<h2 class="lesson-h">الشرح</h2><p>' + esc(lesson.explain || "") + "</p>";
+      if (lesson.formation && lesson.formation.length) {
+        html += '<h2 class="lesson-h">التكوين والقواعد</h2><div class="formation">' +
+          lesson.formation.map(function (f) { return "<div>" + esc(f) + "</div>"; }).join("") + "</div>";
       }
-      (sec.examples || []).forEach(function (e) { html += lessonExampleHtml(e); });
-      html += "</div>";
-    });
-    if (lesson.examples && lesson.examples.length) {
-      html += '<h2 class="lesson-h">أمثلة من الكتاب</h2>' +
-        lesson.examples.map(lessonExampleHtml).join("");
-    }
-    if (lesson.mistake && lesson.mistake.wrong) {
-      html += '<h2 class="lesson-h">خطأ شائع</h2><div class="mistake-box">' +
-        '<div class="wrong">✗ ' + esc(lesson.mistake.wrong) + "</div>" +
-        '<div class="right">✓ ' + esc(lesson.mistake.right) + "</div>" +
-        '<div class="why">' + esc(lesson.mistake.why) + "</div></div>";
-    }
-    if (lesson.coverageNote) {
-      html += '<p class="muted-note">' + esc(lesson.coverageNote) + "</p>";
+      if (lesson.signals && lesson.signals.length) {
+        html += '<h2 class="lesson-h">كلمات دالة</h2><div class="signal-row">' +
+          lesson.signals.map(function (sg) { return '<span class="signal-tag">' + esc(sg) + "</span>"; }).join("") + "</div>";
+      }
+      (lesson.sections || []).forEach(function (sec) {
+        html += '<div class="lesson-section"><h2 class="lesson-h">' + esc(sec.h || "") + "</h2>";
+        if (sec.lines && sec.lines.length) {
+          html += '<ul class="lesson-lines">' + sec.lines.map(function (ln) {
+            return "<li>" + esc(ln) + "</li>";
+          }).join("") + "</ul>";
+        }
+        (sec.examples || []).forEach(function (e) { html += lessonExampleHtml(e); });
+        html += "</div>";
+      });
+      if (lesson.examples && lesson.examples.length) {
+        html += '<h2 class="lesson-h">أمثلة من الكتاب</h2>' +
+          lesson.examples.map(lessonExampleHtml).join("");
+      }
+      if (lesson.mistake && lesson.mistake.wrong) {
+        html += '<h2 class="lesson-h">خطأ شائع</h2><div class="mistake-box">' +
+          '<div class="wrong">✗ ' + esc(lesson.mistake.wrong) + "</div>" +
+          '<div class="right">✓ ' + esc(lesson.mistake.right) + "</div>" +
+          '<div class="why">' + esc(lesson.mistake.why) + "</div></div>";
+      }
+      if (lesson.coverageNote) html += '<p class="muted-note">' + esc(lesson.coverageNote) + "</p>";
+    } else if (practice) {
+      html += '<p class="practice-intro">' + esc(practice.explain ||
+        (practice.afterLesson ? "مرحلة تدريب على الأزمنة من الكتاب في مكانها بعد درس " + practice.afterLesson + "، بأسئلتها بترتيب الكتاب. حلّها كلها واجمع "
+          : "مرحلة تدريب عام من قسم Practise في آخر الكتاب، بأسئلتها بترتيب الكتاب. حلّها كلها واجمع ") +
+        Core.grammarPassPercent(state.grammar) + "٪ على الأقل عشان تفتح اللي بعدها.") + "</p>";
     }
     html += (quiz.length
-      ? '<h2 class="lesson-h">تدريبات الدرس — ' + quiz.length + ' سؤال بتصحيح وشرح</h2>'
-      : '<h2 class="lesson-h">تدريبات الدرس</h2><p class="muted-note">الدرس ده في الكتاب شرح وأمثلة بس، من غير تدريبات. اقرأه وعلّم عليه مكتمل.</p>') +
+      ? '<h2 class="lesson-h">أسئلة المرحلة — ' + quiz.length + ' سؤال بتصحيح وشرح</h2>' +
+        '<p class="muted-note">الإجابات مستنتجة وشرحها معاها، لأن الكتاب بلا مفتاح إجابات. الأسئلة المفتوحة بإجابة نموذجية وتقييم ذاتي صادق.</p>' +
+        '<div class="quiz-progress"><div class="bar-track"><div class="bar-fill" id="lesson-quiz-bar" data-w="0"></div></div>' +
+        '<span id="lesson-quiz-count">جاوبت 0 من ' + quiz.length + '</span></div>'
+      : '<h2 class="lesson-h">أسئلة المرحلة</h2><p class="muted-note">الدرس ده في الكتاب شرح وأمثلة بس، من غير تدريبات. اقرأه وعلّم عليه مكتمل عشان تفتح اللي بعده.</p>') +
       '<div id="lesson-quiz"></div>' +
       '<div id="lesson-complete"></div>' +
       '<div class="lesson-nav">' +
-      (prev ? '<button type="button" class="btn-ghost" data-lesson-nav="' + esc(prev.id) + '">→ درس ' + prev.n + ': ' + esc(prev.titleAr) + '</button>' : '<span></span>') +
-      (next ? '<button type="button" class="btn-ghost" data-lesson-nav="' + esc(next.id) + '">درس ' + next.n + ': ' + esc(next.titleAr) + ' ←</button>' : '<span></span>') +
+      (prev ? '<button type="button" class="btn-ghost" data-lesson-nav="' + esc(prev.id) + '">→ ' +
+        esc(prev.titleAr) + '</button>' : '<span></span>') +
+      (next ? '<button type="button" class="btn-ghost" data-lesson-nav="' + esc(next.id) + '"' +
+        (next.accessible ? "" : ' aria-disabled="true"') + '>' +
+        (next.accessible ? "" : "🔒 ") + esc(next.titleAr) + ' ←</button>' : '<span></span>') +
       "</div>";
     $("#lesson-detail").innerHTML = html;
     $("#lesson-detail").querySelectorAll("[data-lesson-nav]").forEach(function (b) {
@@ -2644,83 +2776,203 @@
       var cel = $("#lesson-complete");
       if (cel) {
         cel.innerHTML = '<div class="card" style="text-align:center">' +
-          (done ? "<p>الدرس ده متسجل مكتمل في تقدّمك.</p>"
-                : '<button class="btn-primary btn-gold" id="lesson-read-btn">قرأت الدرس — علّم عليه مكتمل</button>') +
-          '<button class="btn-primary" id="lesson-done-btn">رجوع لقائمة القواعد</button></div>';
+          (st.passed ? "<p>المرحلة دي متسجلة مكتملة في تقدّمك ✓</p>"
+                : '<button class="btn-primary btn-gold" id="lesson-read-btn">قرأت الدرس — علّم عليه مكتمل وافتح اللي بعده</button>') +
+          '<button class="btn-primary" id="lesson-done-btn">رجوع لخريطة المراحل</button></div>';
         $("#lesson-done-btn").addEventListener("click", function () { nav("grammar"); });
         var rb = $("#lesson-read-btn");
         if (rb) rb.addEventListener("click", function () {
-          if (state.completed.indexOf(lesson.id) === -1) {
-            state.completed.push(lesson.id); saveState();
-          }
-          openLesson(lesson.id, true);
+          completeGrammarUnit(unit, 0, 0, []);
+          openLesson(id, true);
         });
       }
     }
     return true;
   }
+  function grammarQuestionTypeLabel(q) {
+    return q.type === "fill" ? "أكمل الفراغ" : q.type === "correct" ? "صحّح الجملة" :
+      q.type === "open" ? "سؤال مفتوح — إجابة نموذجية" : "اختر الإجابة";
+  }
+  function grammarMistakeEntry(unit, q, yourText) {
+    var correct = q.type === "mcq" ? q.options[q.answer] : (q.model || (q.accept || [])[0] || "");
+    var options = q.type === "mcq" ? q.options : [correct, yourText || "إجابة مختلفة"];
+    if (options.length < 2 || options[0] === options[1]) options = [correct, "—"];
+    return { kind: "grammar", source: unit.title,
+      key: "grammar:" + unit.id + ":" + q.q + "|" + options.join("|"),
+      q: q.q, options: options,
+      answer: q.type === "mcq" ? q.answer : 0, why: q.why || "" };
+  }
+  function markGrammarAnswer(qi, ok, yourText) {
+    var q = lessonQuiz.unit.quiz[qi];
+    lessonQuiz.answers[qi] = ok ? 1 : 0;
+    lessonQuiz.checked[qi] = true;
+    var entry = grammarMistakeEntry(lessonQuiz.unit, q, yourText);
+    if (ok) state.mistakes = Core.removeMistake(state.mistakes, entry);
+    else state.mistakes = Core.addMistake(state.mistakes, entry,
+      q.type === "mcq" ? lessonQuiz.mcqPick[qi] : 1);
+    touchActivity(1);
+    renderLessonQuiz();
+  }
   function renderLessonQuiz() {
     var box = $("#lesson-quiz");
     if (!box || !lessonQuiz) return;
-    var lesson = lessonQuiz.lesson;
-    box.innerHTML = lesson.quiz.map(function (q, qi) {
-      var opts = q.options.map(function (opt, oi) {
-        var cls = "opt-btn opt-en";
-        if (lessonQuiz.checked[qi]) {
-          if (oi === q.answer) cls += " correct";
-          else if (lessonQuiz.answers[qi] === oi) cls += " wrong";
-        } else if (lessonQuiz.answers[qi] === oi) cls += " selected";
-        return '<button class="' + cls + '" data-q="' + qi + '" data-o="' + oi + '"' +
-          (lessonQuiz.checked[qi] ? " disabled" : "") +
-          '><span class="en">' + esc(opt) + "</span></button>";
-      }).join("");
-      var fb = "";
-      if (lessonQuiz.checked[qi]) {
-        var ok = lessonQuiz.answers[qi] === q.answer;
-        fb = '<div class="feedback ' + (ok ? "ok" : "no") + '">' +
-          (ok ? "إجابة صحيحة. " : "إجابة غير صحيحة. ") + esc(q.why) + "</div>";
+    if (!lessonQuiz.mcqPick) lessonQuiz.mcqPick = lessonQuiz.unit.quiz.map(function () { return null; });
+    var quiz = lessonQuiz.unit.quiz || [];
+    box.innerHTML = quiz.map(function (q, qi) {
+      var checked = lessonQuiz.checked[qi];
+      var ok = lessonQuiz.answers[qi] === 1;
+      var head = '<div class="quiz-card-head"><span class="quiz-num">' + (qi + 1) + '</span>' +
+        '<span class="meta-tag quiz-type-tag type-' + (q.type || "mcq") + '">' +
+        grammarQuestionTypeLabel(q) + '</span>' +
+        (q.sourceLabel ? '<span class="meta-tag">' + esc(q.sourceLabel) + '</span>' : "") +
+        (q.page ? '<span class="meta-tag">ص' + q.page + '</span>' : "") + '</div>';
+      var context = (q.context && (q.context.length > 70 || q.context.indexOf("\n") !== -1))
+        ? '<div class="quiz-context"><span class="en">' + esc(q.context) + '</span></div>' : "";
+      var body = "";
+      if (!q.type || q.type === "mcq") {
+        body = (q.options || []).map(function (opt, oi) {
+          var cls = "opt-btn opt-en";
+          if (checked) {
+            if (oi === q.answer) cls += " correct";
+            else if (lessonQuiz.mcqPick[qi] === oi) cls += " wrong";
+          } else if (lessonQuiz.mcqPick[qi] === oi) cls += " selected";
+          return '<button class="' + cls + '" data-q="' + qi + '" data-o="' + oi + '"' +
+            (checked ? " disabled" : "") + '><span class="en">' + esc(opt) + "</span></button>";
+        }).join("");
+      } else if (q.type === "fill" || q.type === "correct") {
+        body = '<label class="field-label" for="gq-input-' + qi + '">' +
+          (q.type === "fill" ? "اكتب إجابتك" : "اكتب الجملة بعد التصحيح") + '</label>' +
+          '<input id="gq-input-' + qi + '" class="grammar-answer-input" type="text" dir="auto" ' +
+          'autocomplete="off" value="' + esc(lessonQuiz.texts[qi] || "") + '"' +
+          (checked ? " disabled" : "") + ' placeholder="Your answer…">' +
+          (checked ? "" : '<button class="btn-primary btn-gold grammar-check-btn" data-check-text="' + qi + '">صحّح إجابتي</button>');
+      } else {
+        body = '<label class="field-label" for="gq-input-' + qi + '">اكتب إجابتك بنفسك الأول</label>' +
+          '<textarea id="gq-input-' + qi + '" class="grammar-answer-input grammar-answer-area" dir="auto" rows="4" ' +
+          (checked ? "disabled" : "") + ' placeholder="Write your answer…">' +
+          esc(lessonQuiz.texts[qi] || "") + '</textarea>';
+        if (!checked && !lessonQuiz.revealed[qi]) {
+          body += '<button class="btn-primary btn-gold grammar-check-btn" data-reveal-model="' + qi + '">شوف الإجابة النموذجية وقارن</button>';
+        }
+        if (lessonQuiz.revealed[qi] || checked) {
+          body += '<div class="model-answer"><strong>إجابة نموذجية:</strong><div class="en">' +
+            esc(q.model || "") + '</div></div>';
+          if (!checked) {
+            body += '<p class="muted-note">قيّم نفسك بصدق: إجابتك وصلت لمعنى النموذج؟</p>' +
+              '<div class="self-assess-row">' +
+              '<button class="btn-primary" data-self-ok="' + qi + '">أتقنتها ✓</button>' +
+              '<button class="btn-ghost" data-self-no="' + qi + '">لسه محتاجة شغل</button></div>';
+          }
+        }
       }
-      return '<div class="card"><p class="quiz-q"><span class="en">' + (qi + 1) + ". " + esc(q.q) + "</span></p>" + opts + fb + "</div>";
+      var fb = "";
+      if (checked) {
+        var correctText = (!q.type || q.type === "mcq") ? q.options[q.answer]
+          : (q.model || (q.accept || [])[0] || "");
+        fb = '<div class="feedback ' + (ok ? "ok" : "no") + '">' +
+          (ok ? "إجابة صحيحة. " : "إجابة غير صحيحة. الصح: " + esc(correctText) + " ") +
+          esc(q.why || "") + "</div>";
+      }
+      return '<div class="card quiz-card' + (checked ? (ok ? " quiz-ok" : " quiz-no") : "") + '">' +
+        head + context +
+        '<p class="quiz-q"><span class="en">' + esc(q.q) + "</span></p>" + body + fb + "</div>";
     }).join("");
     box.querySelectorAll(".opt-btn").forEach(function (b) {
       b.addEventListener("click", function () {
         var qi = +b.getAttribute("data-q"), oi = +b.getAttribute("data-o");
-        lessonQuiz.answers[qi] = oi;
-        lessonQuiz.checked[qi] = true;
-        var q = lessonQuiz.lesson.quiz[qi];
-        var entry = { kind: "grammar", source: lessonQuiz.lesson.title,
-          key: "grammar:" + lessonQuiz.lesson.id + ":" + q.q + "|" + q.options.join("|"),
-          q: q.q, options: q.options, answer: q.answer, why: q.why };
-        if (oi === q.answer) state.mistakes = Core.removeMistake(state.mistakes, entry);
-        else state.mistakes = Core.addMistake(state.mistakes, entry, oi);
-        touchActivity(1);
-        renderLessonQuiz();
-        maybeCompleteLesson();
+        lessonQuiz.mcqPick[qi] = oi;
+        markGrammarAnswer(qi, oi === lessonQuiz.unit.quiz[qi].answer,
+          lessonQuiz.unit.quiz[qi].options[oi]);
       });
     });
+    box.querySelectorAll("[data-check-text]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var qi = +b.getAttribute("data-check-text");
+        var input = $("#gq-input-" + qi);
+        var value = input ? input.value : "";
+        lessonQuiz.texts[qi] = value;
+        if (!value.trim()) { toast("اكتب إجابتك الأول."); return; }
+        markGrammarAnswer(qi, Core.checkTextAnswer(lessonQuiz.unit.quiz[qi], value), value);
+      });
+    });
+    box.querySelectorAll("[data-reveal-model]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var qi = +b.getAttribute("data-reveal-model");
+        var input = $("#gq-input-" + qi);
+        lessonQuiz.texts[qi] = input ? input.value : "";
+        lessonQuiz.revealed[qi] = true;
+        renderLessonQuiz();
+      });
+    });
+    box.querySelectorAll("[data-self-ok],[data-self-no]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var qi = +(b.getAttribute("data-self-ok") || b.getAttribute("data-self-no"));
+        markGrammarAnswer(qi, b.hasAttribute("data-self-ok"), lessonQuiz.texts[qi]);
+      });
+    });
+    var answered = lessonQuiz.checked.filter(Boolean).length;
+    var bar = $("#lesson-quiz-bar"), count = $("#lesson-quiz-count");
+    if (bar) bar.style.width = (quiz.length ? Math.round(answered * 100 / quiz.length) : 0) + "%";
+    if (count) count.textContent = "جاوبت " + answered + " من " + quiz.length;
     maybeCompleteLesson();
+  }
+  function completeGrammarUnit(unit, score, total, wrongDetails) {
+    var passPercent = Core.grammarPassPercent(state.grammar);
+    state.grammar = Core.recordGrammarAttempt(state.grammar, {
+      unit: unit.id, kind: unit.kind, title: unit.titleAr || unit.title,
+      score: score, total: total, passPercent: passPercent,
+      at: Date.now(), wrongDetails: wrongDetails || [] });
+    var percent = total > 0 ? Math.round(score * 100 / total) : 100;
+    var passed = percent >= passPercent;
+    if (passed && state.completed.indexOf(unit.id) === -1) state.completed.push(unit.id);
+    saveState();
+    syncProfileToCloud();
+    renderStudentCards();
+    return { passed: passed, percent: percent, passPercent: passPercent };
   }
   function maybeCompleteLesson() {
     var el = $("#lesson-complete");
     if (!el || !lessonQuiz) return;
-    var allChecked = lessonQuiz.checked.length && lessonQuiz.checked.every(Boolean);
+    var quiz = lessonQuiz.unit.quiz || [];
+    var allChecked = quiz.length && lessonQuiz.checked.every(Boolean);
     if (!allChecked) { el.innerHTML = ""; return; }
-    var lesson = lessonQuiz.lesson;
-    var score = lesson.quiz.filter(function (q, i) { return lessonQuiz.answers[i] === q.answer; }).length;
-    if (state.completed.indexOf(lesson.id) === -1) {
-      state.completed.push(lesson.id);
-      saveState();
-    }
-    var idx = DATA.lessons.indexOf(lesson);
-    var next = idx >= 0 && idx < DATA.lessons.length - 1 ? DATA.lessons[idx + 1] : null;
-    el.innerHTML = '<div class="card" style="text-align:center">' +
-      '<div class="score-num" style="font-size:34px">' + score + '<span class="of"> / ' + lesson.quiz.length + '</span></div>' +
-      "<p>خلّصت تدريبات الدرس، والدرس اتسجّل مكتمل في تقدّمك. الغلطات اتحفظت في بنك أخطائي بشرحها.</p>" +
-      (next ? '<button class="btn-primary btn-gold" id="lesson-next-btn">الدرس اللي بعده: ' + esc(next.titleAr) + '</button>' : "") +
-      '<button class="btn-primary" id="lesson-done-btn">رجوع لقائمة القواعد</button></div>';
+    var unit = lessonQuiz.unit;
+    var score = lessonQuiz.answers.filter(function (a) { return a === 1; }).length;
+    var result;
+    if (!lessonQuiz.recorded) {
+      lessonQuiz.recorded = true;
+      var wrongDetails = quiz.map(function (q, i) {
+        if (lessonQuiz.answers[i] === 1) return null;
+        return { q: q.q,
+          your: (!q.type || q.type === "mcq")
+            ? (q.options[lessonQuiz.mcqPick[i]] || "") : (lessonQuiz.texts[i] || ""),
+          correct: (!q.type || q.type === "mcq") ? q.options[q.answer]
+            : (q.model || (q.accept || [])[0] || ""),
+          why: q.why || "", word: "" };
+      }).filter(Boolean);
+      result = completeGrammarUnit(unit, score, quiz.length, wrongDetails);
+      lessonQuiz.result = result;
+    } else result = lessonQuiz.result;
+    var states = Core.grammarStates(DATA, grammarStateForUi());
+    var idx = -1;
+    states.forEach(function (u, i) { if (u.id === unit.id) idx = i; });
+    var next = idx >= 0 && idx < states.length - 1 ? states[idx + 1] : null;
+    el.innerHTML = '<div class="card grammar-result-card ' + (result.passed ? "passed" : "failed") + '">' +
+      '<div class="grammar-result-icon" aria-hidden="true">' + (result.passed ? "🏆" : "💪") + '</div>' +
+      '<div class="score-num" style="font-size:34px">' + score + '<span class="of"> / ' + quiz.length +
+      '</span></div><div class="grammar-result-pct">' + result.percent + '٪</div>' +
+      (result.passed
+        ? "<p>أحسنت! نجحت من " + result.passPercent + "٪ والمرحلة اللي بعدها اتفتحت. الغلطات اتحفظت في بنك أخطائي بشرحها.</p>"
+        : "<p>لسه ما وصلتش لحد النجاح " + result.passPercent + "٪، فالمرحلة اللي بعدها لسه مقفولة. راجع الغلطات بشرحها وجرّب تاني — No Pain No Gain.</p>") +
+      (result.passed && next
+        ? '<button class="btn-primary btn-gold" id="lesson-next-btn">المرحلة اللي بعدها: ' + esc(next.titleAr) + '</button>' : "") +
+      (!result.passed ? '<button class="btn-primary btn-gold" id="lesson-retry-btn">جرّب المرحلة تاني</button>' : "") +
+      '<button class="btn-primary" id="lesson-done-btn">رجوع لخريطة المراحل</button></div>';
     $("#lesson-done-btn").addEventListener("click", function () { nav("grammar"); });
     var nb = $("#lesson-next-btn");
     if (nb && next) nb.addEventListener("click", function () { location.hash = "lesson/" + next.id; });
+    var rb = $("#lesson-retry-btn");
+    if (rb) rb.addEventListener("click", function () { openLesson(unit.id, true); });
   }
 
   // ---- القاموس: كلمات متنوعة من محطات كتاب المستر المستوردة ----
@@ -5786,6 +6038,12 @@
         (student.wordsKnown || 0) + " من " + (student.wordsTotal || 0) + ")") +
       ownerDetailItem("دروس مكتملة", (student.lessonsDone || 0) + " من " +
         (student.lessonsTotal || 0)) +
+      ownerDetailItem("مرحلة القواعد الحالية", student.grammarCurrent || 1) +
+      ownerDetailItem("مراحل قواعد خلّصها", (student.grammarDoneCount || 0) + " من " +
+        (student.grammarTotal || 0)) +
+      ownerDetailItem("محاولات قواعد", student.grammarAttemptsCount || 0) +
+      ownerDetailItem("آخر درجة قواعد", student.grammarAttemptsCount
+        ? (student.grammarLastPercent || 0) + "٪" : "—") +
       ownerDetailItem("هدف اليوم", (student.todayActivity || 0) + " من " +
         (student.dailyGoal || 0) + " نشاط") +
       ownerDetailItem("في بنك أخطائي", student.mistakesCount || 0) +
@@ -5833,6 +6091,28 @@
               "</td><td>" + esc(fmtDateTime(d.passedAt)) + "</td></tr>";
           }).join("") + "</tbody></table></div>"
         : "<p>لسه ما خلّصش أي محطة بنجاح.</p>") +
+
+      '<h3 class="owner-h">محاولات مراحل القواعد</h3>' +
+      ((student.grammarAttempts || []).length
+        ? '<div class="owner-table-wrap"><table class="owner-table"><thead><tr>' +
+          "<th>المرحلة</th><th>الدرجة</th><th>النتيجة</th><th>التاريخ</th>" +
+          "</tr></thead><tbody>" +
+          (student.grammarAttempts || []).slice().reverse().map(function (a) {
+            return "<tr><td>" + esc(a.title || a.unit) + "</td><td>" +
+              (a.score || 0) + " من " + (a.total || 0) + " (" + (a.percent || 0) +
+              "٪)</td><td>" + (a.passed ? "ناجح ✓" : "راسب") +
+              ((a.wrongDetails || []).length
+                ? '<details class="attempt-wrong"><summary>الغلطات بشرحها (' +
+                  a.wrongDetails.length + ")</summary>" +
+                  a.wrongDetails.map(function (d) {
+                    return '<div class="review-item"><div class="q">' + esc(d.q) +
+                      '</div><div class="yours">إجابته: ' + esc(d.your || "من غير إجابة") +
+                      '</div><div class="right">الصح: ' + esc(d.correct) + "</div>" +
+                      (d.why ? '<div class="why">' + esc(d.why) + "</div>" : "") + "</div>";
+                  }).join("") + "</details>" : "") +
+              "</td><td>" + esc(fmtDateTime(a.at)) + "</td></tr>";
+          }).join("") + "</tbody></table></div>"
+        : "<p>لسه ما حلّش مراحل قواعد.</p>") +
 
       '<h3 class="owner-h">كل امتحانات المرحلة اللي فاتت</h3>' +
       (student.examAttempts
@@ -5882,6 +6162,21 @@
       '<div class="owner-actions">' +
       '<button class="btn-primary btn-gold" id="owner-station-save">حفظ تحكم المحطات</button>' +
       '<button class="btn-danger-outline" id="owner-station-reset">تصفير تقدم المحطات</button></div>' +
+
+      '<h3 class="owner-h">تحكم مراحل القواعد</h3>' +
+      (student.grammarAdminUnlock
+        ? "<p>مفتوح له لحد مرحلة القواعد رقم " + student.grammarAdminUnlock + " في التسلسل من المالك.</p>" : "") +
+      (student.grammarPassPercent
+        ? "<p>حد نجاح قواعد خاص: " + student.grammarPassPercent + "٪.</p>" : "") +
+      '<label class="field-label" for="owner-grammar-unlock">فتح مراحل قواعد لحد رقم في التسلسل (83 درسًا ثم Practise)</label>' +
+      '<input id="owner-grammar-unlock" type="number" min="0" max="200" value="' +
+      (student.grammarAdminUnlock || 0) + '">' +
+      '<label class="field-label" for="owner-grammar-pass">حد نجاح قواعد خاص ٪ (0 = الافتراضي 70)</label>' +
+      '<input id="owner-grammar-pass" type="number" min="0" max="100" value="' +
+      (student.grammarPassPercent || 0) + '">' +
+      '<div class="owner-actions">' +
+      '<button class="btn-primary btn-gold" id="owner-grammar-save">حفظ تحكم القواعد</button>' +
+      '<button class="btn-danger-outline" id="owner-grammar-reset">تصفير تقدم القواعد</button></div>' +
 
       '<h3 class="owner-h">تعديل بيانات الطالب</h3>' +
       '<label class="field-label" for="owner-edit-name">الاسم ثلاثيًا</label>' +
@@ -5935,6 +6230,12 @@
     });
     $("#owner-station-reset").addEventListener("click", function () {
       ownerResetStationProgress(student);
+    });
+    $("#owner-grammar-save").addEventListener("click", function () {
+      ownerSaveGrammarAdmin(student);
+    });
+    $("#owner-grammar-reset").addEventListener("click", function () {
+      ownerResetGrammarProgress(student);
     });
     $("#owner-edit-save").addEventListener("click", function () {
       ownerSaveStudentEdit(student);
@@ -5996,6 +6297,43 @@
       return ownerAfterStudentMutation(
         "اتصفّر تقدم محطات " + (student.fullName || "الطالب") + ".", student.uid);
     }).catch(function () { toast("معرفناش نصفّر تقدم المحطات. جرّب تاني."); });
+    });
+  }
+  function ownerSaveGrammarAdmin(student) {
+    var unlock = Math.max(0, Math.min(200,
+      Math.floor(+$("#owner-grammar-unlock").value || 0)));
+    var pass = Math.max(0, Math.min(100,
+      Math.floor(+$("#owner-grammar-pass").value || 0)));
+    ownerPatchStudent(student.uid, {
+      grammarAdminUnlock: ownerIntField(unlock),
+      grammarPassPercent: ownerIntField(pass)
+    }).then(function () {
+      return ownerAfterStudentMutation(
+        "اتحفظ تحكم قواعد " + (student.fullName || "الطالب") +
+        "، وهيتطبق أول ما يفتح التطبيق.", student.uid);
+    }).catch(function () { toast("معرفناش نحفظ تحكم القواعد. جرّب تاني."); });
+  }
+  function ownerResetGrammarProgress(student) {
+    openConfirm({
+      title: "تصفير تقدم القواعد؟",
+      text: "تصفير تقدم قواعد " + (student.fullName || "الطالب") +
+        "؟ هيمسح محاولات مراحل القواعد ويرجع للدرس الأول أول ما يفتح التطبيق.",
+      confirmLabel: "أيوه، صفّر التقدم"
+    }).then(function (ok) {
+      if (!ok) return;
+      ownerPatchStudent(student.uid, {
+        grammarResetAt: { timestampValue: new Date().toISOString() },
+        grammarAdminUnlock: ownerIntField(0),
+        grammarCurrent: ownerIntField(1),
+        grammarDoneCount: ownerIntField(0),
+        grammarAttemptsCount: ownerIntField(0),
+        grammarLastPercent: ownerIntField(0),
+        grammarDone: { arrayValue: { values: [] } },
+        grammarAttempts: { arrayValue: { values: [] } }
+      }).then(function () {
+        return ownerAfterStudentMutation(
+          "اتصفّر تقدم قواعد " + (student.fullName || "الطالب") + ".", student.uid);
+      }).catch(function () { toast("معرفناش نصفّر تقدم القواعد. جرّب تاني."); });
     });
   }
   function ownerSaveStudentEdit(student) {
