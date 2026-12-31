@@ -3046,7 +3046,7 @@
         Notification.permission === "granted") {
       try {
         new Notification("KONOZ | كنوز", {
-          body: "معاد مذاكرتك جه. مع مستر خالد الباز.. العلم كنز"
+          body: "معاد مذاكرتك جه. No Pain No Gain — مع مستر خالد الباز"
         });
       } catch (e) { /* تجاهل */ }
     }
@@ -6578,7 +6578,7 @@
     if (gradeNote) gradeNote.textContent = STAGE_LOCK_NOTE;
     renderProgress($("#account-progress"));
     renderReviewSummary("account");
-    var v = "2.1";
+    var v = "2.2";
     if (window.KonozAndroid && typeof window.KonozAndroid.getVersionName === "function") {
       try { v = window.KonozAndroid.getVersionName() || v; } catch (e) { /* الافتراضي */ }
     }
@@ -6828,7 +6828,7 @@
   });
 
   // ---- التحديث داخل التطبيق (أندرويد عبر الجسر، آيفون PWA عبر Service Worker) ----
-  var CURRENT_VERSION_CODE = 22;
+  var CURRENT_VERSION_CODE = 23;
   var updateInfo = null;      // {version, versionCode, notes, sha256}
   var updateState = "none";   // none | available | downloading | ready | pwa
   function seenUpdateVc() {

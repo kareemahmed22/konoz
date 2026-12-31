@@ -2594,3 +2594,24 @@ html[data-theme="dark"] .sidebar-link.active .side-icon{color:var(--navy-deep)}
   .home-search input::placeholder{font-size:14px}
   .search-box input::placeholder,.search-wrap input::placeholder{font-size:14.5px}
 }
+
+/* ---------- v2.2: شعار No Pain No Gain بارز في كل الواجهات ---------- */
+.brand-slogan{color:var(--gold-soft);font-weight:800;letter-spacing:.6px;
+  text-transform:uppercase}
+@media (max-width:430px){
+  /* الشعار يفضل ظاهر على كل عروض الموبايل (كان بيختفي قبل 2.2) */
+  .brand-slogan{display:block;font-size:10px;letter-spacing:.4px}
+}
+.sidebar .brand-slogan{color:var(--gold-deep)}
+html[data-theme="dark"] .sidebar .brand-slogan{color:var(--gold-soft)}
+.hero-slogan{display:inline-block;margin-top:9px;padding:4px 15px 5px;
+  border-radius:999px;background:linear-gradient(180deg,#F2D98C,var(--gold) 65%,#B98A35);
+  color:var(--navy-deep);font-weight:900;font-style:italic;font-size:13.5px;
+  letter-spacing:1.1px;text-transform:uppercase;
+  box-shadow:0 6px 16px -6px rgba(201,164,76,.8)}
+.register-sub{display:flex;flex-direction:column;align-items:center;gap:2px}
+.register-slogan-main{font-size:21px;font-weight:900;font-style:italic;
+  letter-spacing:1.2px;text-transform:uppercase;color:var(--gold-deep)}
+html[data-theme="dark"] .register-slogan-main{color:var(--gold-soft)}
+.register-teacher{font-size:14px;font-weight:700;color:var(--muted)}
+

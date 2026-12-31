@@ -506,7 +506,7 @@ var KonozCore = (function () {
   }
   var SHARE_URL = "https://kareemahmed22.github.io/konoz/";
   function shareAppText() {
-    return "تطبيق كنوز مع مستر خالد الباز.. العلم كنز 📚\n" +
+    return "تطبيق كنوز مع مستر خالد الباز — No Pain No Gain 📚\n" +
       "قاموس المستر 100 محطة وامتحانات وواجبات ومتابعة تقدمك في مكان واحد.\n" +
       "نزّله من هنا (أندرويد وآيفون): " + SHARE_URL;
   }
