@@ -2629,6 +2629,29 @@ var KonozCore = (function () {
     return out.sort(function (a, b) { return b.at - a.at; }).slice(0, 100);
   }
 
+  // ---- v2.0: سحب السايدبار بالإصبع (منطق نقي قابل للاختبار) ----
+  // السايدبار على اليمين (RTL): الفتح سحب لليسار (dx سالب)، والقفل
+  // سحب لليمين (dx موجب). progress: 0 مقفول تمامًا .. 1 مفتوح تمامًا.
+  function sidebarDragProgress(startProgress, dx, width) {
+    var w = Math.max(1, +width || 1);
+    var p = (+startProgress || 0) - (+dx || 0) / w;
+    return Math.max(0, Math.min(1, p));
+  }
+  // قرار الإفلات: سرعة واضحة تحسم (فتح لليسار/قفل لليمين)، وإلا
+  // الأقرب: عدّى النص يفتح، أقل من النص يقفل. velocity px/ms بنفس
+  // إشارة dx (سالب = بيتحرك لليسار = اتجاه الفتح).
+  function sidebarDragDecision(progress, velocity) {
+    var v = +velocity || 0;
+    if (v <= -0.35) return true;
+    if (v >= 0.35) return false;
+    return (+progress || 0) >= 0.5;
+  }
+  // اتجاه السحبة أفقي فعلًا؟ (عشان ما نعطّلش التمرير العمودي)
+  function sidebarDragIsHorizontal(dx, dy) {
+    return Math.abs(+dx || 0) > 10 &&
+      Math.abs(+dx || 0) > Math.abs(+dy || 0) * 1.4;
+  }
+
   return {
     normalizeAr: normalizeAr, searchWords: searchWords, filterWords: filterWords,
     parseUpdate: parseUpdate, updateDecision: updateDecision, hashMatches: hashMatches,
@@ -2738,7 +2761,10 @@ var KonozCore = (function () {
     examAnnouncement: examAnnouncement,
     buildStudentNotifications: buildStudentNotifications,
     teacherExamsForStage: teacherExamsForStage,
-    homeSearch: homeSearch, normalizeAr: normalizeAr
+    homeSearch: homeSearch, normalizeAr: normalizeAr,
+    sidebarDragProgress: sidebarDragProgress,
+    sidebarDragDecision: sidebarDragDecision,
+    sidebarDragIsHorizontal: sidebarDragIsHorizontal
   };
 })();
 if (typeof module !== "undefined" && module.exports) { module.exports = KonozCore; }

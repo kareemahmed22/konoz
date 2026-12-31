@@ -39,25 +39,26 @@
   rebuildDictionary();
   var STAGE_LOCK_NOTE = "مرحلتك مقفولة بعد التسجيل، وتغييرها من المالك/المستر من الداشبورد بس.";
 
+  // v2.0: أيقونات SVG موحدة duotone كحلي/دهبي (تعبئة خفيفة + خط واضح)
   var ICONS = {
-    home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>',
-    grammar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>',
-    dictionary: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg>',
-    exams: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3.5h6"/><path d="m9 14 2 2 4-4.5"/></svg>',
-    dashboard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
-    account: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-3.6 4.5-5.5 8-5.5s6.5 1.9 8 5.5"/></svg>',
-    stations: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="19" r="2.4"/><circle cx="12" cy="12" r="2.4"/><circle cx="19" cy="5" r="2.4"/><path d="M6.8 17.2 10.2 13.8M13.8 10.2l3.4-3.4"/></svg>',
-    flashcards: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="15" rx="2"/><path d="M8 6V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-3"/></svg>',
-    mistakes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></svg>',
-    homework: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
-    progress: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>',
-    update: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>',
-    about: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".6" fill="currentColor"/></svg>',
-    speaker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.5 9.5 0 0 1 0 13"/></svg>',
-    star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9l-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z"/></svg>',
-    bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg>',
-    share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>',
-    starFill: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9l-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z"/></svg>'
+    home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" opacity=".30" stroke="none" d="M4 11.5 12 4l8 7.5V20a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 20z"/><path d="M3 10.8 12 3l9 7.8"/><path d="M5.5 9.8V20a1.5 1.5 0 0 0 1.5 1.5h10A1.5 1.5 0 0 0 18.5 20V9.8"/><path fill="currentColor" stroke="none" d="M10 21.5v-5a2 2 0 0 1 4 0v5z"/></svg>',
+    grammar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" opacity=".30" stroke="none" d="M6 3h13a1 1 0 0 1 1 1v17H7a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1z"/><path d="M6 3h13a1 1 0 0 1 1 1v17H7a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1z"/><path d="M5 19a2 2 0 0 1 2-2h13"/><path fill="currentColor" stroke="none" d="M14.5 3h3.4v6.2l-1.7-1.4-1.7 1.4z"/><path d="M8.5 8h3.5M8.5 11.5h5"/></svg>',
+    dictionary: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" opacity=".30" stroke="none" d="M12 6.5C10.5 4.8 8.2 4 5 4H3v14h2c3.2 0 5.5.8 7 2.5 1.5-1.7 3.8-2.5 7-2.5h2V4h-2c-3.2 0-5.5.8-7 2.5z"/><path d="M12 6.5C10.5 4.8 8.2 4 5 4H3v14h2c3.2 0 5.5.8 7 2.5 1.5-1.7 3.8-2.5 7-2.5h2V4h-2c-3.2 0-5.5.8-7 2.5z"/><path d="M12 6.5v14"/><path d="M6.5 8.5c1.5 0 2.7.3 3.7 1M17.5 8.5c-1.5 0-2.7.3-3.7 1"/></svg>',
+    exams: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" opacity=".30" stroke="none" d="M7 4h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><rect x="5" y="4" width="14" height="18" rx="2"/><rect x="9" y="2.5" width="6" height="3.6" rx="1.4" fill="currentColor" stroke="none"/><path d="m8.8 14.2 2.2 2.2 4.2-4.6" stroke-width="2.3"/><path d="M8.8 18.6h6.4"/></svg>',
+    dashboard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="9.5" rx="1.8" fill="currentColor" opacity=".32" stroke="none"/><rect x="3" y="3" width="7.5" height="9.5" rx="1.8"/><rect x="13.5" y="3" width="7.5" height="5.5" rx="1.8"/><rect x="13.5" y="11.5" width="7.5" height="9.5" rx="1.8" fill="currentColor" opacity=".32" stroke="none"/><rect x="13.5" y="11.5" width="7.5" height="9.5" rx="1.8"/><rect x="3" y="15.5" width="7.5" height="5.5" rx="1.8"/></svg>',
+    account: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="currentColor" opacity=".32" stroke="none"/><circle cx="12" cy="8" r="4"/><path fill="currentColor" opacity=".32" stroke="none" d="M4 21.5c1.6-3.8 4.6-5.8 8-5.8s6.4 2 8 5.8z"/><path d="M4 21.5c1.6-3.8 4.6-5.8 8-5.8s6.4 2 8 5.8"/></svg>',
+    stations: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 17.5 10 14M14 10l3.5-3.5" stroke-dasharray="1.5 2.6" stroke-width="2.2"/><circle cx="5" cy="19" r="2.7" fill="currentColor" opacity=".35" stroke="none"/><circle cx="5" cy="19" r="2.7"/><circle cx="12" cy="12" r="2.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="2.7"/><circle cx="19" cy="5" r="2.7" fill="currentColor" opacity=".35" stroke="none"/><circle cx="19" cy="5" r="2.7"/></svg>',
+    flashcards: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7.5" y="3" width="13" height="15" rx="2.2" fill="currentColor" opacity=".30" stroke="none"/><rect x="7.5" y="3" width="13" height="15" rx="2.2"/><rect x="3.5" y="6.5" width="13" height="15" rx="2.2" fill="currentColor" opacity=".14" stroke="none"/><rect x="3.5" y="6.5" width="13" height="15" rx="2.2"/><path d="M7 11h6M7 14.5h4"/></svg>',
+    mistakes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="currentColor" opacity=".22" stroke="none"/><circle cx="12" cy="12" r="9"/><path d="m9.2 9.2 5.6 5.6M14.8 9.2l-5.6 5.6" stroke-width="2.2"/></svg>',
+    homework: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" opacity=".30" stroke="none" d="M6 3h9l4 4v14H6z"/><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path fill="currentColor" stroke="none" d="m15.8 20.6-5.2-5.2 1.8-1.8 5.2 5.2-1.1 2.9z" opacity=".85"/><path d="M8.5 9.5h4M8.5 13h3"/></svg>',
+    progress: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" opacity=".35" stroke="none" d="M5.5 20v-6h3v6zM10.5 20V6h3v14zM15.5 20v-9h3v9z"/><path d="M4 20.5h17"/><path d="M5.5 20v-6h3v6M10.5 20V6h3v14M15.5 20v-9h3v9"/><path d="m5 11 5-4 4 2.5L19 5"/></svg>',
+    update: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"/><path d="M20.8 3.2v5.6h-5.6"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/></svg>',
+    about: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="currentColor" opacity=".20" stroke="none"/><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r="1.3" fill="currentColor" stroke="none"/></svg>',
+    speaker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" opacity=".4" stroke="none" d="M11 5 6.5 9H3.5v6h3L11 19z"/><path d="M11 5 6.5 9H3.5v6h3L11 19z"/><path d="M15 9a4.4 4.4 0 0 1 0 6"/><path d="M17.8 6.2a8.4 8.4 0 0 1 0 11.6"/></svg>',
+    star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" opacity=".28" stroke="none" d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9l-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z"/><path d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9l-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z"/></svg>',
+    bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" opacity=".28" stroke="none" d="M18 8a6 6 0 1 0-12 0c0 6-2.6 7.6-2.6 7.6h17.2S18 14 18 8z"/><path d="M18 8a6 6 0 1 0-12 0c0 6-2.6 7.6-2.6 7.6h17.2S18 14 18 8z"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/><circle cx="12" cy="4.6" r="1.1" fill="currentColor" stroke="none"/></svg>',
+    share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3" fill="currentColor" opacity=".32" stroke="none"/><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3" fill="currentColor" stroke="none"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3" fill="currentColor" opacity=".32" stroke="none"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>',
+    starFill: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9l-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z"/></svg>'
   };
 
   function $(sel) { return document.querySelector(sel); }
@@ -382,6 +383,15 @@
       if (exBadge) { exBadge.hidden = !examUnread; exBadge.textContent = examUnread; }
       var exHome = $("#home-exams-badge");
       if (exHome) { exHome.hidden = !examUnread; exHome.textContent = examUnread; }
+      // v2.0: عدّادات/بادجات الشريط السفلي (تظهر بس لما فيه رقم يستاهل)
+      setSideCount("#nav-count-stations",
+        sum.doneCount ? sum.doneCount + "/100" : "");
+      setSideCount("#nav-count-grammar",
+        lessonsDone ? lessonsDone + "/" + DATA.lessons.length : "");
+      setSideCount("#home-grammar-count",
+        lessonsDone + "/" + DATA.lessons.length);
+      var navEx = $("#nav-badge-exams");
+      if (navEx) { navEx.hidden = !examUnread; navEx.textContent = examUnread; }
     } catch (e) { /* العدّادات تحسين شكلي، ما توقّفش البطاقة */ }
   }
 
@@ -408,29 +418,127 @@
     if ($("#register-gate").hidden) document.body.classList.remove("gate-open");
   }
 
-  // ---- v0.3: السايدبار ----
+  // ---- السايدبار: فتح/قفل + سحب بالإصبع (v2.0) ----
+  // السايدبار على اليمين: الفتح بالسحب من حافة الشاشة اليمين لليسار،
+  // والقفل بسحب القائمة/الخلفية لليمين. بيتبع صوبعك، والتعتيم متناسب،
+  // والإفلات بيحسم بالسرعة أو عدّى النص. السحب العمودي ما بيتعطّلش:
+  // ما بنمسكش الحركة إلا لو أفقية بوضوح (touch-action: pan-y في CSS).
   var sidebarOpen = false;
-  function openSidebar() {
-    sidebarOpen = true;
-    renderStudentCards();
-    var sb = $("#sidebar"), bd = $("#sidebar-backdrop");
-    bd.hidden = false;
-    // إطار واحد عشان الأنيميشن يشتغل من الحالة المقفولة.
-    requestAnimationFrame(function () {
-      sb.classList.add("open"); bd.classList.add("open");
-      sb.setAttribute("aria-hidden", "false");
-    });
+  var sidebarProgress = 0; // 0 مقفول .. 1 مفتوح
+  var sidebarDrag = null;
+  var sidebarSuppressClickUntil = 0;
+  function markSidebarActive() {
     $all(".sidebar-link[data-side-nav]").forEach(function (b) {
       b.classList.toggle("active", b.getAttribute("data-side-nav") === currentView);
     });
   }
-  function closeSidebar() {
-    if (!sidebarOpen) return;
-    sidebarOpen = false;
+  function renderSidebarProgress(p) {
+    sidebarProgress = Math.max(0, Math.min(1, p));
     var sb = $("#sidebar"), bd = $("#sidebar-backdrop");
-    sb.classList.remove("open"); bd.classList.remove("open");
-    sb.setAttribute("aria-hidden", "true");
-    setTimeout(function () { if (!sidebarOpen) bd.hidden = true; }, 300);
+    sb.style.transform = "translateX(" + ((1 - sidebarProgress) * 106) + "%)";
+    sb.style.visibility = sidebarProgress > 0 ? "visible" : "hidden";
+    bd.hidden = sidebarProgress <= 0;
+    bd.style.opacity = String(sidebarProgress);
+  }
+  function settleSidebar(open) {
+    var sb = $("#sidebar"), bd = $("#sidebar-backdrop");
+    var wasVisible = sidebarProgress > 0 || sb.classList.contains("open");
+    sidebarOpen = open;
+    sidebarProgress = open ? 1 : 0;
+    sb.classList.remove("dragging"); bd.classList.remove("dragging");
+    if (open) { renderStudentCards(); markSidebarActive(); bd.hidden = false; }
+    function apply() {
+      sb.classList.toggle("open", open); bd.classList.toggle("open", open);
+      sb.style.transform = ""; sb.style.visibility = ""; bd.style.opacity = "";
+      sb.setAttribute("aria-hidden", open ? "false" : "true");
+      var menu = $("#menu-btn");
+      if (menu) menu.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    // من مقفول تمامًا: إطار واحد عشان الأنيميشن يبدأ من الحالة المقفولة.
+    // من سحبة جزئية: طبّق فورًا فيتحرك من مكان صوبعك.
+    if (open && !wasVisible) requestAnimationFrame(apply); else apply();
+    if (!open) setTimeout(function () {
+      if (!sidebarOpen && sidebarProgress === 0) bd.hidden = true;
+    }, 360);
+  }
+  function openSidebar() { settleSidebar(true); }
+  function closeSidebar() {
+    if (!sidebarOpen && sidebarProgress === 0) return;
+    settleSidebar(false);
+  }
+  window.KonozSidebarState = function () {
+    return { open: sidebarOpen, progress: sidebarProgress };
+  };
+  function sidebarOverlayBusy() {
+    return !$("#register-gate").hidden || !$("#blocked-overlay").hidden ||
+      !$("#modal-backdrop").hidden || !$("#notif-panel").hidden;
+  }
+  function initSidebarDrag() {
+    var sb = $("#sidebar"), bd = $("#sidebar-backdrop"), edge = $("#sidebar-edge");
+    if (!sb || !bd || !edge || !window.PointerEvent) return;
+    function width() { return sb.getBoundingClientRect().width || 320; }
+    function start(e, fromEdge) {
+      if (sidebarDrag || (e.pointerType === "mouse" && e.button !== 0)) return;
+      if (sidebarOverlayBusy()) return;
+      if (fromEdge && sidebarOpen) return;
+      if (!fromEdge && !sidebarOpen && sidebarProgress === 0) return;
+      sidebarDrag = { id: e.pointerId, fromEdge: fromEdge, locked: false,
+        startX: e.clientX, startY: e.clientY,
+        startProgress: sidebarProgress, moved: false,
+        points: [{ x: e.clientX, t: e.timeStamp || Date.now() }] };
+    }
+    function move(e) {
+      var d = sidebarDrag;
+      if (!d || e.pointerId !== d.id) return;
+      var dx = e.clientX - d.startX, dy = e.clientY - d.startY;
+      if (!d.locked) {
+        if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) {
+          sidebarDrag = null; return; // تمرير عمودي: سيبه في حاله
+        }
+        if (!Core.sidebarDragIsHorizontal(dx, dy)) return;
+        // اتجاه غلط من الحافة (سحب لبره) ما يفتحش حاجة
+        if (d.fromEdge && dx > 0) { sidebarDrag = null; return; }
+        d.locked = true; d.moved = true;
+        sb.classList.add("dragging"); bd.classList.add("dragging");
+        if (d.fromEdge) { renderStudentCards(); markSidebarActive(); }
+        try { e.target.setPointerCapture(e.pointerId); } catch (err) {}
+      }
+      if (e.cancelable) e.preventDefault();
+      d.points.push({ x: e.clientX, t: e.timeStamp || Date.now() });
+      if (d.points.length > 12) d.points.shift();
+      renderSidebarProgress(
+        Core.sidebarDragProgress(d.startProgress, dx, width()));
+    }
+    function end(e, cancelled) {
+      var d = sidebarDrag;
+      if (!d || e.pointerId !== d.id) return;
+      sidebarDrag = null;
+      if (!d.locked) return; // دوسة عادية: الكليك يمشي زي ما هو
+      sidebarSuppressClickUntil = Date.now() + 350;
+      var now = e.timeStamp || Date.now(), v = 0, pts = d.points;
+      for (var i = pts.length - 1; i >= 0; i--) {
+        if (now - pts[i].t >= 60 || i === 0) {
+          v = (e.clientX - pts[i].x) / Math.max(1, now - pts[i].t);
+          break;
+        }
+      }
+      settleSidebar(cancelled ? sidebarOpen
+        : Core.sidebarDragDecision(sidebarProgress, v));
+    }
+    [[edge, true], [sb, false], [bd, false]].forEach(function (pair) {
+      var el = pair[0], fromEdge = pair[1];
+      el.addEventListener("pointerdown", function (e) { start(e, fromEdge); });
+      el.addEventListener("pointermove", move);
+      el.addEventListener("pointerup", function (e) { end(e, false); });
+      el.addEventListener("pointercancel", function (e) { end(e, true); });
+    });
+    // دوسة بعد سحبة ما تنفّذش رابط/قفل بالغلط
+    document.addEventListener("click", function (e) {
+      if (Date.now() < sidebarSuppressClickUntil &&
+          (sb.contains(e.target) || bd.contains(e.target))) {
+        e.preventDefault(); e.stopPropagation();
+      }
+    }, true);
   }
   // زرار الرجوع في أندرويد: يقفل السايدبار الأول، وبوابة التسجيل ما تتعداش.
   window.KonozHandleBack = function () {
@@ -1523,12 +1631,14 @@
   var VIEWS = ["home", "grammar", "lesson", "dictionary", "exams", "account",
                "flashcards", "mistakes", "homework", "homework-run", "progress",
                "stations", "station", "station-exam", "owner", "detail"];
-  var NAV_OF = { home: "home", grammar: "dictionary", lesson: "dictionary",
-                 dictionary: "dictionary", exams: "exams", account: "account",
+  // v2.0: الشريط السفلي رئيسية/محطات/قاموس/قواعد/امتحانات، وحسابي فوق
+  // وفي السايدبار (بلا حالة نشطة سفلية). الدرس تبع القواعد.
+  var NAV_OF = { home: "home", grammar: "grammar", lesson: "grammar",
+                 dictionary: "dictionary", exams: "exams", account: "",
                  flashcards: "dictionary", mistakes: "exams",
-                 homework: "exams", "homework-run": "exams", progress: "account",
+                 homework: "exams", "homework-run": "exams", progress: "",
                  stations: "stations", station: "stations",
-                 "station-exam": "stations", owner: "account", detail: "home" };
+                 "station-exam": "stations", owner: "", detail: "home" };
   var currentView = "home";
 
   function show(view) {
@@ -6468,7 +6578,7 @@
     if (gradeNote) gradeNote.textContent = STAGE_LOCK_NOTE;
     renderProgress($("#account-progress"));
     renderReviewSummary("account");
-    var v = "1.6";
+    var v = "2.0";
     if (window.KonozAndroid && typeof window.KonozAndroid.getVersionName === "function") {
       try { v = window.KonozAndroid.getVersionName() || v; } catch (e) { /* الافتراضي */ }
     }
@@ -6591,6 +6701,11 @@
     nav("owner");
   });
   $("#menu-btn").addEventListener("click", openSidebar);
+  initSidebarDrag();
+  var topAccount = $("#top-account");
+  if (topAccount) topAccount.addEventListener("click", function () {
+    nav(isOwnerMode() ? "owner" : "account");
+  });
   $("#sidebar-close").addEventListener("click", closeSidebar);
   $("#sidebar-backdrop").addEventListener("click", closeSidebar);
   $all(".sidebar-link[data-side-nav]").forEach(function (b) {
@@ -6713,7 +6828,7 @@
   });
 
   // ---- التحديث داخل التطبيق (أندرويد عبر الجسر، آيفون PWA عبر Service Worker) ----
-  var CURRENT_VERSION_CODE = 20;
+  var CURRENT_VERSION_CODE = 21;
   var updateInfo = null;      // {version, versionCode, notes, sha256}
   var updateState = "none";   // none | available | downloading | ready | pwa
   function seenUpdateVc() {

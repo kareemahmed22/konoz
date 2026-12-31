@@ -38,6 +38,9 @@
     <button type="button" class="header-icon-btn" id="top-share" aria-label="مشاركة التطبيق">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>
     </button>
+    <button type="button" class="header-icon-btn" id="top-account" aria-label="حسابي">
+      <span class="header-account-icon" data-icon="account" aria-hidden="true"></span>
+    </button>
   </div>
 </header>
 
@@ -47,6 +50,7 @@
 </div>
 
 <!-- القائمة الجانبية -->
+<div id="sidebar-edge" class="sidebar-edge" aria-hidden="true"></div>
 <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
 <aside id="sidebar" class="sidebar" aria-label="القائمة الجانبية" aria-hidden="true">
   <div class="sidebar-head">
@@ -59,19 +63,20 @@
   </div>
   <button type="button" class="student-card" id="sidebar-student" aria-label="افتح حسابي"></button>
   <nav class="sidebar-nav" aria-label="روابط القائمة">
-    <button class="sidebar-link" data-side-nav="home"><span class="side-icon" data-icon="home"></span><span class="side-label">الرئيسية</span><span class="side-chev" aria-hidden="true">‹</span></button>
-    <button class="sidebar-link owner-only" id="sidebar-owner" data-side-nav="owner" hidden><span class="side-icon" data-icon="dashboard"></span><span class="side-label">داشبورد المالك</span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <button class="sidebar-link" data-side-nav="home"><span class="side-icon" data-icon="home"></span><span class="side-main"><span class="side-label">الرئيسية</span><span class="side-sub">محطتك وكلمة اليوم وتقدّمك</span></span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <button class="sidebar-link owner-only" id="sidebar-owner" data-side-nav="owner" hidden><span class="side-icon" data-icon="dashboard"></span><span class="side-main"><span class="side-label">داشبورد المالك</span><span class="side-sub">الطلاب والامتحانات والتحكم</span></span><span class="side-chev" aria-hidden="true">‹</span></button>
     <div class="side-group-title">ذاكر</div>
-    <button class="sidebar-link" data-side-nav="stations"><span class="side-icon" data-icon="stations"></span><span class="side-label">محطات كنوز</span><span class="side-count" id="side-count-stations" hidden></span><span class="side-chev" aria-hidden="true">‹</span></button>
-    <button class="sidebar-link" data-side-nav="grammar"><span class="side-icon" data-icon="grammar"></span><span class="side-label">القواعد</span><span class="side-count" id="side-count-grammar" hidden></span><span class="side-chev" aria-hidden="true">‹</span></button>
-    <button class="sidebar-link" data-side-nav="dictionary"><span class="side-icon" data-icon="dictionary"></span><span class="side-label">القاموس</span><span class="side-count" id="side-count-dictionary" hidden></span><span class="side-chev" aria-hidden="true">‹</span></button>
-    <button class="sidebar-link" data-side-nav="flashcards"><span class="side-icon" data-icon="flashcards"></span><span class="side-label">الفلاش كاردز</span><span class="side-count" id="side-count-flash" hidden></span><span class="side-chev" aria-hidden="true">‹</span></button>
-    <div class="side-group-title">تابع تقدّمك</div>
-    <button class="sidebar-link" data-side-nav="mistakes"><span class="side-icon" data-icon="mistakes"></span><span class="side-label">أخطائي</span><span class="count-badge side-badge" id="sidebar-mistakes-count" hidden>0</span><span class="side-chev" aria-hidden="true">‹</span></button>
-    <button class="sidebar-link" data-side-nav="exams"><span class="side-icon" data-icon="exams"></span><span class="side-label">الامتحانات</span><span class="count-badge side-badge" id="side-count-exams" hidden>0</span><span class="side-chev" aria-hidden="true">‹</span></button>
-    <button class="sidebar-link" data-side-nav="homework"><span class="side-icon" data-icon="homework"></span><span class="side-label">واجباتي</span><span class="count-badge side-badge" id="sidebar-homework-count" hidden>0</span><span class="side-chev" aria-hidden="true">‹</span></button>
-    <button class="sidebar-link" data-side-nav="progress"><span class="side-icon" data-icon="progress"></span><span class="side-label">تقدّمي</span><span class="side-count" id="side-count-progress" hidden></span><span class="side-chev" aria-hidden="true">‹</span></button>
-    <button class="sidebar-link" data-side-nav="account"><span class="side-icon" data-icon="account"></span><span class="side-label">حسابي</span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <button class="sidebar-link" data-side-nav="stations"><span class="side-icon" data-icon="stations"></span><span class="side-main"><span class="side-label">محطات كنوز</span><span class="side-sub">قاموس المستر محطة محطة</span></span><span class="side-count" id="side-count-stations" hidden></span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <button class="sidebar-link" data-side-nav="grammar"><span class="side-icon" data-icon="grammar"></span><span class="side-main"><span class="side-label">القواعد</span><span class="side-sub">83 درسًا من كتاب المستر</span></span><span class="side-count" id="side-count-grammar" hidden></span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <button class="sidebar-link" data-side-nav="dictionary"><span class="side-icon" data-icon="dictionary"></span><span class="side-main"><span class="side-label">القاموس</span><span class="side-sub">ابحث واسمع النطق البشري</span></span><span class="side-count" id="side-count-dictionary" hidden></span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <button class="sidebar-link" data-side-nav="flashcards"><span class="side-icon" data-icon="flashcards"></span><span class="side-main"><span class="side-label">الفلاش كاردز</span><span class="side-sub">راجع كلماتك بسرعة</span></span><span class="side-count" id="side-count-flash" hidden></span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <div class="side-group-title">امتحن وتابع</div>
+    <button class="sidebar-link" data-side-nav="exams"><span class="side-icon" data-icon="exams"></span><span class="side-main"><span class="side-label">امتحانات المستر</span><span class="side-sub">المنشورة لمرحلتك ونتائجك</span></span><span class="count-badge side-badge" id="side-count-exams" hidden>0</span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <button class="sidebar-link" data-side-nav="homework"><span class="side-icon" data-icon="homework"></span><span class="side-main"><span class="side-label">واجباتي</span><span class="side-sub">واجبات مرحلتك</span></span><span class="count-badge side-badge" id="sidebar-homework-count" hidden>0</span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <button class="sidebar-link" data-side-nav="mistakes"><span class="side-icon" data-icon="mistakes"></span><span class="side-main"><span class="side-label">أخطائي</span><span class="side-sub">راجع غلطاتك بشرحها</span></span><span class="count-badge side-badge" id="sidebar-mistakes-count" hidden>0</span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <button class="sidebar-link" data-side-nav="progress"><span class="side-icon" data-icon="progress"></span><span class="side-main"><span class="side-label">تقدّمي</span><span class="side-sub">تقريرك وسلسلة مذاكرتك</span></span><span class="side-count" id="side-count-progress" hidden></span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <div class="side-group-title">حسابي</div>
+    <button class="sidebar-link" data-side-nav="account"><span class="side-icon" data-icon="account"></span><span class="side-main"><span class="side-label">حسابي</span><span class="side-sub">بياناتك وكود الطالب</span></span><span class="side-chev" aria-hidden="true">‹</span></button>
   </nav>
   <div class="sidebar-section">
     <div class="sidebar-section-title">المظهر</div>
@@ -82,10 +87,10 @@
     </div>
   </div>
   <div class="sidebar-actions">
-    <button class="sidebar-link" id="sidebar-update"><span class="side-icon" data-icon="update"></span><span class="side-label">فحص التحديث</span><span class="side-chev" aria-hidden="true">‹</span></button>
-    <button class="sidebar-link" id="sidebar-about"><span class="side-icon" data-icon="about"></span><span class="side-label">عن التطبيق ومصادر النطق</span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <button class="sidebar-link" id="sidebar-update"><span class="side-icon" data-icon="update"></span><span class="side-main"><span class="side-label">فحص التحديث</span><span class="side-sub">أحدث نسخة على نفس اللينك</span></span><span class="side-chev" aria-hidden="true">‹</span></button>
+    <button class="sidebar-link" id="sidebar-about"><span class="side-icon" data-icon="about"></span><span class="side-main"><span class="side-label">عن التطبيق ومصادر النطق</span><span class="side-sub">مصادر التسجيلات البشرية</span></span><span class="side-chev" aria-hidden="true">‹</span></button>
   </div>
-  <p class="sidebar-foot">القاموس ومحطاته والقواعد من كتب مستر خالد الباز، والواجبات لسه محتوى عينة موسوم.</p>
+  <p class="sidebar-foot">اسحب القائمة بصوبعك عشان تقفلها، واسحب من حافة الشاشة عشان تفتحها.<br>القاموس ومحطاته والقواعد من كتب مستر خالد الباز، والواجبات لسه محتوى عينة موسوم.</p>
 </aside>
 
 <!-- بوابة تسجيل الطالب: صفحتين (1: متابعة Google، 2: الاسم العربي
@@ -210,6 +215,11 @@
         <span class="quick-label">المحطات <span class="side-count quick-count" id="home-stations-count" hidden></span></span>
         <span class="quick-sub">قاموس المستر محطة محطة</span>
       </button>
+      <button class="quick-card" data-nav="grammar">
+        <span class="quick-icon" data-icon="grammar"></span>
+        <span class="quick-label">القواعد <span class="side-count quick-count" id="home-grammar-count" hidden></span></span>
+        <span class="quick-sub">83 درسًا من كتاب المستر</span>
+      </button>
       <button class="quick-card" data-nav="exams">
         <span class="quick-icon" data-icon="exams"></span>
         <span class="quick-label">امتحانات المستر <span class="count-badge" id="home-exams-badge" hidden>0</span></span>
@@ -227,11 +237,11 @@
 
     <div class="review-grid">
       <button class="review-card" id="home-flash">
-        <span class="review-label">فلاش كاردز</span>
+        <span class="review-icon" data-icon="flashcards"></span><span class="review-label">فلاش كاردز</span>
         <span class="review-sub" id="home-flash-sub">راجع كلمات قاموس المحطات: أعرفها / لسه بحفظها</span>
       </button>
       <button class="review-card" id="home-mistakes">
-        <span class="review-label">بنك أخطائي <span class="count-badge" id="home-mistakes-count" hidden>0</span></span>
+        <span class="review-icon" data-icon="mistakes"></span><span class="review-label">بنك أخطائي <span class="count-badge" id="home-mistakes-count" hidden>0</span></span>
         <span class="review-sub" id="home-mistakes-sub">أسئلة غلطت فيها، راجعها لحد ما تحلها صح</span>
       </button>
     </div>
@@ -422,7 +432,7 @@
       <h2 class="card-title">عن مستر خالد الباز</h2>
       <p>مدرس اللغة الإنجليزية لطلاب الثانوي والإعدادي. تطبيق «كنوز» بيجمع القاموس والقواعد والتدريب في مكان واحد: مع مستر خالد الباز.. العلم كنز.</p>
       <p class="muted-note">القاموس ومحطاته الـ100 ودروس القواعد من كتب مستر خالد الباز، والواجبات لسه محتوى عينة موسوم لحد ما توصل واجباته الحقيقية.</p>
-      <p class="version-line">KONOZ | كنوز — النسخة <span id="app-version">1.9</span></p>
+      <p class="version-line">KONOZ | كنوز — النسخة <span id="app-version">2.0</span></p>
     </div>
     <div class="card">
       <h2 class="card-title" id="audio-sources">مصادر النطق البشري</h2>
@@ -438,11 +448,11 @@
 </main>
 
 <nav class="bottom-nav" aria-label="التنقل الرئيسي">
-  <button class="nav-btn" data-nav="home"><span class="nav-icon" data-icon="home"></span><span>الرئيسية</span></button>
-  <button class="nav-btn" data-nav="stations"><span class="nav-icon" data-icon="stations"></span><span>المحطات</span></button>
-  <button class="nav-btn" data-nav="dictionary"><span class="nav-icon" data-icon="dictionary"></span><span>القاموس</span></button>
-  <button class="nav-btn" data-nav="exams"><span class="nav-icon" data-icon="exams"></span><span>الامتحانات</span></button>
-  <button class="nav-btn" data-nav="account"><span class="nav-icon" data-icon="account"></span><span>حسابي</span></button>
+  <button class="nav-btn" data-nav="home"><span class="nav-icon" data-icon="home"></span><span class="nav-label">الرئيسية</span></button>
+  <button class="nav-btn" data-nav="stations"><span class="nav-icon" data-icon="stations"></span><span class="nav-badge nav-count" id="nav-count-stations" hidden></span><span class="nav-label">المحطات</span></button>
+  <button class="nav-btn" data-nav="dictionary"><span class="nav-icon" data-icon="dictionary"></span><span class="nav-label">القاموس</span></button>
+  <button class="nav-btn" data-nav="grammar"><span class="nav-icon" data-icon="grammar"></span><span class="nav-badge nav-count" id="nav-count-grammar" hidden></span><span class="nav-label">القواعد</span></button>
+  <button class="nav-btn" data-nav="exams"><span class="nav-icon" data-icon="exams"></span><span class="nav-badge nav-alert" id="nav-badge-exams" hidden>0</span><span class="nav-label">الامتحانات</span></button>
 </nav>
 
 <!-- لوحة إشعارات الطالب -->
