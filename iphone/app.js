@@ -485,6 +485,7 @@
     if (d2) d2.classList.toggle("active", step >= 2);
     var card = document.querySelector(".register-card");
     if (card) {
+      card.setAttribute("data-step", String(step));
       card.classList.remove("step-enter");
       void card.offsetWidth;
       card.classList.add("step-enter");
@@ -527,6 +528,11 @@
   function registerError(msg) {
     var el = $("#register-error");
     el.textContent = msg || ""; el.hidden = !msg;
+    // الرسالة فوق زرار الإتمام؛ لو الشاشة قصيرة نزّلها بهدوء قدام عينه.
+    if (msg && el.scrollIntoView) {
+      try { el.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+      catch (e) { /* تجاهل */ }
+    }
   }
   function renderRegisterStages() {
     var box = $("#register-stages");
@@ -548,7 +554,7 @@
     if (note) {
       note.textContent = registerStageLocked
         ? "مرحلتك المسجلة: " + gradeLabel(registerStage) + ". " + STAGE_LOCK_NOTE
-        : "مرحلتك هتتقفل بعد التسجيل، وتغييرها من المالك/المستر بس.";
+        : "هتتقفل بعد التسجيل، وتغييرها من المالك/المستر بس.";
     }
   }
   function showRegisterGate(prefill) {
@@ -6491,6 +6497,21 @@
   });
   $("#register-google").addEventListener("click", startGoogleSignIn);
   $("#register-name").addEventListener("input", updateNameHint);
+  // v1.8: لو الكيبورد صغّر الشاشة، الحقل اللي بتكتب فيه يفضل باين
+  // بتمرير ناعم (من غير شريط جانبي) بدل ما يتغطى.
+  ["#register-name", "#register-email", "#register-governorate",
+   "#register-city"].forEach(function (sel) {
+    var field = $(sel);
+    if (!field) return;
+    field.addEventListener("focus", function () {
+      var gate = $("#register-gate");
+      if (!gate || gate.scrollHeight <= gate.clientHeight) return;
+      setTimeout(function () {
+        try { field.scrollIntoView({ block: "center", behavior: "smooth" }); }
+        catch (e) { /* تجاهل */ }
+      }, 250);
+    });
+  });
   var registerBack = $("#register-back");
   if (registerBack) registerBack.addEventListener("click", function () {
     registerError("");
@@ -6573,7 +6594,7 @@
   });
 
   // ---- التحديث داخل التطبيق (أندرويد عبر الجسر، آيفون PWA عبر Service Worker) ----
-  var CURRENT_VERSION_CODE = 18;
+  var CURRENT_VERSION_CODE = 19;
   var updateInfo = null;      // {version, versionCode, notes, sha256}
   var updateState = "none";   // none | available | downloading | ready | pwa
   function seenUpdateVc() {
