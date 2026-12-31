@@ -1669,7 +1669,7 @@
       "</div></div>" +
       '<div class="detail-tabs" role="tablist" aria-label="أقسام صفحة الطالب">' +
       [["data", "بيانات"], ["scores", "الدرجات"], ["homework", "الواجبات"],
-       ["progress", "تقدم المحطات"], ["admin", "تحكم المدير"]]
+       ["progress", "المحطات والقواعد"], ["admin", "تحكم المدير"]]
         .map(function (t) {
           return '<button type="button" role="tab" class="detail-tab' +
             (studentDetailTab === t[0] ? " active" : "") +
@@ -1689,6 +1689,10 @@
       detailItem("إتقان الكلمات", (s.masteryPercent || 0) + "٪ (" +
         (s.wordsKnown || 0) + " من " + (s.wordsTotal || 0) + ")") +
       detailItem("دروس مكتملة", (s.lessonsDone || 0) + " من " + (s.lessonsTotal || 0)) +
+      detailItem("مرحلة القواعد الحالية", s.grammarCurrent || 1) +
+      detailItem("مراحل قواعد خلّصها", (s.grammarDoneCount || 0) + " من " + (s.grammarTotal || 0)) +
+      detailItem("محاولات قواعد", s.grammarAttemptsCount || 0) +
+      detailItem("آخر درجة قواعد", s.grammarAttemptsCount ? (s.grammarLastPercent || 0) + "٪" : "—") +
       detailItem("سلسلة المذاكرة", (s.streakDays || 0) + " يوم") +
       detailItem("هدف اليوم", (s.todayActivity || 0) + " من " + (s.dailyGoal || 0) + " نشاط") +
       detailItem("في بنك أخطائي", s.mistakesCount || 0) +
@@ -1741,6 +1745,29 @@
       '<div class="actions">' +
       '<button class="btn btn-gold" id="station-admin-save">حفظ تحكم المحطات</button>' +
       '<button class="btn btn-danger" id="station-reset">تصفير تقدم المحطات</button>' +
+      "</div>" +
+      "<h3>مراحل القواعد وPractise</h3>" +
+      "<p>المرحلة الحالية في التسلسل: <strong>" + (s.grammarCurrent || 1) +
+      "</strong> · خلّص: <strong>" + (s.grammarDoneCount || 0) + " من " +
+      (s.grammarTotal || 0) + " مرحلة</strong> · محاولات: <strong>" +
+      (s.grammarAttemptsCount || 0) + "</strong>" +
+      (s.grammarAttemptsCount
+        ? " · آخر محاولة: " + (s.grammarLastPercent || 0) + "٪" : "") +
+      (s.grammarAdminUnlock
+        ? " · مفتوح له لحد مرحلة " + s.grammarAdminUnlock + " من المدير" : "") +
+      (s.grammarPassPercent
+        ? " · حد نجاحه الخاص: " + s.grammarPassPercent + "٪" : "") + "</p>" +
+      grammarAttemptsHtml(s) +
+      '<div class="station-admin-grid">' +
+      '<div><label class="field-label" for="grammar-unlock">فتح مراحل قواعد لحد رقم في التسلسل (83 درسًا ثم Practise)</label>' +
+      '<input id="grammar-unlock" type="number" min="0" max="200" value="' +
+      (s.grammarAdminUnlock || 0) + '"></div>' +
+      '<div><label class="field-label" for="grammar-pass">حد نجاح قواعد خاص ٪ (0 = الافتراضي 70)</label>' +
+      '<input id="grammar-pass" type="number" min="0" max="100" value="' +
+      (s.grammarPassPercent || 0) + '"></div></div>' +
+      '<div class="actions">' +
+      '<button class="btn btn-gold" id="grammar-admin-save">حفظ تحكم القواعد</button>' +
+      '<button class="btn btn-danger" id="grammar-reset">تصفير تقدم القواعد</button>' +
       "</div></div>" +
 
       '<div class="detail-panel" data-detail-panel="homework"' +
@@ -1809,6 +1836,12 @@
     });
     $("#station-reset").addEventListener("click", function () {
       resetStationProgress(s);
+    });
+    $("#grammar-admin-save").addEventListener("click", function () {
+      saveGrammarAdmin(s);
+    });
+    $("#grammar-reset").addEventListener("click", function () {
+      resetGrammarProgress(s);
     });
     $("#edit-save").addEventListener("click", function () { saveEdit(s); });
     $("#block-toggle").addEventListener("click", function () { toggleBlock(s); });
@@ -1898,6 +1931,65 @@
     });
   }
 
+  function grammarAttemptsHtml(s) {
+    var list = Array.isArray(s.grammarAttempts)
+      ? s.grammarAttempts.slice().reverse() : [];
+    if (!list.length) return "<p>لسه ما حلّش مراحل قواعد.</p>";
+    return '<div class="table-wrap"><table class="mini-table"><thead><tr>' +
+      "<th>المرحلة</th><th>الدرجة</th><th>النتيجة</th><th>التاريخ</th>" +
+      "</tr></thead><tbody>" + list.slice(0, 30).map(function (a) {
+        return "<tr><td>" + esc(a.title || a.unit) + "</td><td>" +
+          (a.score || 0) + " من " + (a.total || 0) + " (" + (a.percent || 0) +
+          "٪)</td><td>" + (a.passed ? "ناجح ✓" : "راسب") +
+          ((a.wrongDetails || []).length
+            ? '<details class="attempt-wrong"><summary>الغلطات بشرحها (' +
+              a.wrongDetails.length + ")</summary>" +
+              a.wrongDetails.map(function (d) {
+                return '<div class="review-item"><div class="q">' + esc(d.q) +
+                  '</div><div class="yours">إجابته: ' + esc(d.your || "من غير إجابة") +
+                  '</div><div class="right">الصح: ' + esc(d.correct) + "</div>" +
+                  (d.why ? '<div class="why">' + esc(d.why) + "</div>" : "") + "</div>";
+              }).join("") + "</details>" : "") +
+          "</td><td>" + esc(fmtDate(a.at)) + "</td></tr>";
+      }).join("") + "</tbody></table></div>";
+  }
+  function saveGrammarAdmin(s) {
+    var unlock = Math.max(0, Math.min(200,
+      Math.floor(+$("#grammar-unlock").value || 0)));
+    var pass = Math.max(0, Math.min(100,
+      Math.floor(+$("#grammar-pass").value || 0)));
+    patchStudent(s.uid, {
+      grammarAdminUnlock: { integerValue: String(unlock) },
+      grammarPassPercent: { integerValue: String(pass) }
+    }).then(function () {
+      toast("اتحفظ تحكم قواعد " + (s.fullName || "الطالب") +
+            "، وهيتطبق أول ما يفتح التطبيق.");
+      return loadStudents();
+    }).then(function () { selectStudent(s.uid); })
+      .catch(function () { toast("معرفناش نحفظ تحكم القواعد. جرّب تاني."); });
+  }
+  function resetGrammarProgress(s) {
+    confirmDialog({ title: "تصفير تقدم القواعد؟",
+      text: "تصفير تقدم قواعد " + (s.fullName || "الطالب") +
+        " هيمسح محاولات مراحل القواعد ويرجع للدرس الأول أول ما يفتح التطبيق.",
+      confirmLabel: "أيوه، صفّر التقدم" }).then(function (ok) {
+      if (!ok) return;
+      patchStudent(s.uid, {
+        grammarResetAt: { timestampValue: new Date().toISOString() },
+        grammarAdminUnlock: { integerValue: "0" },
+        grammarCurrent: { integerValue: "1" },
+        grammarDoneCount: { integerValue: "0" },
+        grammarAttemptsCount: { integerValue: "0" },
+        grammarLastPercent: { integerValue: "0" },
+        grammarDone: { arrayValue: { values: [] } },
+        grammarAttempts: { arrayValue: { values: [] } }
+      }).then(function () {
+        toast("اتصفّر تقدم قواعد " + (s.fullName || "الطالب") + ".");
+        return loadStudents();
+      }).then(function () { selectStudent(s.uid); })
+        .catch(function () { toast("معرفناش نصفّر تقدم القواعد. جرّب تاني."); });
+    });
+  }
   function detailItem(label, value) {
     return '<div class="detail-item"><span>' + esc(label) +
       "</span><strong>" + esc(value) + "</strong></div>";
