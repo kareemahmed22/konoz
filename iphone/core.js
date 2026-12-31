@@ -76,9 +76,10 @@ var KonozCore = (function () {
     var grammarPool = [];
     data.lessons.forEach(function (lesson) {
       lesson.quiz.forEach(function (q) {
+        if (q.options.length !== 4) return;
         grammarPool.push({
           kind: "grammar", source: lesson.title, lessonId: lesson.id,
-          key: "grammar:" + lesson.id + ":" + q.q,
+          key: "grammar:" + lesson.id + ":" + q.q + "|" + q.options.join("|"),
           q: q.q, options: q.options.slice(), answer: q.answer, why: q.why
         });
       });
@@ -757,9 +758,10 @@ var KonozCore = (function () {
   function grammarQuestions(data, lessonId) {
     var lesson = lessonById(data, lessonId);
     if (!lesson) return [];
-    return lesson.quiz.map(function (q) {
+    return lesson.quiz.filter(function (q) { return q.options.length === 4; })
+      .map(function (q) {
       return { kind: "grammar", source: lesson.title, lessonId: lesson.id,
-        key: "grammar:" + lesson.id + ":" + q.q,
+        key: "grammar:" + lesson.id + ":" + q.q + "|" + q.options.join("|"),
         q: q.q, options: q.options.slice(), answer: q.answer, why: q.why,
         optionsEn: true };
     });
@@ -767,7 +769,9 @@ var KonozCore = (function () {
   // أسئلة امتحان/واجب من تعريفه: قواعد الدرس المرتبط + كلماته.
   function buildDefinedQuestions(data, def, rand) {
     var r = rand || Math.random;
-    var qs = grammarQuestions(data, def.lessonId);
+    // دروس الكتاب تدريباتها لحد 15 سؤالًا؛ الواجب/الامتحان المعرف ياخد
+    // 3 أسئلة قواعد عشوائية منها + كلماته، زي حجم العينة قبل كده.
+    var qs = shuffle(grammarQuestions(data, def.lessonId), r).slice(0, 3);
     (def.wordIds || []).forEach(function (id) {
       var w = wordByIdCore(data, id);
       if (w) qs.push(vocabQuestion(data, w, def.mode === "word" ? "word" : "meaning", r));
@@ -945,9 +949,9 @@ var KonozCore = (function () {
     // إتقان الكلمات من قاموس محطات المستر (نفس مصدر قسم القاموس).
     var dict = dictionaryWords(data);
     var fs = flashStats(dict.length ? dict : data.words, "all", s.flashcards);
-    var gradeLessons = (data.lessons || []).filter(function (l) {
-      return !grade || l.grade === grade;
-    });
+    // v1.9: دروس القواعد من كتاب المستر بترتيب الكتاب، والكتاب مش
+    // متقسم مراحل، فالتقدم على الدروس كلها مش درس مرحلة الطالب بس.
+    var gradeLessons = (data.lessons || []);
     var doneLessons = gradeLessons.filter(function (l) {
       return s.completed.indexOf(l.id) !== -1;
     }).length;
@@ -2523,9 +2527,11 @@ var KonozCore = (function () {
     });
     var lessons = ((data && data.lessons) || []).filter(function (l) {
       return normalizeAr(l.titleAr).indexOf(q) !== -1 ||
-             normalizeAr(l.title).indexOf(q) !== -1;
+             normalizeAr(l.title).indexOf(q) !== -1 ||
+             String(l.n || "") === String(query || "").trim();
     }).slice(0, 6).map(function (l) {
-      return { id: l.id, titleAr: l.titleAr, title: l.title, grade: l.grade };
+      return { id: l.id, n: l.n || 0, part: l.part || "",
+               titleAr: l.titleAr, title: l.title, grade: l.grade || "" };
     });
     return { words: words, stations: stations, lessons: lessons };
   }
@@ -2732,7 +2738,7 @@ var KonozCore = (function () {
     examAnnouncement: examAnnouncement,
     buildStudentNotifications: buildStudentNotifications,
     teacherExamsForStage: teacherExamsForStage,
-    homeSearch: homeSearch
+    homeSearch: homeSearch, normalizeAr: normalizeAr
   };
 })();
 if (typeof module !== "undefined" && module.exports) { module.exports = KonozCore; }

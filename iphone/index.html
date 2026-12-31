@@ -85,7 +85,7 @@
     <button class="sidebar-link" id="sidebar-update"><span class="side-icon" data-icon="update"></span><span class="side-label">فحص التحديث</span><span class="side-chev" aria-hidden="true">‹</span></button>
     <button class="sidebar-link" id="sidebar-about"><span class="side-icon" data-icon="about"></span><span class="side-label">عن التطبيق ومصادر النطق</span><span class="side-chev" aria-hidden="true">‹</span></button>
   </div>
-  <p class="sidebar-foot">القاموس ومحطاته من كتاب مستر خالد الباز، والقواعد وامتحانات المرحلة والواجبات محتوى عينة موسوم.</p>
+  <p class="sidebar-foot">القاموس ومحطاته والقواعد من كتب مستر خالد الباز، والواجبات لسه محتوى عينة موسوم.</p>
 </aside>
 
 <!-- بوابة تسجيل الطالب: صفحتين (1: متابعة Google، 2: الاسم العربي
@@ -252,8 +252,10 @@
   <!-- القواعد -->
   <section id="view-grammar" class="view" hidden>
     <h1 class="page-title">القواعد</h1>
-    <p class="page-sub">دروس عينة بشرح عربي مبسط وتدريب فوري بعد كل درس.</p>
-    <div id="grammar-grade-chips" class="chip-row scroll-x" role="group" aria-label="فلترة الدروس بالمرحلة"></div>
+    <p class="page-sub">دروس كتاب قواعد مستر خالد الباز «Grammar in points» بترتيب الكتاب: شرح وأمثلة وتدريبات بتصحيح وشرح بعد كل درس.</p>
+    <div id="grammar-progress"></div>
+    <div class="search-wrap"><input id="grammar-search" type="search" placeholder="ابحث برقم الدرس أو عنوانه عربي/إنجليزي…" aria-label="بحث في دروس القواعد"></div>
+    <div id="grammar-part-chips" class="chip-row" role="group" aria-label="فلترة الدروس بجزء الكتاب"></div>
     <div id="lesson-list"></div>
   </section>
 
@@ -419,8 +421,8 @@
     <div class="card">
       <h2 class="card-title">عن مستر خالد الباز</h2>
       <p>مدرس اللغة الإنجليزية لطلاب الثانوي والإعدادي. تطبيق «كنوز» بيجمع القاموس والقواعد والتدريب في مكان واحد: مع مستر خالد الباز.. العلم كنز.</p>
-      <p class="muted-note">القاموس ومحطاته الـ100 من كتاب مستر خالد الباز كاملة، والقواعد وامتحانات المرحلة والواجبات لسه محتوى عينة موسوم.</p>
-      <p class="version-line">KONOZ | كنوز — النسخة <span id="app-version">1.8</span></p>
+      <p class="muted-note">القاموس ومحطاته الـ100 ودروس القواعد من كتب مستر خالد الباز، والواجبات لسه محتوى عينة موسوم لحد ما توصل واجباته الحقيقية.</p>
+      <p class="version-line">KONOZ | كنوز — النسخة <span id="app-version">1.9</span></p>
     </div>
     <div class="card">
       <h2 class="card-title" id="audio-sources">مصادر النطق البشري</h2>
@@ -485,6 +487,7 @@
 
 <script src="config.js"></script>
 <script src="data.js"></script>
+<script src="grammar.js"></script>
 <script src="audio-index.js"></script>
 <script src="core.js"></script>
 <script src="app.js"></script>
