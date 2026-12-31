@@ -340,6 +340,15 @@ var KonozCore = (function () {
           examType: str(a.examType), examId: str(a.examId),
           attemptNo: num(a.attemptNo), at: ts(a.at),
           durationSec: num(a.durationSec),
+          // v2.3: وسم التسليم القسري/الأوفلاين يوصل للمالك زي ما هو.
+          // syncPending في نسخة المنصة دايمًا false: وصولها هنا معناه
+          // إنها اتزامنت فعلًا، والانتظار حالة محلية على الجهاز بس.
+          forcedSubmit: { booleanValue: a.forcedSubmit === true },
+          submitReason: str(a.submitReason),
+          awayMs: num(a.awayMs),
+          submittedOffline: { booleanValue: a.submittedOffline === true },
+          syncPending: { booleanValue: false },
+          syncedAt: ts(a.syncedAt || a.at),
           wrongWords: { arrayValue: { values: (a.wrongWords || []).slice(0, 40).map(str) } },
           wrongDetails: { arrayValue: { values: (a.wrongDetails || []).slice(0, 60).map(function (d) {
             return { mapValue: { fields: {
@@ -1082,6 +1091,18 @@ var KonozCore = (function () {
       attemptNo: Math.max(1, Math.floor(+a.attemptNo || 1)),
       at: (typeof a.at === "number" && a.at > 0) ? a.at : 0,
       durationSec: Math.max(0, Math.floor(+a.durationSec || 0)),
+      // v2.3: تسليم قسري بسبب الخروج + تسليم أوفلاين + انتظار مزامنة.
+      // المحاولات القديمة بلا الحقول دي تفضل عادية (مش معلّقة).
+      forcedSubmit: a.forcedSubmit === true ||
+        a.submitReason === "exit",
+      submitReason: (a.submitReason === "exit" ||
+                     a.submitReason === "timeout" ||
+                     a.submitReason === "manual") ? a.submitReason : "",
+      awayMs: Math.max(0, Math.min(86400000, Math.floor(+a.awayMs || 0))),
+      submittedOffline: a.submittedOffline === true,
+      syncPending: a.syncPending === true,
+      syncedAt: (typeof a.syncedAt === "number" && a.syncedAt > 0)
+        ? a.syncedAt : 0,
       wrongWords: Array.isArray(a.wrongWords)
         ? a.wrongWords.filter(function (w) { return typeof w === "string"; })
             .slice(0, 40).map(function (w) { return w.slice(0, 80); }) : [],
@@ -1179,6 +1200,86 @@ var KonozCore = (function () {
     p.attempts.push(clean);
     p.attempts = p.attempts.slice(-200);
     return p;
+  }
+  // ---- v2.3: حماية الامتحان + امتحان المستر أوفلاين ----
+  // الخروج من التطبيق أثناء أي امتحان (مستر/محطة ذكي) أكتر من 5
+  // ثواني = تسليم قسري بالإجابات الحالية ووسم واضح للمالك.
+  var EXAM_GUARD_MS = 5000;
+  function examGuardDecision(awayStartedAt, now, limitMs) {
+    var limit = (typeof limitMs === "number" && limitMs > 0)
+      ? limitMs : EXAM_GUARD_MS;
+    var start = +awayStartedAt || 0, at = +now || 0;
+    if (!start || !at || at < start) {
+      return { away: false, expired: false, awayMs: 0,
+               remainingMs: limit };
+    }
+    var awayMs = at - start;
+    return { away: true, expired: awayMs >= limit, awayMs: awayMs,
+             remainingMs: Math.max(0, limit - awayMs) };
+  }
+  function attemptSubmitLabel(a) {
+    if (!a) return "";
+    var parts = [];
+    if (a.forcedSubmit === true || a.submitReason === "exit") {
+      parts.push("تسليم قسري — خرج من التطبيق" +
+        (a.awayMs ? " " + Math.round(a.awayMs / 1000) + " ثانية" : ""));
+    } else if (a.submitReason === "timeout") {
+      parts.push("اتسلّم لما الوقت خلص");
+    }
+    if (a.submittedOffline === true) parts.push("اتسلّم أوفلاين");
+    if (a.syncPending === true) {
+      parts.push("محفوظ على الجهاز وهيتبعت لما النت يرجع");
+    }
+    return parts.join(" · ");
+  }
+  function pendingSyncAttempts(progress) {
+    return sanitizeStationProgress(progress).attempts.filter(function (a) {
+      return a.syncPending === true;
+    });
+  }
+  // بعد نجاح رفع ملف الطالب فعلًا: المعلّق يبقى متزامنًا محليًا،
+  // ونسخة المنصة أصلًا مكتوبة syncPending=false.
+  function markAttemptsSynced(progress, syncedAt) {
+    var p = sanitizeStationProgress(progress);
+    var at = (typeof syncedAt === "number" && syncedAt > 0)
+      ? syncedAt : Date.now();
+    p.attempts = p.attempts.map(function (a) {
+      if (!a.syncPending) return a;
+      var out = {}; Object.keys(a).forEach(function (k) { out[k] = a[k]; });
+      out.syncPending = false; out.syncedAt = at;
+      return out;
+    });
+    return p;
+  }
+  // كاش امتحانات المستر على الجهاز: {station: {exam, fetchedAt}}.
+  // الامتحان ينزّل أول ما الطالب يفتح بنت (من الإعلانات الموجهة
+  // لمرحلته) ويتخزن هنا، فيمتحن أوفلاين بالكامل بعد كده. المنشور
+  // بس هو اللي يتخزن؛ إلغاء النشر عند الجلب الجاي يمسحه من الكاش.
+  function sanitizeCachedTeacherExams(raw) {
+    var out = {};
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+    Object.keys(raw).forEach(function (k) {
+      var entry = raw[k];
+      if (!entry || typeof entry !== "object") return;
+      var exam = sanitizeTeacherExam(entry.exam || entry);
+      if (!exam || exam.published !== true) return;
+      out[String(exam.station)] = {
+        exam: exam,
+        fetchedAt: (typeof entry.fetchedAt === "number" &&
+                    entry.fetchedAt > 0) ? entry.fetchedAt : 0
+      };
+    });
+    return out;
+  }
+  function cachedTeacherExam(cache, station, stage, now) {
+    var clean = sanitizeCachedTeacherExams(cache);
+    var entry = clean[String(Math.floor(+station || 0))];
+    if (!entry) return null;
+    // الكاش الصريح ما يرجعش قبل وقت الظهور أبدًا، حتى لو اتخزن
+    // قبل ما المستر يخفي الامتحان أو يأجل ظهوره.
+    if (!examRevealed(entry.exam, now)) return null;
+    if (stage && !examVisibleToStage(entry.exam, stage, now)) return null;
+    return entry;
   }
   // دمج تحكم المدير القادم من المنصة: فتح محطة / حد نجاح / تصفير.
   // التصفير يمسح المحاولات مرة واحدة لكل طلب تصفير جديد.
@@ -1582,6 +1683,11 @@ var KonozCore = (function () {
       publishedAt: (typeof raw.publishedAt === "number" && raw.publishedAt > 0)
         ? raw.publishedAt : 0,
       published: raw.published === true,
+      // v2.3 إظهار مجدول/يدوي: revealAt وقت الظهور (0 = فورًا)،
+      // وmanualHidden مخفي لحد ما المستر يظهره بدوسة.
+      revealAt: (typeof raw.revealAt === "number" && raw.revealAt > 0)
+        ? raw.revealAt : 0,
+      manualHidden: raw.manualHidden === true,
       updatedAt: (typeof raw.updatedAt === "number" && raw.updatedAt > 0)
         ? raw.updatedAt : 0,
       updatedBy: typeof raw.updatedBy === "string" ? raw.updatedBy.slice(0, 120) : "" };
@@ -1643,6 +1749,10 @@ var KonozCore = (function () {
       questionCount: num("questionCount"), durationMin: num("durationMin"),
       passPercent: num("passPercent"),
       published: !!(f.published && f.published.booleanValue === true),
+      revealAt: f.revealAt && f.revealAt.timestampValue
+        ? Date.parse(f.revealAt.timestampValue) || 0 : 0,
+      manualHidden: !!(f.manualHidden &&
+        f.manualHidden.booleanValue === true),
       targetStages: arr("targetStages").map(function (v) {
         return v.stringValue || ""; }),
       completionPercent: num("completionPercent"),
@@ -2126,6 +2236,7 @@ var KonozCore = (function () {
       durationMin: firestoreValue(exam.durationMin),
       passPercent: firestoreValue(exam.passPercent),
       published: firestoreValue(exam.published === true),
+      manualHidden: firestoreValue(exam.manualHidden === true),
       targetStages: firestoreValue(sanitizeTargetStages(exam.targetStages)),
       completionPercent: firestoreValue(
         sanitizeCompletionPercent(exam.completionPercent)),
@@ -2144,7 +2255,197 @@ var KonozCore = (function () {
                          exam.publishedAt > 0) ? exam.publishedAt : Date.now();
       fields.publishedAt = { timestampValue: new Date(publishedAt).toISOString() };
     }
+    // وقت الظهور: القواعد تمنع قراءة المحتوى الصريح قبله، والنسخة
+    // المشفرة في stationExamsSealed هي اللي تنزّل للكاش قبل الوقت.
+    if (typeof exam.revealAt === "number" && exam.revealAt > 0) {
+      fields.revealAt = {
+        timestampValue: new Date(exam.revealAt).toISOString() };
+    }
     return fields;
+  }
+  // ---- v2.3: إظهار مجدول/يدوي + نسخة مشفرة للكاش الأوفلاين ----
+  // بصراحة: الظهور الأوفلاين في وقته يفرض إن مفتاح فك التشفير يكون
+  // على الجهاز قبل الوقت، فالتشفير هنا يمنع القراءة العادية/المباشرة
+  // قبل الوقت (القواعد تمنع النص الصريح، والواجهة تخفي الامتحان،
+  // والكاش مشفر AES-GCM) لكنه مش سرية مطلقة ضد طالب مصمم يستخرج
+  // المفتاح من التطبيق نفسه. السرية المطلقة + ظهور أوفلاين مستحيلة
+  // من غير إفراج عن المفتاح بنت وقت الظهور.
+  function examRevealed(exam, now) {
+    if (!exam || exam.published !== true) return false;
+    if (exam.manualHidden === true) return false;
+    var at = (typeof now === "number" && now > 0) ? now : Date.now();
+    return !(typeof exam.revealAt === "number" && exam.revealAt > at);
+  }
+  function examRevealLabel(exam, now) {
+    if (!exam || exam.published !== true) return "مسودة (مش منشور)";
+    if (exam.manualHidden === true) {
+      return "مخفي عن الطلبة — هيظهر لما تدوس «إظهار دلوقتي»";
+    }
+    var at = (typeof now === "number" && now > 0) ? now : Date.now();
+    if (typeof exam.revealAt === "number" && exam.revealAt > at) {
+      return "مخفي — هيظهر للطلبة " +
+        new Date(exam.revealAt).toLocaleString("ar-EG",
+          { day: "numeric", month: "long", hour: "numeric",
+            minute: "2-digit" });
+    }
+    return "ظاهر للطلبة ✓";
+  }
+  var SEALED_ALG = "AES-GCM-256";
+  function sanitizeSealedExam(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    var station = Math.floor(+raw.station || 0);
+    if (station < 1 || station > 100) return null;
+    var cipher = typeof raw.cipher === "string" ? raw.cipher : "";
+    var iv = typeof raw.iv === "string" ? raw.iv : "";
+    if (!/^[A-Za-z0-9+/=]+$/.test(cipher) || cipher.length < 40 ||
+        cipher.length > 400000) return null;
+    if (!/^[A-Za-z0-9+/=]+$/.test(iv) || iv.length < 8 ||
+        iv.length > 64) return null;
+    return { id: typeof raw.id === "string" ? raw.id.slice(0, 80) : "",
+      station: station, alg: SEALED_ALG, cipher: cipher, iv: iv,
+      published: raw.published === true,
+      revealAt: (typeof raw.revealAt === "number" && raw.revealAt > 0)
+        ? raw.revealAt : 0,
+      manualHidden: raw.manualHidden === true,
+      targetStages: sanitizeTargetStages(raw.targetStages),
+      publishedAt: (typeof raw.publishedAt === "number" &&
+                    raw.publishedAt > 0) ? raw.publishedAt : 0,
+      updatedAt: (typeof raw.updatedAt === "number" && raw.updatedAt > 0)
+        ? raw.updatedAt : 0,
+      updatedBy: typeof raw.updatedBy === "string"
+        ? raw.updatedBy.slice(0, 120) : "" };
+  }
+  function sealedExamFields(sealed, adminEmail) {
+    var clean = sanitizeSealedExam(sealed) || {};
+    var fields = {
+      station: firestoreValue(clean.station || 0),
+      alg: firestoreValue(SEALED_ALG),
+      cipher: firestoreValue(clean.cipher || ""),
+      iv: firestoreValue(clean.iv || ""),
+      published: firestoreValue(clean.published === true),
+      manualHidden: firestoreValue(clean.manualHidden === true),
+      targetStages: firestoreValue(clean.targetStages || []),
+      updatedBy: firestoreValue(adminEmail || clean.updatedBy || ""),
+      updatedAt: { timestampValue: new Date().toISOString() }
+    };
+    if (clean.revealAt > 0) {
+      fields.revealAt = {
+        timestampValue: new Date(clean.revealAt).toISOString() };
+    }
+    if (clean.publishedAt > 0) {
+      fields.publishedAt = {
+        timestampValue: new Date(clean.publishedAt).toISOString() };
+    }
+    return fields;
+  }
+  function sealedExamFromDoc(doc) {
+    if (!doc || !doc.fields) return null;
+    var f = doc.fields;
+    function str(k) { return (f[k] && typeof f[k].stringValue === "string") ? f[k].stringValue : ""; }
+    function ts(k) {
+      return f[k] && f[k].timestampValue
+        ? Date.parse(f[k].timestampValue) || 0 : 0;
+    }
+    return sanitizeSealedExam({
+      id: String(doc.name || "").split("/").pop() || "",
+      station: parseInt(f.station && f.station.integerValue, 10) || 0,
+      alg: str("alg"), cipher: str("cipher"), iv: str("iv"),
+      published: !!(f.published && f.published.booleanValue === true),
+      manualHidden: !!(f.manualHidden &&
+        f.manualHidden.booleanValue === true),
+      revealAt: ts("revealAt"), publishedAt: ts("publishedAt"),
+      updatedAt: ts("updatedAt"), updatedBy: str("updatedBy"),
+      targetStages: ((f.targetStages && f.targetStages.arrayValue &&
+        f.targetStages.arrayValue.values) || []).map(function (v) {
+          return v.stringValue || ""; }) });
+  }
+  function sanitizeCachedSealedExams(raw) {
+    var out = {};
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+    Object.keys(raw).forEach(function (k) {
+      var entry = raw[k];
+      if (!entry || typeof entry !== "object") return;
+      var sealed = sanitizeSealedExam(entry.sealed || entry);
+      if (!sealed || sealed.published !== true) return;
+      out[String(sealed.station)] = { sealed: sealed,
+        fetchedAt: (typeof entry.fetchedAt === "number" &&
+                    entry.fetchedAt > 0) ? entry.fetchedAt : 0 };
+    });
+    return out;
+  }
+  // مفتاح الجهاز: مشتق من ثابت التطبيق + المحطة. موجود في الكود
+  // بضرورة الظهور الأوفلاين (انظر التنبيه فوق) — حماية من القراءة
+  // العادية والمباشرة، مش من الاستخراج المصمم.
+  var SEAL_SECRET = "konoz-sealed-exam-v23::elbaz::offline-reveal";
+  function sealCrypto() {
+    var c = (typeof crypto !== "undefined") ? crypto : null;
+    return (c && c.subtle && typeof TextEncoder !== "undefined")
+      ? c : null;
+  }
+  function bytesToB64(bytes) {
+    var bin = "";
+    for (var i = 0; i < bytes.length; i += 8192) {
+      bin += String.fromCharCode.apply(null,
+        Array.prototype.slice.call(bytes.subarray(i, i + 8192)));
+    }
+    return btoa(bin);
+  }
+  function b64ToBytes(b64) {
+    var bin = atob(b64), out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function sealKey(station) {
+    var c = sealCrypto();
+    if (!c) return Promise.reject(new Error("no-webcrypto"));
+    return c.subtle.digest("SHA-256",
+      new TextEncoder().encode(SEAL_SECRET + "::station-" + station))
+      .then(function (hash) {
+        return c.subtle.importKey("raw", hash,
+          { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+      });
+  }
+  function sealTeacherExam(exam) {
+    var clean = sanitizeTeacherExam(exam);
+    var c = sealCrypto();
+    if (!clean || !c) return Promise.reject(new Error("no-webcrypto"));
+    var iv = new Uint8Array(12);
+    c.getRandomValues(iv);
+    return sealKey(clean.station).then(function (key) {
+      return c.subtle.encrypt({ name: "AES-GCM", iv: iv }, key,
+        new TextEncoder().encode(JSON.stringify(clean)));
+    }).then(function (buf) {
+      return sanitizeSealedExam({
+        id: "station-" + clean.station, station: clean.station,
+        cipher: bytesToB64(new Uint8Array(buf)),
+        iv: bytesToB64(iv), published: clean.published,
+        revealAt: clean.revealAt, manualHidden: clean.manualHidden,
+        targetStages: clean.targetStages,
+        publishedAt: clean.publishedAt, updatedAt: Date.now(),
+        updatedBy: clean.updatedBy });
+    });
+  }
+  function unsealTeacherExam(sealed) {
+    var clean = sanitizeSealedExam(sealed);
+    var c = sealCrypto();
+    if (!clean || !c) return Promise.reject(new Error("no-webcrypto"));
+    return sealKey(clean.station).then(function (key) {
+      return c.subtle.decrypt(
+        { name: "AES-GCM", iv: b64ToBytes(clean.iv) }, key,
+        b64ToBytes(clean.cipher));
+    }).then(function (buf) {
+      var exam = sanitizeTeacherExam(
+        JSON.parse(new TextDecoder().decode(buf)));
+      if (!exam || exam.station !== clean.station) {
+        throw new Error("sealed-mismatch");
+      }
+      // وقت الظهور الأحدث من الغلاف (إظهار يدوي حدّث الغلاف) يغلب
+      // النسخة اللي جوه التشفير.
+      exam.revealAt = clean.revealAt;
+      exam.manualHidden = clean.manualHidden;
+      exam.published = clean.published;
+      return exam;
+    });
   }
 
   // ---- v1.0: امتحان مستر موجه لمراحل + إشعارات إكمال + ترتيب ----
@@ -2168,7 +2469,15 @@ var KonozCore = (function () {
   }
   // الامتحان المنشور يبان بس لطالب مرحلته مستهدفة؛ غير المستهدف ما
   // يشوفوش ولا يدخله (وبياخد الامتحان الذكي مكانه في المحطة).
-  function examVisibleToStage(exam, stage) {
+  function examVisibleToStage(exam, stage, now) {
+    // الظهور للطالب = منشور + ظهر وقته/اتظهر يدويًا + مرحلته مستهدفة.
+    if (!examRevealed(exam, now)) return false;
+    var targets = examTargetStages(exam);
+    return !targets.length || targets.indexOf(stage) !== -1;
+  }
+  // مستهدف لمرحلته بغض النظر عن وقت الظهور (لتنزيل النسخة المشفرة
+  // للكاش قبل الوقت من غير ما تبان للطالب).
+  function examTargetedToStage(exam, stage) {
     if (!exam || exam.published !== true) return false;
     var targets = examTargetStages(exam);
     return !targets.length || targets.indexOf(stage) !== -1;
@@ -2304,6 +2613,12 @@ var KonozCore = (function () {
         percent: (typeof a.percent === "number")
           ? a.percent : percentOf(+a.score || 0, +a.total),
         passed: a.passed === true, at: +a.at || 0,
+        forcedSubmit: a.forcedSubmit === true ||
+          a.submitReason === "exit",
+        submitReason: typeof a.submitReason === "string"
+          ? a.submitReason : "",
+        awayMs: Math.max(0, Math.floor(+a.awayMs || 0)),
+        submittedOffline: a.submittedOffline === true,
         attemptNo: Math.max(1, Math.floor(+a.attemptNo || 1)) };
     }).sort(function (a, b) { return a.at - b.at; });
   }
@@ -2417,7 +2732,19 @@ var KonozCore = (function () {
       createdAt: (typeof raw.createdAt === "number" && raw.createdAt > 0)
         ? raw.createdAt : 0,
       createdBy: typeof raw.createdBy === "string"
-        ? raw.createdBy.trim().toLowerCase().slice(0, 120) : "" };
+        ? raw.createdBy.trim().toLowerCase().slice(0, 120) : "",
+      // v2.3: إعلان امتحان مخفي لحد وقت ظهوره (التنزيل المشفر
+      // للكاش بيحصل من وراه، والطالب ما يشوفوش قبل الوقت).
+      revealAt: (typeof raw.revealAt === "number" && raw.revealAt > 0)
+        ? raw.revealAt : 0,
+      manualHidden: raw.manualHidden === true };
+  }
+  function announcementRevealed(ann, now) {
+    var clean = sanitizeAnnouncement(ann);
+    if (!clean) return false;
+    if (clean.manualHidden) return false;
+    var at = (typeof now === "number" && now > 0) ? now : Date.now();
+    return !(clean.revealAt > at);
   }
   function sanitizeAnnouncements(raw) {
     var seen = {}, out = [];
@@ -2448,11 +2775,15 @@ var KonozCore = (function () {
       homeworkId: str("homeworkId"),
       createdAt: f.createdAt && f.createdAt.timestampValue
         ? Date.parse(f.createdAt.timestampValue) || 0 : 0,
-      createdBy: str("createdBy") });
+      createdBy: str("createdBy"),
+      revealAt: f.revealAt && f.revealAt.timestampValue
+        ? Date.parse(f.revealAt.timestampValue) || 0 : 0,
+      manualHidden: !!(f.manualHidden &&
+        f.manualHidden.booleanValue === true) });
   }
   function announcementFields(ann, adminEmail) {
     var clean = sanitizeAnnouncement(ann) || {};
-    return {
+    var fields = {
       type: firestoreValue(clean.type || "general"),
       title: firestoreValue(clean.title || ""),
       body: firestoreValue(clean.body || ""),
@@ -2461,8 +2792,14 @@ var KonozCore = (function () {
       homeworkId: firestoreValue(clean.homeworkId || ""),
       createdAt: { timestampValue: new Date(
         clean.createdAt > 0 ? clean.createdAt : Date.now()).toISOString() },
-      createdBy: firestoreValue(adminEmail || clean.createdBy || "")
+      createdBy: firestoreValue(adminEmail || clean.createdBy || ""),
+      manualHidden: firestoreValue(clean.manualHidden === true)
     };
+    if (clean.revealAt > 0) {
+      fields.revealAt = {
+        timestampValue: new Date(clean.revealAt).toISOString() };
+    }
+    return fields;
   }
   // إعلان امتحان تلقائي عند نشر امتحان محطة: معرف ثابت لجولة النشر
   // فتعديل الامتحان المنشور ما يكررش الإشعار، وإعادة النشر تعمل جديد.
@@ -2470,15 +2807,23 @@ var KonozCore = (function () {
     var clean = sanitizeTeacherExam(exam);
     if (!clean || !clean.published) return null;
     var at = clean.publishedAt > 0 ? clean.publishedAt : Date.now();
+    var hidden = !examRevealed(clean);
     return sanitizeAnnouncement({
       id: "exam-station-" + clean.station + "-" + at,
       type: "exam",
-      title: "امتحان جديد من المستر: " + clean.title,
-      body: "المستر نشر امتحان المحطة " + clean.station + " لمرحلتك (" +
-        targetStagesLabel(clean) + "). ادخل امتحن ودرجتك وغلطاتك بشرحها " +
-        "هيتحفظوا في سجل امتحاناتك.",
+      // المخفي إعلانه عام من غير عنوان الامتحان، وبيبان للطالب
+      // بس في وقت ظهوره (الإشعار والبطاقة يظهروا ساعتها).
+      title: hidden ? "امتحان جديد من المستر"
+                    : "امتحان جديد من المستر: " + clean.title,
+      body: hidden
+        ? "المستر نشر امتحانًا لمرحلتك (" + targetStagesLabel(clean) +
+          "). ادخل امتحن ودرجتك وغلطاتك بشرحها هيتحفظوا في سجل امتحاناتك."
+        : "المستر نشر امتحان المحطة " + clean.station + " لمرحلتك (" +
+          targetStagesLabel(clean) + "). ادخل امتحن ودرجتك وغلطاتك بشرحها " +
+          "هيتحفظوا في سجل امتحاناتك.",
       targetStages: clean.targetStages, station: clean.station,
-      createdAt: at, createdBy: clean.updatedBy || "" });
+      createdAt: at, createdBy: clean.updatedBy || "",
+      revealAt: clean.revealAt, manualHidden: clean.manualHidden });
   }
   // إشعارات الطالب: إعلانات موجهة لمرحلته + واجباته المنتظرة، بحالة
   // قراءة محلية (readIds). الأحدث فوق.
@@ -2489,6 +2834,7 @@ var KonozCore = (function () {
     var out = [];
     sanitizeAnnouncements(opts.announcements).forEach(function (a) {
       if (!announcementVisibleToStage(a, opts.grade)) return;
+      if (!announcementRevealed(a, opts.now)) return;
       var id = "ann:" + a.id;
       out.push({ id: id, kind: a.type, title: a.title, body: a.body,
         at: a.createdAt, station: a.station, homeworkId: a.homeworkId,
@@ -2512,11 +2858,12 @@ var KonozCore = (function () {
   }
   // امتحانات المستر اللي تظهر في سكشن الامتحانات: أحدث إعلان امتحان
   // لكل محطة موجه لمرحلة الطالب (السكشن فاضي من غيرها).
-  function teacherExamsForStage(announcements, grade) {
+  function teacherExamsForStage(announcements, grade, now) {
     var byStation = {};
     sanitizeAnnouncements(announcements).forEach(function (a) {
       if (a.type !== "exam" || !a.station) return;
       if (!announcementVisibleToStage(a, grade)) return;
+      if (!announcementRevealed(a, now)) return;
       if (!byStation[a.station] ||
           a.createdAt > byStation[a.station].createdAt) {
         byStation[a.station] = a;
@@ -2575,7 +2922,9 @@ var KonozCore = (function () {
     var seen = {};
     (opts.seenAttemptKeys || []).forEach(function (k) { seen[k] = true; });
     var fresh = [];
-    (exams || []).filter(function (e) { return e && e.published === true; })
+    (exams || []).filter(function (e) {
+        return e && examRevealed(e, now);
+      })
       .forEach(function (exam) {
         examStageProgress(students, exam,
           { excludeEmails: opts.excludeEmails }).forEach(function (p) {
@@ -2728,6 +3077,12 @@ var KonozCore = (function () {
     stationPassed: stationPassed, stationAccessible: stationAccessible,
     stationStates: stationStates, currentStation: currentStation,
     recordStationAttempt: recordStationAttempt,
+    EXAM_GUARD_MS: EXAM_GUARD_MS, examGuardDecision: examGuardDecision,
+    attemptSubmitLabel: attemptSubmitLabel,
+    pendingSyncAttempts: pendingSyncAttempts,
+    markAttemptsSynced: markAttemptsSynced,
+    sanitizeCachedTeacherExams: sanitizeCachedTeacherExams,
+    cachedTeacherExam: cachedTeacherExam,
     applyStationAdmin: applyStationAdmin, stationSummary: stationSummary,
     NO_MEANING_TAG: NO_MEANING_TAG, isNoMeaningWord: isNoMeaningWord,
     stationWords: stationWords, stationByNumber: stationByNumber,
@@ -2759,6 +3114,15 @@ var KonozCore = (function () {
     sanitizeCompletionPercent: sanitizeCompletionPercent,
     examTargetStages: examTargetStages,
     examVisibleToStage: examVisibleToStage,
+    examTargetedToStage: examTargetedToStage,
+    examRevealed: examRevealed, examRevealLabel: examRevealLabel,
+    sanitizeSealedExam: sanitizeSealedExam,
+    sealedExamFields: sealedExamFields,
+    sealedExamFromDoc: sealedExamFromDoc,
+    sanitizeCachedSealedExams: sanitizeCachedSealedExams,
+    sealTeacherExam: sealTeacherExam,
+    unsealTeacherExam: unsealTeacherExam,
+    announcementRevealed: announcementRevealed,
     targetStagesLabel: targetStagesLabel,
     nextPublishedAt: nextPublishedAt,
     studentScoreSummary: studentScoreSummary,

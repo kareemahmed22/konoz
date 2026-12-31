@@ -2615,3 +2615,24 @@ html[data-theme="dark"] .sidebar .brand-slogan{color:var(--gold-soft)}
 html[data-theme="dark"] .register-slogan-main{color:var(--gold-soft)}
 .register-teacher{font-size:14px;font-weight:700;color:var(--muted)}
 
+
+/* ---------- v2.3: حماية الامتحان + أوفلاين + إظهار مجدول ---------- */
+.exam-guard-warning{background:var(--amber-bg);color:var(--amber-ink);
+  border:1.5px solid var(--gold);border-radius:var(--r-md);
+  padding:12px 14px;font-size:14.5px;line-height:1.8;margin:12px 0}
+.exam-guard-warning strong{color:var(--heading)}
+.exam-away-warning{background:var(--red-bg);color:var(--red);
+  border-color:var(--red);font-weight:700}
+.exam-guard-strip{background:var(--navy);color:var(--gold-soft);
+  border-radius:var(--r-pill);padding:7px 14px;font-size:12.5px;
+  font-weight:800;text-align:center;margin:0 0 12px;line-height:1.7}
+.sync-pending{background:var(--amber-bg);color:var(--amber-ink);
+  border:1.5px dashed var(--gold);border-radius:var(--r-md);
+  padding:12px 14px;margin:0 0 14px;line-height:1.8;font-size:14.5px}
+.sync-pending strong{display:block;color:var(--heading)}
+.exam-sync-status{background:var(--tag);color:var(--heading);
+  border-radius:var(--r-md);padding:10px 14px;font-size:14px;
+  line-height:1.8;margin:10px 0 4px}
+.meta-tag-offline{background:var(--green-bg);color:var(--green);
+  font-weight:800}
+.status-progress{background:var(--amber-bg);color:var(--amber-ink)}

@@ -1,4 +1,8 @@
-// KONOZ v1.6 — تسجيل مبهر بملء الشاشة بخطوات إرشادية (صفحتين: (متابعة Google ثم الاسم الثلاثي بالعربي
+// KONOZ v2.3 — حماية امتحان (خروج 5 ثواني = تسليم قسري موثق) +
+// امتحان مستر أوفلاين (ينزّل للكاش عند الفتح بنت، والنتيجة تتبعت
+// لما النت يرجع) + إظهار مجدول/يدوي (المخفي ينزّل مشفرًا ويظهر
+// في وقته حتى أوفلاين). فوق v2.2 شعار No Pain No Gain.
+// تسجيل مبهر بملء الشاشة بخطوات إرشادية (صفحتين: (متابعة Google ثم الاسم الثلاثي بالعربي
 // إجباري وباقي البيانات، والقدامى يستكملوا اسمهم مرة واحدة من غير ما
 // بياناتهم تضيع، والمالك يتخطى الصفحتين)، جرس إشعارات طالب (امتحان/
 // واجب/إعلان المستر لمرحلته)، سكشن امتحانات فاضي من العينة لامتحانات
@@ -546,8 +550,12 @@
     if (!$("#register-gate").hidden) return true;
     if (!$("#blocked-overlay").hidden) return true;
     if (!$("#notif-panel").hidden) { closeNotifPanel(); return true; }
-    if (typeof stationExamRun !== "undefined" && stationExamRun) {
-      stopStationExamTimer(); stationExamRun = null; nav("exams"); return true;
+    if (typeof stationExamRun !== "undefined" && stationExamRun &&
+        !stationExamRun.submitted) {
+      // الرجوع أثناء الامتحان ما يلغيهوش من غير تسليم: تأكيد،
+      // ولو أكّد يتسلّم بإجاباته الحالية ويتوثق تسليم قسري.
+      confirmQuitExam();
+      return true;
     }
     if (typeof homeworkRun !== "undefined" && homeworkRun) {
       homeworkRun = null; nav("homework"); return true;
@@ -1196,6 +1204,231 @@
         { items: announcements, fetchedAt: announcementsFetchedAt }));
     } catch (e) { /* تجاهل */ }
   }
+  // ---- v2.3: كاش امتحانات المستر (ظاهر صريح + مخفي مشفر) ----
+  // الامتحان الظاهر ينزّل ويتخزن أول ما الطالب يفتح بنت فيمتحن
+  // أوفلاين بالكامل. المخفي لوقت/يدويًا ينزّل مشفرًا بس (AES-GCM)
+  // وما يبانش ولا يتفك إلا في وقت ظهوره، حتى من غير نت. أول وصول
+  // محتاج نت مرة واحدة بعد النشر — مفيش طريقة يوصل لجهاز ما فتحش
+  // بنت أبدًا بعد النشر.
+  var TEACHER_EXAMS_KEY = "konoz_teacher_exams_v1";
+  var SEALED_EXAMS_KEY = "konoz_sealed_exams_v1";
+  function loadTeacherExamsCache() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(TEACHER_EXAMS_KEY) || "null");
+      return Core.sanitizeCachedTeacherExams(raw && raw.items);
+    } catch (e) { return {}; }
+  }
+  function loadSealedExamsCache() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(SEALED_EXAMS_KEY) || "null");
+      return Core.sanitizeCachedSealedExams(raw && raw.items);
+    } catch (e) { return {}; }
+  }
+  var teacherExamsCache = loadTeacherExamsCache();
+  var sealedExamsCache = loadSealedExamsCache();
+  function saveTeacherExamsCache() {
+    try {
+      localStorage.setItem(TEACHER_EXAMS_KEY,
+        JSON.stringify({ items: teacherExamsCache }));
+    } catch (e) { /* الكاش تحسين أوفلاين، فشله ما يعطلش */ }
+  }
+  function saveSealedExamsCache() {
+    try {
+      localStorage.setItem(SEALED_EXAMS_KEY,
+        JSON.stringify({ items: sealedExamsCache }));
+    } catch (e) { /* تجاهل */ }
+  }
+  function cacheTeacherExam(exam) {
+    var clean = Core.sanitizeTeacherExam(exam);
+    if (!clean || clean.published !== true) return;
+    teacherExamsCache[String(clean.station)] =
+      { exam: clean, fetchedAt: Date.now() };
+    saveTeacherExamsCache();
+  }
+  function uncacheTeacherExam(station) {
+    if (teacherExamsCache[String(station)]) {
+      delete teacherExamsCache[String(station)];
+      saveTeacherExamsCache();
+    }
+    if (sealedExamsCache[String(station)]) {
+      delete sealedExamsCache[String(station)];
+      saveSealedExamsCache();
+    }
+  }
+  function cachedTeacherExamFor(station) {
+    var grade = state.profile ? state.profile.grade : state.grade;
+    var entry = Core.cachedTeacherExam(
+      teacherExamsCache, station, isOwnerMode() ? "" : grade);
+    return entry ? entry.exam : null;
+  }
+  function sealedEntryFor(station) {
+    return sealedExamsCache[String(station)] || null;
+  }
+  // فك المشفر اللي جه وقت ظهوره ونقله لكاش الظاهر. بيرجع Promise
+  // بعدد اللي اتفك. لو WebCrypto مش متاح على الجهاز، الامتحان
+  // يفضل مشفرًا ويتجيب صريحًا بنت بعد وقت ظهوره (القواعد تسمح).
+  var unsealing = null;
+  function unsealDueExams() {
+    if (unsealing) return unsealing;
+    var grade = state.profile ? state.profile.grade : state.grade;
+    var due = Object.keys(sealedExamsCache).map(function (k) {
+      return sealedExamsCache[k];
+    }).filter(function (entry) {
+      return Core.examRevealed(entry.sealed) &&
+        (isOwnerMode() || Core.examTargetedToStage(entry.sealed, grade));
+    });
+    if (!due.length) return Promise.resolve(0);
+    unsealing = Promise.all(due.map(function (entry) {
+      return Core.unsealTeacherExam(entry.sealed).then(function (exam) {
+        cacheTeacherExam(exam);
+        delete sealedExamsCache[String(exam.station)];
+        return 1;
+      }).catch(function () { return 0; });
+    })).then(function (counts) {
+      saveSealedExamsCache();
+      unsealing = null;
+      var n = counts.reduce(function (a, b) { return a + b; }, 0);
+      if (n) {
+        renderNotifBadge();
+        if (currentView === "exams") renderExams();
+        if (currentView === "home") renderHomeStations();
+        if (currentView === "station") renderStationExamCard();
+      }
+      return n;
+    });
+    return unsealing;
+  }
+  function firestoreDocUrl(collection, id) {
+    return "https://firestore.googleapis.com/v1/projects/" +
+      encodeURIComponent(CONFIG.firebase.projectId) +
+      "/databases/(default)/documents/" + collection + "/" + id;
+  }
+  // جلب امتحان محطة واحدة للكاش: الظاهر صريح، والمخفي مشفر بس —
+  // التطبيق نفسه ما بيطلبش النص الصريح قبل وقت الظهور أبدًا.
+  // بيرجع Promise بحالة: cached/sealed/gone/error/skip
+  function prefetchTeacherExam(station, hint) {
+    if (!googleConfigured() || isOwnerMode() || !state.profile ||
+        state.profile.provider !== "google") {
+      return Promise.resolve("skip");
+    }
+    var grade = state.profile.grade;
+    var hiddenHint = hint && !Core.announcementRevealed(hint);
+    return new Promise(function (resolve) {
+      freshIdToken(function (uid, idToken) {
+        if (!uid || !idToken) { resolve("error"); return; }
+        var headers = { "Authorization": "Bearer " + idToken };
+        function fetchSealed() {
+          return fetch(firestoreDocUrl("stationExamsSealed",
+            "station-" + station), { headers: headers })
+            .then(function (r) {
+              if (r.status === 404 || r.status === 403) return null;
+              if (!r.ok) throw new Error("http " + r.status);
+              return r.json();
+            }).then(function (doc) {
+              var sealed = Core.sealedExamFromDoc(doc);
+              if (!sealed || sealed.published !== true ||
+                  !Core.examTargetedToStage(sealed, grade)) {
+                // اتلغى نشره/مش لمرحلتك: شيل أي نسخة قديمة.
+                uncacheTeacherExam(station);
+                resolve("gone");
+                return;
+              }
+              sealedExamsCache[String(station)] =
+                { sealed: sealed, fetchedAt: Date.now() };
+              saveSealedExamsCache();
+              // لو جه وقته خلاص فكّه على طول.
+              unsealDueExams().then(function () { resolve("sealed"); });
+            }).catch(function () { resolve("error"); });
+        }
+        if (hiddenHint) { fetchSealed(); return; }
+        fetch(firestoreDocUrl("stationExams", "station-" + station),
+          { headers: headers })
+          .then(function (r) {
+            if (r.status === 404) return { gone: true };
+            if (r.status === 403) return { forbidden: true };
+            if (!r.ok) throw new Error("http " + r.status);
+            return r.json().then(function (doc) { return { doc: doc }; });
+          })
+          .then(function (res) {
+            if (res.gone) { uncacheTeacherExam(station); resolve("gone"); return; }
+            if (res.forbidden) {
+              // ممنوع صريحًا: غالبًا مخفي لسه (القواعد) — هات المشفر.
+              fetchSealed();
+              return;
+            }
+            var exam = Core.teacherExamFromDoc(res.doc);
+            if (!exam || exam.published !== true ||
+                !Core.examTargetedToStage(exam, grade)) {
+              uncacheTeacherExam(station);
+              resolve("gone");
+              return;
+            }
+            if (!Core.examRevealed(exam)) {
+              // ما نخزنش صريح قبل وقته حتى لو القواعد القديمة سمحت.
+              fetchSealed();
+              return;
+            }
+            cacheTeacherExam(exam);
+            if (sealedExamsCache[String(station)]) {
+              delete sealedExamsCache[String(station)];
+              saveSealedExamsCache();
+            }
+            resolve("cached");
+          })
+          .catch(function () { resolve("error"); });
+      });
+    });
+  }
+  // تنزيل كل امتحانات مرحلة الطالب المعلنة للكاش عند الفتح بنت.
+  var prefetchingExams = null;
+  function prefetchTeacherExams() {
+    if (prefetchingExams) return prefetchingExams;
+    if (isOwnerMode() || !state.profile) return Promise.resolve("skip");
+    var grade = state.profile.grade;
+    var seen = {}, jobs = [];
+    Core.sanitizeAnnouncements(announcements).forEach(function (a) {
+      if (a.type !== "exam" || !a.station || seen[a.station]) return;
+      if (!Core.announcementVisibleToStage(a, grade)) return;
+      seen[a.station] = true;
+      jobs.push(prefetchTeacherExam(a.station, a));
+    });
+    prefetchingExams = Promise.all(jobs).then(function () {
+      prefetchingExams = null;
+      return unsealDueExams();
+    }).then(function () {
+      renderNotifBadge();
+      if (currentView === "exams") renderExams();
+      return "ok";
+    }).catch(function () {
+      prefetchingExams = null;
+      return "error";
+    });
+    return prefetchingExams;
+  }
+  // ---- v2.3: نتائج محفوظة على الجهاز ومستنية مزامنة ----
+  function pendingSyncCount() {
+    if (isOwnerMode()) return 0;
+    return Core.pendingSyncAttempts(state.stations).length;
+  }
+  function syncPendingHtml() {
+    var n = pendingSyncCount();
+    if (!n) return "";
+    var online = navigator.onLine !== false;
+    return '<div class="sync-pending" role="status">' +
+      "<strong>محفوظ على الجهاز وهيتبعت لما النت يرجع</strong>" +
+      "<span>عندك " + n + (n === 1 ? " نتيجة امتحان" : " نتائج امتحانات") +
+      " لسه ما وصلتش للمستر. " +
+      (online ? "بنحاول نبعتها دلوقتي، ولو ما وصلتش هتفضل محفوظة هنا."
+              : "أول ما النت يرجع وتفتح التطبيق هتتبعت لوحدها.") +
+      "</span></div>";
+  }
+  function attemptTagsHtml(a) {
+    var label = Core.attemptSubmitLabel(a);
+    if (!label) return "";
+    return ' <span class="status-tag ' +
+      (a.syncPending ? "status-progress" : "status-overdue") + '">' +
+      esc(label) + "</span>";
+  }
   function studentNotifications() {
     if (isOwnerMode() || !state.profile) return [];
     ensureHomeworkAssignedAll();
@@ -1294,6 +1527,9 @@
       renderNotifBadge();
       if (status === "ok") {
         announceNewStudentNotifications();
+        // تنزيل امتحانات المرحلة للكاش (الظاهر صريح والمخفي مشفر)
+        // عشان الامتحان يشتغل أوفلاين ويظهر في وقته من غير نت.
+        prefetchTeacherExams();
         if (currentView === "exams") renderExams();
         if (currentView === "home") renderHomeStations();
       }
@@ -1544,11 +1780,26 @@
           }
           function patchProfile() {
             if (!state.profile || state.profile.provider !== "google") return null;
+            var wasPending = pendingSyncCount();
             return fetch(url, {
               method: "PATCH", headers: headers,
               body: JSON.stringify(Core.firestoreProfileFields(state.profile,
                 Core.cloudProgressSummary(DATA, state)))
-            }).then(function () {
+            }).then(function (r) {
+              if (!r.ok) throw new Error("http " + r.status);
+              // وصلت فعلًا: المعلّق على الجهاز بقى متزامنًا.
+              if (wasPending) {
+                state.stations = Core.markAttemptsSynced(
+                  state.stations, Date.now());
+                saveState();
+                toast("وصلت نتيجتك للمستر ✓");
+                var syncEl = $("#exam-sync-status");
+                if (syncEl) {
+                  syncEl.textContent =
+                    "نتيجتك وصلت للمستر واتحفظت في ملفك ✓";
+                }
+                if (currentView === "exams") renderExams();
+              }
               renderStudentCards();
               if (currentView === "account") renderAccount();
             });
@@ -1661,6 +1912,20 @@
   }
   function route() {
     var h = (location.hash || "#home").slice(1);
+    // أثناء الامتحان مفيش تنقل لأقسام تانية (قاموس/محطات/...) —
+    // الخروج الوحيد تسليم أو تأكيد إنهاء بيتسلّم بإجاباتك.
+    if (typeof stationExamRun !== "undefined" && stationExamRun &&
+        !stationExamRun.submitted && currentView === "station-exam") {
+      try {
+        history.replaceState(null, "", "#" +
+          (stationExamRun.returnTo === "exams"
+            ? "exams" : "station/" + stationExamRun.n));
+      } catch (e) { /* تجاهل */ }
+      show("station-exam");
+      renderStationExamQuestion();
+      toast("انت في امتحان دلوقتي — كمّل أو سلّم الأول، ومفيش تنقل لأقسام تانية أثناء الامتحان.");
+      return;
+    }
     if (h.indexOf("station/") === 0) {
       var sn = parseInt(h.slice(8), 10);
       if (openStation(sn)) { show("station"); return; }
@@ -2783,6 +3048,10 @@
         ? "امتحانات المستر المنشورة لمرحلتك (" + gradeLabel(grade) +
           ")، ودرجتك وغلطاتك بشرحها هيتحفظوا في سجلّك تحت."
         : "سجّل مرحلتك عشان امتحانات المستر الموجهة لها تظهر هنا.";
+    if (sub && !isOwnerMode() && grade) {
+      sub.textContent += " الامتحان بينزّل على جهازك أول ما تفتح بنت،" +
+        " وبعدها تمتحن من غير نت ونتيجتك تتبعت لما النت يرجع.";
+    }
     var exams = isOwnerMode()
       ? Core.sanitizeAnnouncements(announcements).filter(function (a) {
           return a.type === "exam" && a.station;
@@ -2796,12 +3065,32 @@
       return true;
     }).sort(function (a, b) { return b.createdAt - a.createdAt; });
     var attempts = teacherAttempts();
+    // امتحان ظهر من الكاش المشفر (أو اتظهر يدويًا وإعلانه لسه
+    // ما اتحدثش عند الطالب) يبان هنا حتى لو إعلانه مخفي لسه.
+    if (!isOwnerMode()) {
+      var listed = {};
+      exams.forEach(function (a) { listed[a.station] = true; });
+      Object.keys(teacherExamsCache).forEach(function (k) {
+        var entry = teacherExamsCache[k];
+        var exam = entry && entry.exam;
+        if (!exam || listed[exam.station]) return;
+        if (!Core.examVisibleToStage(exam, grade)) return;
+        listed[exam.station] = true;
+        exams.push({ station: exam.station,
+          title: "امتحان جديد من المستر: " + exam.title,
+          body: "", targetStages: exam.targetStages,
+          createdAt: exam.publishedAt || entry.fetchedAt || 0 });
+      });
+      exams.sort(function (a, b) { return b.createdAt - a.createdAt; });
+    }
     var list = $("#exam-list");
-    list.innerHTML = exams.length ? exams.map(function (a) {
+    list.innerHTML = syncPendingHtml() + (exams.length ? exams.map(function (a) {
       var mine = attempts.filter(function (t) { return t.station === a.station; });
       var best = mine.length
         ? Math.max.apply(null, mine.map(function (t) { return t.percent; })) : null;
-      var title = a.title.replace(/^امتحان جديد من المستر:\s*/, "");
+      var cachedExam = cachedTeacherExamFor(a.station);
+      var title = cachedExam ? cachedExam.title
+        : a.title.replace(/^امتحان جديد من المستر:\s*/, "");
       return '<div class="card exam-card" data-teacher-exam="' + a.station + '">' +
         '<div class="card-head-row"><h3 class="card-title" style="margin:0">' +
         esc(title) + "</h3>" +
@@ -2814,7 +3103,11 @@
         '<span class="meta-tag">موجه لـ: ' +
         esc(a.targetStages.length
           ? a.targetStages.map(gradeLabel).join(" + ") : "كل المراحل") +
-        "</span></div>" +
+        "</span>" +
+        (cachedTeacherExamFor(a.station)
+          ? '<span class="meta-tag meta-tag-offline">منزّل على جهازك — يشتغل من غير نت ✓</span>'
+          : '<span class="meta-tag">هيتنزّل على جهازك أول ما تفتح بنت</span>') +
+        "</div>" +
         (a.body ? "<p>" + esc(a.body) + "</p>" : "") +
         '<p class="due-line">' + (mine.length
           ? "محاولاتك: " + mine.length + " · آخر نتيجة: " + mine[0].score +
@@ -2830,7 +3123,7 @@
         '<div class="big">لسه مفيش امتحان من المستر</div>' +
         "<p>السكشن ده فاضي دلوقتي. أول ما المستر ينشر امتحانًا لمرحلتك " +
         "هيظهر هنا وهيوصلك إشعار في الجرس، وتمتحن ودرجتك وغلطاتك " +
-        "بشرحها هيتحفظوا في سجلّك.</p></div>";
+        "بشرحها هيتحفظوا في سجلّك.</p></div>");
     list.querySelectorAll("[data-teacher-exam-start]").forEach(function (b) {
       b.addEventListener("click", function () {
         openTeacherExam(+b.getAttribute("data-teacher-exam-start"));
@@ -2849,6 +3142,8 @@
             (a.passed ? "status-done" : "status-overdue") + '">' +
             a.score + " من " + a.total + " (" + a.percent + "٪) " +
             (a.passed ? "ناجح ✓" : "لسه") + "</span></div>" +
+            (attemptTagsHtml(a)
+              ? '<p class="due-line">' + attemptTagsHtml(a) + "</p>" : "") +
             "<details class=\"attempt-wrong\"><summary>غلطاتي وشرحها (" +
             ((a.wrongDetails || []).length || (a.wrongWords || []).length) +
             ")</summary>" + attemptWrongHtml(a) + "</details></div>";
@@ -2871,31 +3166,57 @@
       nav("exams");
       return;
     }
+    function startWith(exam) {
+      stationUi.n = station;
+      stationUi.teacherExam = exam;
+      stationUi.teacherExamState = "teacher";
+      startStationExam({ returnTo: "exams" });
+    }
+    // أوفلاين: النسخة المنزّلة على الجهاز تكفي بالكامل.
+    var cached = cachedTeacherExamFor(station);
+    if (cached && navigator.onLine === false) { startWith(cached); return; }
+    // مشفر وجه وقت ظهوره: فكّه محليًا من غير نت.
+    var sealedEntry = sealedEntryFor(station);
+    if (sealedEntry && Core.examRevealed(sealedEntry.sealed) &&
+        navigator.onLine === false) {
+      unsealDueExams().then(function () {
+        var exam = cachedTeacherExamFor(station);
+        if (exam) startWith(exam);
+        else toast("معرفناش نفتح الامتحان من الجهاز. افتح بنت مرة وجرّب تاني.");
+      });
+      return;
+    }
+    if (sealedEntry && !Core.examRevealed(sealedEntry.sealed)) {
+      toast("الامتحان ده مش متاح دلوقتي.");
+      nav("exams"); renderExams();
+      return;
+    }
     toast("بنجيب امتحان المستر…");
     freshIdToken(function (uid, idToken) {
       if (!uid || !idToken) {
+        if (cached) { startWith(cached); return; }
         toast("معرفناش نجيب الامتحان. اتأكد من النت وجرّب تاني.");
         return;
       }
-      var url = "https://firestore.googleapis.com/v1/projects/" +
-        encodeURIComponent(CONFIG.firebase.projectId) +
-        "/databases/(default)/documents/stationExams/station-" + station;
+      var url = firestoreDocUrl("stationExams", "station-" + station);
       fetch(url, { headers: { "Authorization": "Bearer " + idToken } })
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (doc) {
           var exam = Core.teacherExamFromDoc(doc);
           var grade = state.profile.grade;
           if (!exam || !Core.examVisibleToStage(exam, grade)) {
+            if (cached) { startWith(cached); return; }
+            // يمكن مخفي لسه: نزّل المشفر للكاش وخلاص.
+            prefetchTeacherExam(station, null);
             toast("الامتحان ده مش متاح لمرحلتك دلوقتي، أو المستر وقّف نشره.");
             nav("exams"); renderExams();
             return;
           }
-          stationUi.n = station;
-          stationUi.teacherExam = exam;
-          stationUi.teacherExamState = "teacher";
-          startStationExam({ returnTo: "exams" });
+          cacheTeacherExam(exam);
+          startWith(exam);
         })
         .catch(function () {
+          if (cached) { startWith(cached); return; }
           toast("معرفناش نجيب الامتحان. اتأكد من النت وجرّب تاني.");
         });
     });
@@ -3427,44 +3748,112 @@
   // امتحان المستر المنشور للمحطة من Firestore (stationExams/station-N).
   // أي فشل (نت/قواعد لسه ما اتنشرتش/مفيش امتحان) يخلي الامتحان الذكي هو البديل.
   function fetchTeacherExam(n) {
+    // الكاش أولًا: الامتحان المنزّل يبان فورًا ويشتغل أوفلاين،
+    // والمخفي المشفر ما يبانش أصلًا لحد وقت ظهوره.
+    var cached = cachedTeacherExamFor(n);
+    if (cached) {
+      stationUi.teacherExam = cached;
+      stationUi.teacherExamState = "teacher";
+    } else if (stationUi.teacherExamState !== "teacher") {
+      stationUi.teacherExam = null;
+      stationUi.teacherExamState = "idle";
+    }
     if (!googleConfigured() || !state.profile ||
         state.profile.provider !== "google") {
-      stationUi.teacherExamState = "none";
+      if (!cached) stationUi.teacherExamState = "none";
       renderStationExamCard();
       return;
     }
-    stationUi.teacherExamState = "loading";
+    if (navigator.onLine === false) {
+      if (!cached) {
+        // يمكن المشفر جه وقته: فكّه محليًا.
+        unsealDueExams().then(function () {
+          var exam = cachedTeacherExamFor(n);
+          if (exam && stationUi.n === n) {
+            stationUi.teacherExam = exam;
+            stationUi.teacherExamState = "teacher";
+          } else if (stationUi.n === n) {
+            stationUi.teacherExamState = "none";
+          }
+          renderStationExamCard();
+        });
+      } else {
+        renderStationExamCard();
+      }
+      return;
+    }
+    if (!cached) stationUi.teacherExamState = "loading";
+    renderStationExamCard();
     freshIdToken(function (uid, idToken) {
       if (!uid || !idToken) {
-        stationUi.teacherExamState = "none";
-        renderStationExamCard();
+        if (stationUi.n === n && !cached) {
+          stationUi.teacherExamState = "none";
+          renderStationExamCard();
+        }
         return;
       }
-      var url = "https://firestore.googleapis.com/v1/projects/" +
-        encodeURIComponent(CONFIG.firebase.projectId) +
-        "/databases/(default)/documents/stationExams/station-" + n;
+      var url = firestoreDocUrl("stationExams", "station-" + n);
       fetch(url, { headers: { "Authorization": "Bearer " + idToken } })
-        .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (doc) {
-          var exam = Core.teacherExamFromDoc(doc);
+        .then(function (r) {
+          if (r.status === 403) return { forbidden: true };
+          if (r.status === 404) return { gone: true };
+          return r.ok ? r.json().then(function (doc) {
+            return { doc: doc };
+          }) : { error: true };
+        })
+        .then(function (res) {
           if (stationUi.n !== n) return;
-          // توجيه المراحل: غير المستهدف ما يشوفش امتحان المستر أصلًا
-          // وبياخد الذكي. القواعد بتمنع قراءته مباشرة، والفلترة دي
-          // حماية تانية لو القواعد الجديدة لسه ما اتنشرتش.
+          if (res.forbidden) {
+            // مخفي لسه أو مش لمرحلتك: نزّل المشفر، والطالب يشوف
+            // الامتحان الذكي لحد وقت الظهور.
+            prefetchTeacherExam(n, { manualHidden: true });
+            if (!cached) {
+              stationUi.teacherExam = null;
+              stationUi.teacherExamState = "none";
+            }
+            renderStationExamCard();
+            return;
+          }
+          if (res.gone) {
+            uncacheTeacherExam(n);
+            stationUi.teacherExam = null;
+            stationUi.teacherExamState = "none";
+            renderStationExamCard();
+            return;
+          }
+          if (res.error) {
+            if (!cached) stationUi.teacherExamState = "none";
+            renderStationExamCard();
+            return;
+          }
+          var exam = Core.teacherExamFromDoc(res.doc);
           var myGrade = (state.profile && state.profile.grade) || state.grade;
+          if (exam && Core.examTargetedToStage(exam, myGrade) &&
+              !Core.examRevealed(exam)) {
+            prefetchTeacherExam(n, { manualHidden: true });
+            stationUi.teacherExam = null;
+            stationUi.teacherExamState = "none";
+            renderStationExamCard();
+            return;
+          }
           stationUi.teacherExam =
             (exam && Core.examVisibleToStage(exam, myGrade)) ? exam : null;
-          stationUi.teacherExamState = stationUi.teacherExam ? "teacher" : "none";
+          if (stationUi.teacherExam) cacheTeacherExam(stationUi.teacherExam);
+          stationUi.teacherExamState =
+            stationUi.teacherExam ? "teacher" : "none";
           renderStationExamCard();
         })
         .catch(function () {
           if (stationUi.n !== n) return;
-          stationUi.teacherExam = null;
-          stationUi.teacherExamState = "none";
+          if (!cached) {
+            stationUi.teacherExam = null;
+            stationUi.teacherExamState = "none";
+          }
           renderStationExamCard();
         });
     });
   }
+
   // ---- v1.5: نطق بشري بفهرس موثّق + كاش على الجهاز ----
   // الخطة من Core.audioPlan: تسجيل مباشر، أو تسجيلات مكوّنات العبارة
   // ورا بعض، أو أقرب صيغة مسجلة (موسومة)، أو مرشحات لكلمة معدّلة.
@@ -4247,6 +4636,7 @@
       '</span><span class="meta-tag">' + qCount + " أسئلة</span>" +
       '<span class="meta-tag">المدة: ' + minutes + " دقيقة</span>" +
       '<span class="meta-tag">النجاح من ' + passPercent + "٪</span></div>" +
+      examGuardWarningHtml(isTeacher) +
       "<p>" + (isTeacher
         ? "ده الامتحان اللي المستر نشره للمحطة دي وموجه لمرحلتك (" +
           esc(Core.targetStagesLabel(exam)) + ")، ونتيجتك هتوصله بتفاصيلها."
@@ -4262,6 +4652,7 @@
         : '<p class="due-line">لسه ما امتحنتش على المحطة دي.</p>') +
       '<p class="due-line">نسبة حفظك للمحطة: ' + study.percent + "٪ (" +
       study.known + " من " + study.total + " كلمة حفظتها).</p>" +
+      syncPendingHtml() +
       '<button class="btn-ghost" id="station-exam-review" style="width:100%;margin-bottom:10px">' +
       "مراجعة سريعة قبل الامتحان (الصعب الأول)</button>" +
       '<button class="btn-primary btn-gold" id="station-exam-start"' +
@@ -4279,7 +4670,8 @@
               " · محاولة " + a.attemptNo + "</span><span><strong>" + a.score +
               " من " + a.total + " (" + a.percent + "٪)</strong> " +
               (a.passed ? "ناجح ✓" : "راسب") + " · " +
-              esc(fmtDateTime(a.at)) + "</span></div>";
+              esc(fmtDateTime(a.at)) + attemptTagsHtml(a) +
+              "</span></div>";
           }).join("") + "</div>"
         : "");
     var start = $("#station-exam-start");
@@ -4305,6 +4697,137 @@
     });
   }
   var stationExamRun = null;
+  // ---- v2.3: حماية الامتحان (خروج 5 ثواني = تسليم قسري) ----
+  function examGuardWarningHtml(isTeacher) {
+    return '<div class="exam-guard-warning" role="note">' +
+      "<strong>تنبيه قبل ما تبدأ:</strong> لو خرجت من التطبيق أثناء " +
+      "الامتحان (بدّلت تطبيق أو قفلت الشاشة) لمدة 5 ثواني، الامتحان " +
+      "هيقفل ويتسلّم لوحده بإجاباتك الحالية، ودرجتك هتوصل للمستر " +
+      "بوسم «تسليم قسري — خرج من التطبيق». " +
+      (isTeacher
+        ? "الامتحان منزّل على جهازك ويشتغل من غير نت، ونتيجتك " +
+          "هتتحفظ وتتبعت لما النت يرجع لو مفيش نت وقت التسليم."
+        : "نتيجتك هتتحفظ على الجهاز وتتبعت للمستر لما النت يرجع " +
+          "لو مفيش نت وقت التسليم.") +
+      "</div>";
+  }
+  var EXAM_DRAFT_KEY = "konoz_exam_draft_v1";
+  function saveExamDraft() {
+    var run = stationExamRun;
+    if (!run || run.submitted) return;
+    try {
+      localStorage.setItem(EXAM_DRAFT_KEY, JSON.stringify({
+        n: run.n, title: run.title, examType: run.examType,
+        examId: run.examId, passPercent: run.passPercent,
+        questions: run.questions, answers: run.answers, idx: run.idx,
+        startedAt: run.startedAt, deadline: run.deadline,
+        returnTo: run.returnTo, awayStartedAt: run.awayStartedAt || 0,
+        awayCount: run.awayCount || 0, savedAt: Date.now(),
+        uid: state.profile ? state.profile.uid || "" : "",
+        owner: isOwnerMode()
+      }));
+    } catch (e) { /* المسودة نجاة إضافية */ }
+  }
+  function clearExamDraft() {
+    try { localStorage.removeItem(EXAM_DRAFT_KEY); } catch (e) { /* تجاهل */ }
+  }
+  function examAway(source) {
+    var run = stationExamRun;
+    if (!run || run.submitted || run.awayStartedAt) return;
+    run.awayStartedAt = Date.now();
+    run.awaySource = source || "";
+    saveExamDraft();
+  }
+  function examReturned() {
+    var run = stationExamRun;
+    if (!run || run.submitted || !run.awayStartedAt) return;
+    if (document.hidden) return;
+    var decision = Core.examGuardDecision(run.awayStartedAt, Date.now());
+    if (decision.expired) {
+      finishStationExam(false,
+        { forced: true, reason: "exit", awayMs: decision.awayMs });
+      return;
+    }
+    var secs = Math.max(1, Math.round(decision.awayMs / 1000));
+    run.awayStartedAt = 0;
+    run.awayCount = (run.awayCount || 0) + 1;
+    run.awayWarning = "رجعت في الوقت المناسب — كنت بره التطبيق " +
+      secs + (secs === 1 ? " ثانية" : " ثواني") +
+      ". لو خرجت 5 ثواني الامتحان هيقفل ويتسلّم لوحده ودرجتك " +
+      "هتوصل للمستر بوسم تسليم قسري.";
+    saveExamDraft();
+    toast(run.awayWarning, "error");
+    if (currentView === "station-exam") renderStationExamQuestion();
+  }
+  function confirmQuitExam() {
+    var run = stationExamRun;
+    if (!run || run.submitted) return;
+    openConfirm({
+      title: "تخرج من الامتحان؟",
+      text: "لو خرجت دلوقتي الامتحان هيتسلّم بإجاباتك الحالية " +
+        "ودرجتك هتوصل للمستر بوسم «تسليم قسري — خرج من التطبيق».",
+      confirmLabel: "سلّم واخرج",
+      cancelLabel: "كمّل الامتحان"
+    }).then(function (ok) {
+      if (ok && stationExamRun && !stationExamRun.submitted) {
+        finishStationExam(false, { forced: true, reason: "exit",
+                                  awayMs: 0 });
+      }
+    });
+  }
+  // استرجاع مسودة بعد قفل التطبيق/الجهاز أثناء الامتحان: لو الغياب
+  // عدّى 5 ثواني (أو وقت الامتحان خلص) يتسلّم قسريًا على طول،
+  // ولو رجع في أقل من 5 ثواني يكمل من مكانه.
+  function restoreExamDraft() {
+    var draft = null;
+    try {
+      draft = JSON.parse(localStorage.getItem(EXAM_DRAFT_KEY) || "null");
+    } catch (e) { draft = null; }
+    if (!draft || !Array.isArray(draft.questions) ||
+        !draft.questions.length) {
+      clearExamDraft();
+      return false;
+    }
+    var myUid = state.profile ? state.profile.uid || "" : "";
+    if (!!draft.owner !== isOwnerMode() ||
+        (draft.uid && myUid && draft.uid !== myUid)) {
+      clearExamDraft();
+      return false;
+    }
+    if (!isOwnerMode() && !state.profile) return false;
+    var now = Date.now();
+    var awaySince = draft.awayStartedAt || draft.savedAt || now;
+    var decision = Core.examGuardDecision(awaySince, now);
+    stationUi.n = draft.n;
+    stationExamRun = {
+      n: draft.n, title: draft.title || ("امتحان المحطة " + draft.n),
+      examType: draft.examType === "teacher" ? "teacher" : "smart",
+      examId: draft.examId || "",
+      passPercent: draft.passPercent || Core.STATION_PASS_DEFAULT,
+      questions: draft.questions,
+      answers: Array.isArray(draft.answers) ? draft.answers : [],
+      idx: Math.max(0, Math.min(draft.questions.length - 1,
+                                draft.idx || 0)),
+      startedAt: draft.startedAt || now,
+      deadline: draft.deadline || (now + 15 * 60000),
+      timerId: null, reviewing: false, submitted: false,
+      returnTo: draft.returnTo || "station",
+      awayStartedAt: 0, awayCount: draft.awayCount || 0,
+      awayWarning: ""
+    };
+    show("station-exam");
+    if (decision.expired) {
+      finishStationExam(false,
+        { forced: true, reason: "exit", awayMs: decision.awayMs });
+    } else if (now >= stationExamRun.deadline) {
+      finishStationExam(true);
+    } else {
+      renderStationExamQuestion();
+      stationExamRun.timerId = setInterval(tickStationExam, 500);
+      toast("رجعنا لامتحانك من مكان ما وقفت — خليك جوه التطبيق لحد ما تسلّم.");
+    }
+    return true;
+  }
   function stopStationExamTimer() {
     if (stationExamRun && stationExamRun.timerId) {
       clearInterval(stationExamRun.timerId);
@@ -4331,8 +4854,10 @@
       questions: questions, answers: [], idx: 0, startedAt: now,
       deadline: now + minutes * 60000, timerId: null,
       reviewing: false, submitted: false,
-      returnTo: opts.returnTo || "station"
+      returnTo: opts.returnTo || "station",
+      awayStartedAt: 0, awayCount: 0, awayWarning: ""
     };
+    saveExamDraft();
     show("station-exam");
     renderStationExamQuestion();
     stationExamRun.timerId = setInterval(tickStationExam, 500);
@@ -4341,6 +4866,14 @@
   function tickStationExam() {
     var run = stationExamRun;
     if (!run || run.submitted) return;
+    if (run.awayStartedAt) {
+      var guard = Core.examGuardDecision(run.awayStartedAt, Date.now());
+      if (guard.expired) {
+        finishStationExam(false,
+          { forced: true, reason: "exit", awayMs: guard.awayMs });
+        return;
+      }
+    }
     var remain = Math.max(0, Math.round((run.deadline - Date.now()) / 1000));
     var label = $("#station-exam-timer");
     if (label) {
@@ -4391,6 +4924,11 @@
       '<div class="quiz-meta"><span>سؤال ' + (run.idx + 1) + " من " +
       run.questions.length + "</span><span>اتجاوب: " + answered + " من " +
       run.questions.length + "</span></div>" +
+      (run.awayWarning
+        ? '<div class="exam-guard-warning exam-away-warning" role="alert">' +
+          esc(run.awayWarning) + "</div>" : "") +
+      '<div class="exam-guard-strip">حماية الامتحان شغالة: الخروج من ' +
+      "التطبيق 5 ثواني يقفل الامتحان ويسلّمه للمستر لوحده.</div>" +
       '<div class="card anim-in">' + questionHtml(q, run.answers[run.idx]) +
       stationPaletteHtml(run) +
       '<div class="exam-nav"><button class="btn-ghost" id="station-exam-prev"' +
@@ -4399,10 +4937,11 @@
       (run.idx === run.questions.length - 1 ? "مراجعة قبل التسليم" : "التالي") +
       "</button></div>" +
       '<button class="btn-primary btn-gold" id="station-exam-review" style="margin-top:10px">مراجعة وتسليم</button>' +
-      '<button class="btn-ghost" id="station-exam-quit" style="width:100%;margin-top:10px">إنهاء الامتحان من غير تسليم</button></div>';
+      '<button class="btn-ghost" id="station-exam-quit" style="width:100%;margin-top:10px">خروج من الامتحان (هيتسلّم بإجاباتك)</button></div>';
     body.querySelectorAll(".opt-btn").forEach(function (b) {
       b.addEventListener("click", function () {
         run.answers[run.idx] = +b.getAttribute("data-o");
+        saveExamDraft();
         renderStationExamQuestion();
       });
     });
@@ -4418,18 +4957,7 @@
     $("#station-exam-review").addEventListener("click", function () {
       run.reviewing = true; renderStationExamQuestion();
     });
-    $("#station-exam-quit").addEventListener("click", function () {
-      stopStationExamTimer();
-      var n = run.n, back = run.returnTo;
-      stationExamRun = null;
-      if (back === "exams") { nav("exams"); renderExams(); }
-      else {
-        stationUi.tab = "exam";
-        location.hash = "station/" + n;
-        if (currentView === "station-exam") { show("station"); renderStation(); }
-      }
-      toast("خرجت من الامتحان من غير تسليم، ومفيش نتيجة اتسجلت.");
-    });
+    $("#station-exam-quit").addEventListener("click", confirmQuitExam);
     tickStationExam();
   }
   function renderStationExamReview() {
@@ -4443,6 +4971,9 @@
       '<span class="exam-timer" id="station-exam-timer">الوقت المتبقي: ' +
       fmtClock((run.deadline - Date.now()) / 1000) + "</span></div>" +
       '<div class="timer-track"><div class="timer-fill" id="station-exam-timer-fill" style="width:100%"></div></div>' +
+      (run.awayWarning
+        ? '<div class="exam-guard-warning exam-away-warning" role="alert">' +
+          esc(run.awayWarning) + "</div>" : "") +
       '<div class="card anim-in"><h2 class="card-title">' + esc(run.title) + "</h2>" +
       "<p>جاوبت " + (run.questions.length - unanswered.length) + " من " +
       run.questions.length + " سؤال." +
@@ -4462,11 +4993,13 @@
     });
     tickStationExam();
   }
-  function finishStationExam(timedOut) {
+  function finishStationExam(timedOut, opts) {
+    opts = opts || {};
     var run = stationExamRun;
     if (!run || run.submitted) return;
     run.submitted = true;
     stopStationExamTimer();
+    clearExamDraft();
     var res = Core.scoreExam(run.questions, run.answers);
     var wrongWords = [], wrongDetails = [];
     run.questions.forEach(function (q, i) {
@@ -4483,13 +5016,24 @@
     });
     var percent = Core.percentOf(res.correct, res.total);
     var passed = percent >= run.passPercent;
+    var isGoogleStudent = !isOwnerMode() && state.profile &&
+      state.profile.provider === "google";
+    var offlineNow = navigator.onLine === false;
     state.stations = Core.recordStationAttempt(state.stations, {
       station: run.n, title: run.title, score: res.correct,
       total: res.total, passPercent: run.passPercent,
       examType: run.examType, examId: run.examId, at: Date.now(),
       durationSec: Math.round((Date.now() - run.startedAt) / 1000),
+      forcedSubmit: opts.forced === true,
+      submitReason: opts.forced ? "exit" : (timedOut ? "timeout" : "manual"),
+      awayMs: Math.max(0, Math.floor(+opts.awayMs || 0)),
+      submittedOffline: offlineNow,
+      // معلّقة لحد ما رفع ملف الطالب ينجح فعلًا (syncProfileToCloud
+      // بيمسح العلم عند نجاح PATCH بس).
+      syncPending: !!isGoogleStudent,
       wrongWords: wrongWords, wrongDetails: wrongDetails
     });
+    saveState();
     touchActivity(res.total);
     renderStudentCards();
     syncProfileToCloud();
@@ -4508,11 +5052,24 @@
             : "أحسنت! خلّصت المحطة دي، والمحطة اللي بعدها كلماتها بتنزل قريبًا.")
         : "النجاح من " + run.passPercent + "٪. راجع أخطاءك تحت وذاكر كلمات المحطة وجرّب تاني.") +
       "</p>" +
-      '<p class="exam-stats">' + (timedOut ? "اتسلّم لما الوقت خلص. " : "") +
+      '<p class="exam-stats">' +
+      (opts.forced
+        ? "اتقفل الامتحان واتسلّم لوحده عشان خرجت من التطبيق" +
+          (opts.awayMs
+            ? " " + Math.round(opts.awayMs / 1000) + " ثانية" : "") +
+          "، ودرجتك هتوصل للمستر بوسم «تسليم قسري». "
+        : timedOut ? "اتسلّم لما الوقت خلص. " : "") +
       (run.examType === "teacher" ? "امتحان المستر الرسمي" : "امتحان ذكي تلقائي") +
-      " · محاولة " + attempts.length + " · نتيجتك اتحفظت عندك" +
-      (state.profile && state.profile.provider === "google"
-        ? " واتبعتت للمستر في ملفك" : "") + ".</p></div>" +
+      " · محاولة " + attempts.length + " · نتيجتك اتحفظت عندك.</p>" +
+      '<p class="exam-sync-status" id="exam-sync-status" role="status">' +
+      (isGoogleStudent
+        ? (offlineNow
+            ? "محفوظ على الجهاز وهيتبعت لما النت يرجع — درجتك وغلطاتك " +
+              "محفوظين هنا وهتوصل للمستر أول ما النت يرجع وتفتح التطبيق."
+            : "بنبعت نتيجتك للمستر دلوقتي… ولو ما وصلتش هتفضل " +
+              "محفوظة على الجهاز وتتبعت لما النت يرجع.")
+        : "نتيجتك محفوظة على الجهاز ده.") +
+      "</p></div>" +
       reviewAnswersHtml(run.questions, run.answers) +
       (nextOpen
         ? '<button class="btn-primary btn-gold" id="station-result-next">روح للمحطة ' +
@@ -4805,16 +5362,18 @@
   // نشر امتحان محطة يولّد إعلان امتحان للطلاب المستهدفين تلقائيًا،
   // وامتحانات منشورة قبل v1.4 يتعملها إعلانها عند فتح الداشبورد
   // (معرف ثابت لجولة النشر، فمفيش تكرار).
-  function announceExam(exam) {
+  function announceExam(exam, force) {
     var ann = Core.examAnnouncement(exam);
     if (!ann) return Promise.resolve(false);
     var exists = ownerUi.announcements.some(function (a) {
       return a.id === ann.id;
     });
-    if (exists) return Promise.resolve(false);
+    if (exists && !force) return Promise.resolve(false);
     return publishAnnouncement(ann).then(function () {
       ownerUi.announcements = Core.sanitizeAnnouncements(
-        [ann].concat(ownerUi.announcements));
+        [ann].concat(ownerUi.announcements.filter(function (a) {
+          return a.id !== ann.id;
+        })));
       return true;
     }).catch(function () { return false; });
   }
@@ -5245,7 +5804,8 @@
               " · محاولة " + (a.attemptNo || 1) + "</td><td>" +
               (a.score || 0) + " من " + (a.total || 0) + " (" +
               (a.percent || 0) + "٪)</td><td>" +
-              (a.passed ? "ناجح ✓" : "راسب") + "</td><td>" +
+              (a.passed ? "ناجح ✓" : "راسب") +
+              attemptTagsHtml(a) + "</td><td>" +
               esc((a.wrongWords || []).join("، ") || "—") +
               ((a.wrongDetails || []).length
                 ? '<details class="attempt-wrong"><summary>الغلطات بشرحها (' +
@@ -5551,12 +6111,17 @@
         (exam.passPercent || 70) + "٪ · موجه لـ: <strong>" +
         esc(Core.targetStagesLabel(exam)) + "</strong> · إشعار الإكمال عند " +
         (exam.completionPercent || 100) + "٪ · " +
-        (exam.published ? "منشور للطلاب ✓" : "مسودة (مش منشور)") +
+        (exam.published
+          ? esc(Core.examRevealLabel(exam))
+          : "مسودة (مش منشور)") +
         (exam.updatedBy ? " · آخر تعديل: " + esc(exam.updatedBy) : "") +
         "</div>" + ownerExamProgressHtml(exam) +
         '</div><div class="owner-actions">' +
         '<button class="btn-ghost" data-owner-exam-results="' + exam.station +
         '">النتائج مرتبة</button>' +
+        (exam.published && !Core.examRevealed(exam)
+          ? '<button class="btn-ghost" data-owner-exam-reveal="' +
+            exam.station + '">إظهار دلوقتي</button>' : "") +
         '<button class="btn-ghost" data-owner-exam-edit="' + exam.station + '">تعديل</button>' +
         '<button class="btn-danger-outline" data-owner-exam-delete="' + exam.station +
         '">حذف</button></div></div>';
@@ -5571,6 +6136,11 @@
     el.querySelectorAll("[data-owner-exam-edit]").forEach(function (b) {
       b.addEventListener("click", function () {
         ownerEditExam(+b.getAttribute("data-owner-exam-edit"));
+      });
+    });
+    el.querySelectorAll("[data-owner-exam-reveal]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        ownerRevealExamNow(+b.getAttribute("data-owner-exam-reveal"));
       });
     });
     el.querySelectorAll("[data-owner-exam-delete]").forEach(function (b) {
@@ -5763,6 +6333,11 @@
     });
     var published = $("#owner-se-published");
     if (published) published.checked = true;
+    var revealMode = $("#owner-se-reveal-mode");
+    if (revealMode) revealMode.value = "now";
+    var revealAt = $("#owner-se-reveal-at");
+    if (revealAt) revealAt.value = "";
+    renderOwnerRevealMode();
     var error = $("#owner-se-error");
     if (error) error.hidden = true;
     var title = $("#owner-exam-form-title");
@@ -5789,6 +6364,14 @@
     ownerUi.examTargets = Core.examTargetStages(exam);
     $("#owner-se-completion").value = exam.completionPercent || 100;
     $("#owner-se-published").checked = exam.published === true;
+    var revealModeEl = $("#owner-se-reveal-mode");
+    if (revealModeEl) revealModeEl.value = ownerRevealModeOf(exam);
+    var revealAtEl = $("#owner-se-reveal-at");
+    if (revealAtEl) {
+      revealAtEl.value = exam.revealAt
+        ? toLocalInputValue(exam.revealAt) : "";
+    }
+    renderOwnerRevealMode();
     $("#owner-se-manual").value = Core.manualQuestionsToText(exam.questions || []);
     $("#owner-exam-form-title").textContent =
       "تعديل امتحان " + ownerStationTitle(n);
@@ -5796,6 +6379,90 @@
     renderOwnerExamMode();
     var card = $("#owner-exams-card");
     if (card && card.scrollIntoView) card.scrollIntoView({ behavior: "smooth" });
+  }
+  function toLocalInputValue(ms) {
+    var d = new Date(ms);
+    function pad(n) { return (n < 10 ? "0" : "") + n; }
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" +
+      pad(d.getDate()) + "T" + pad(d.getHours()) + ":" +
+      pad(d.getMinutes());
+  }
+  function ownerRevealModeOf(exam) {
+    if (!exam || !exam.published) return "now";
+    if (exam.manualHidden) return "manual";
+    if (exam.revealAt && exam.revealAt > Date.now()) return "scheduled";
+    return "now";
+  }
+  function renderOwnerRevealMode() {
+    var modeEl = $("#owner-se-reveal-mode");
+    var atBox = $("#owner-se-reveal-at-box");
+    var note = $("#owner-se-reveal-note");
+    if (!modeEl) return;
+    var mode = modeEl.value;
+    if (atBox) atBox.hidden = mode !== "scheduled";
+    if (note) {
+      note.textContent = mode === "scheduled"
+        ? "الامتحان هينزّل مشفرًا على أجهزة الطلاب المستهدفين أول ما " +
+          "يفتحوا بنت، ومش هيبان لهم إلا في الوقت ده — وهيظهر " +
+          "تلقائيًا في وقته حتى من غير نت."
+        : mode === "manual"
+          ? "الامتحان هينزّل مشفرًا ومخفيًا، ومش هيبان إلا لما تدوس " +
+            "«إظهار دلوقتي». الإظهار اليدوي يوصل للطالب أول ما يفتح " +
+            "بنت بعدها (الظهور الأوفلاين المضمون للوقت المحدد بس)."
+          : "الامتحان هيبان للطلاب المستهدفين على طول، وبينزّل على " +
+            "أجهزتهم أول ما يفتحوا بنت عشان يمتحنوا أوفلاين بعد كده.";
+    }
+  }
+  // حفظ النسخة المشفرة للمخفي/المجدول، وحذفها للظاهر/المسودة.
+  function ownerSyncSealedExam(exam) {
+    var path = "/stationExamsSealed/station-" + exam.station;
+    if (!exam.published || Core.examRevealed(exam)) {
+      return ownerFetch(path, { method: "DELETE" })
+        .catch(function () { /* مفيش نسخة مشفرة أصلًا */ });
+    }
+    return Core.sealTeacherExam(exam).then(function (sealed) {
+      return ownerFetch(path, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fields: Core.sealedExamFields(
+          sealed, state.owner ? state.owner.email : "") })
+      });
+    });
+  }
+  function ownerRevealExamNow(n) {
+    var exam = null;
+    ownerUi.exams.forEach(function (e) { if (e.station === n) exam = e; });
+    if (!exam) return;
+    openConfirm({
+      title: "إظهار الامتحان دلوقتي؟",
+      text: "امتحان «" + exam.title + "» هيبان للطلاب المستهدفين " +
+        "أول ما يفتحوا التطبيق بنت، وهيوصلهم إشعار بيه.",
+      confirmLabel: "أيوه، اظهره دلوقتي",
+      cancelLabel: "لسه مخفي",
+      danger: false
+    }).then(function (ok) {
+      if (!ok) return;
+      var revealed = Object.assign({}, exam,
+        { manualHidden: false, revealAt: Date.now() });
+      ownerFetch("/stationExams/station-" + n, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fields: Core.teacherExamFields(
+          revealed, state.owner ? state.owner.email : "") })
+      }).then(function () {
+        return ownerSyncSealedExam(revealed);
+      }).then(function () {
+        return announceExam(Object.assign({}, revealed,
+          { updatedBy: state.owner ? state.owner.email : "" }), true);
+      }).then(function () {
+        toast("ظهر امتحان " + ownerStationTitle(n) +
+              " للطلاب المستهدفين ✓");
+        return loadOwnerExams();
+      }).then(function () {
+        renderOwnerExamList();
+        renderOwnerAnnouncements();
+      }).catch(function () {
+        toast("معرفناش نظهر الامتحان. اتأكد من النت وقواعد Firestore وجرّب تاني.", "error");
+      });
+    });
   }
   function ownerSaveExam() {
     var error = $("#owner-se-error");
@@ -5833,8 +6500,21 @@
       completionPercent: Core.sanitizeCompletionPercent(
         +$("#owner-se-completion").value || 100),
       published: $("#owner-se-published").checked,
-      wordKeys: wordKeys, questions: questions
+      wordKeys: wordKeys, questions: questions,
+      revealAt: 0, manualHidden: false
     };
+    var revealMode = ($("#owner-se-reveal-mode") || {}).value || "now";
+    if (exam.published && revealMode === "manual") {
+      exam.manualHidden = true;
+    } else if (exam.published && revealMode === "scheduled") {
+      var revealVal = ($("#owner-se-reveal-at") || {}).value || "";
+      var revealMs = revealVal ? new Date(revealVal).getTime() : 0;
+      if (!revealMs || revealMs <= Date.now()) {
+        fail("اختر تاريخ وساعة ظهور في المستقبل، أو اختر «يظهر فورًا».");
+        return;
+      }
+      exam.revealAt = revealMs;
+    }
     var existingExam = null;
     ownerUi.exams.forEach(function (e) {
       if (e.station === station) existingExam = e;
@@ -5846,12 +6526,20 @@
       body: JSON.stringify({ fields: Core.teacherExamFields(
         exam, state.owner ? state.owner.email : "") })
     }).then(function () {
-      toast((exam.published ? "اتنشر امتحان " : "اتحفظت مسودة امتحان ") +
+      return ownerSyncSealedExam(exam);
+    }).then(function () {
+      toast((exam.published
+              ? (Core.examRevealed(exam)
+                  ? "اتنشر وظهر امتحان "
+                  : "اتنشر مخفي امتحان ")
+              : "اتحفظت مسودة امتحان ") +
             ownerStationTitle(station) + " لـ" +
-            Core.targetStagesLabel(exam) + ".");
+            Core.targetStagesLabel(exam) +
+            (exam.published && !Core.examRevealed(exam)
+              ? " — " + Core.examRevealLabel(exam) + "." : "."));
       if (exam.published) {
         announceExam(Object.assign({}, exam,
-          { updatedBy: state.owner ? state.owner.email : "" }));
+          { updatedBy: state.owner ? state.owner.email : "" }), true);
       }
       return loadOwnerExams();
     }).then(function () {
@@ -5860,7 +6548,7 @@
       processOwnerNotifications();
     })
       .catch(function () {
-        fail("معرفناش نحفظ الامتحان. اتأكد إن قواعد Firestore المنشورة فيها stationExams وجرّب تاني.");
+        fail("معرفناش نحفظ الامتحان أو نسخته المشفرة. اتأكد إن قواعد Firestore الجديدة منشورة (stationExamsSealed ووقت الظهور) وجرّب تاني.");
       });
   }
   function ownerDeleteExam(n) {
@@ -5872,6 +6560,10 @@
     }).then(function (ok) {
       if (!ok) return;
     ownerFetch("/stationExams/station-" + n, { method: "DELETE" })
+      .then(function () {
+        return ownerFetch("/stationExamsSealed/station-" + n,
+          { method: "DELETE" }).catch(function () { /* مفيش مشفر */ });
+      })
       .then(function () {
         toast("اتحذف امتحان " + ownerStationTitle(n) + ".");
         if (ownerUi.resultsStation === n) ownerUi.resultsStation = 0;
@@ -6271,6 +6963,24 @@
       '<p class="muted-note" id="owner-se-manual-count"></p></div>' +
       '<label class="fav-toggle"><input type="checkbox" id="owner-se-published" checked>' +
       "<span>منشور للطلاب (من غير نشر يفضل مسودة والطالب يمتحن الامتحان الذكي)</span></label>" +
+      '<div class="owner-form-step"><span class="step-num">4</span>' +
+      "امتى يظهر الامتحان للطلبة؟</div>" +
+      '<label class="field-label" for="owner-se-reveal-mode">وقت الظهور</label>' +
+      '<select id="owner-se-reveal-mode">' +
+      '<option value="now">يظهر فورًا</option>' +
+      '<option value="scheduled">يظهر في تاريخ وساعة أحددهم</option>' +
+      '<option value="manual">مخفي لحد ما أظهره يدويًا بدوسة</option>' +
+      "</select>" +
+      '<div id="owner-se-reveal-at-box" hidden>' +
+      '<label class="field-label" for="owner-se-reveal-at">تاريخ وساعة الظهور</label>' +
+      '<input id="owner-se-reveal-at" type="datetime-local"></div>' +
+      '<p class="muted-note" id="owner-se-reveal-note"></p>' +
+      '<p class="muted-note">بصراحة: الامتحان المخفي بينزّل مشفرًا ' +
+      "على أجهزة الطلاب عشان يظهر في وقته حتى من غير نت، وقواعد " +
+      "Firestore تمنع قراءة محتواه الصريح قبل وقته. ده يمنع القراءة " +
+      "العادية والمباشرة، لكنه مش سرية مطلقة ضد طالب مصمم يستخرج " +
+      "مفتاح الفك من التطبيق نفسه — السرية المطلقة مع ظهور أوفلاين " +
+      "مستحيلة من غير نت وقت الظهور.</p>" +
       '<p class="form-error" id="owner-se-error" role="alert" hidden></p>' +
       '<div class="owner-actions">' +
       '<button class="btn-primary btn-gold" id="owner-se-save">حفظ الامتحان</button>' +
@@ -6480,6 +7190,11 @@
     });
     $("#owner-se-manual").addEventListener("input", ownerUpdateManualCount);
     $("#owner-se-save").addEventListener("click", ownerSaveExam);
+    var revealModeBind = $("#owner-se-reveal-mode");
+    if (revealModeBind) {
+      revealModeBind.addEventListener("change", renderOwnerRevealMode);
+      renderOwnerRevealMode();
+    }
     var annPublish = $("#owner-ann-publish");
     if (annPublish) annPublish.addEventListener("click", ownerPublishAnnouncement);
     renderOwnerAnnouncements();
@@ -6578,7 +7293,7 @@
     if (gradeNote) gradeNote.textContent = STAGE_LOCK_NOTE;
     renderProgress($("#account-progress"));
     renderReviewSummary("account");
-    var v = "2.2";
+    var v = "2.3";
     if (window.KonozAndroid && typeof window.KonozAndroid.getVersionName === "function") {
       try { v = window.KonozAndroid.getVersionName() || v; } catch (e) { /* الافتراضي */ }
     }
@@ -6828,7 +7543,7 @@
   });
 
   // ---- التحديث داخل التطبيق (أندرويد عبر الجسر، آيفون PWA عبر Service Worker) ----
-  var CURRENT_VERSION_CODE = 23;
+  var CURRENT_VERSION_CODE = 24;
   var updateInfo = null;      // {version, versionCode, notes, sha256}
   var updateState = "none";   // none | available | downloading | ready | pwa
   function seenUpdateVc() {
@@ -6985,6 +7700,52 @@
   });
   $("#update-check").addEventListener("click", function () { checkForUpdate(true); });
 
+  // ---- v2.3: مستمعات حماية الامتحان والاتصال ----
+  // الخروج: إخفاء الصفحة/تبديل تطبيق/قفل شاشة/فقدان تركيز/إيقاف
+  // أندرويد. الرجوع قبل 5 ثواني تنبيه وعدّاد، وبعدها تسليم قسري
+  // بيتقاس بوقت الحائط حتى لو JS اتجمد في الخلفية (آيفون PWA:
+  // المتصفح قد يجمد الصفحة، فالتسليم يتنفذ لحظة الرجوع قبل ما
+  // الطالب يجاوب أي سؤال تاني).
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) examAway("hidden");
+    else examReturned();
+  });
+  window.addEventListener("blur", function () { examAway("blur"); });
+  window.addEventListener("focus", function () { examReturned(); });
+  window.addEventListener("pagehide", function () { examAway("pagehide"); });
+  window.addEventListener("pageshow", function () { examReturned(); });
+  document.addEventListener("freeze", function () { examAway("freeze"); });
+  document.addEventListener("resume", function () { examReturned(); });
+  window.onKonozAppPause = function () { examAway("android-pause"); };
+  window.onKonozAppResume = function () {
+    examReturned();
+    // رجوع للتطبيق: فك مشفر جه وقته + ابعت المعلّق لو فيه نت.
+    unsealDueExams();
+    if (!isOwnerMode() && state.profile && pendingSyncCount()) {
+      syncProfileToCloud();
+    }
+  };
+  window.addEventListener("online", function () {
+    // النت رجع: ابعت النتائج المعلّقة ونزّل الامتحانات للكاش.
+    if (!isOwnerMode() && state.profile) {
+      if (pendingSyncCount()) toast("النت رجع — بنبعت نتيجتك المحفوظة للمستر…");
+      syncProfileToCloud();
+      fetchAnnouncements(true);
+    }
+    if (currentView === "exams") renderExams();
+  });
+  window.addEventListener("offline", function () {
+    if (stationExamRun && !stationExamRun.submitted) {
+      toast("النت قطع — كمّل امتحانك عادي، نتيجتك هتتحفظ على الجهاز وتتبعت لما النت يرجع.");
+    }
+    if (currentView === "exams") renderExams();
+  });
+  // فحص دوري خفيف: امتحان مخفي جه وقت ظهوره والتطبيق مفتوح يظهر
+  // لوحده حتى من غير نت (فك محلي من الكاش المشفر).
+  setInterval(function () {
+    unsealDueExams();
+  }, 30000);
+
   // عند الفتح: لو فيه تنزيل جاهز أو شغال من مرة فاتت اعرضه، وافحص بهدوء.
   (function initUpdates() {
     if (window.KonozAndroid && typeof window.KonozAndroid.getUpdateState === "function") {
@@ -7012,6 +7773,10 @@
     syncProfileToCloud();
   }
   try { route(); } catch (e) { show("home"); }
+  // v2.3 عند الفتح: فك امتحان مخفي جه وقته من الكاش المشفر (حتى
+  // أوفلاين)، واسترجع/سلّم مسودة امتحان اتقفل التطبيق أثناءه.
+  try { unsealDueExams(); } catch (e) { /* تجاهل */ }
+  try { restoreExamDraft(); } catch (e) { /* المسودة ما تعطلش الفتح */ }
   if (isOwnerMode()) {
     state.owner.lastLoginAt = Date.now();
     saveState();
@@ -7052,6 +7817,10 @@
     setInterval(function () {
       if (!isOwnerMode() && state.profile) {
         try { fetchAnnouncements(true); } catch (e) { /* تجاهل */ }
+        // إعادة محاولة إرسال النتائج المعلّقة كل 5 دقائق.
+        try {
+          if (pendingSyncCount()) syncProfileToCloud();
+        } catch (e) { /* تجاهل */ }
       }
     }, 5 * 60 * 1000);
     try {
