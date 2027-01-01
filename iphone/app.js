@@ -62,6 +62,8 @@
     star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" opacity=".28" stroke="none" d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9l-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z"/><path d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9l-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z"/></svg>',
     bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" opacity=".28" stroke="none" d="M18 8a6 6 0 1 0-12 0c0 6-2.6 7.6-2.6 7.6h17.2S18 14 18 8z"/><path d="M18 8a6 6 0 1 0-12 0c0 6-2.6 7.6-2.6 7.6h17.2S18 14 18 8z"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/><circle cx="12" cy="4.6" r="1.1" fill="currentColor" stroke="none"/></svg>',
     share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3" fill="currentColor" opacity=".32" stroke="none"/><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3" fill="currentColor" stroke="none"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3" fill="currentColor" opacity=".32" stroke="none"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>',
+    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="currentColor" opacity=".35" stroke="none"/><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>',
+    practice: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="currentColor" opacity=".18" stroke="none"/><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5.2"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><path d="m12 12 6.5-6.5M15.5 5.5h3v3"/></svg>',
     starFill: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9l-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z"/></svg>'
   };
 
@@ -1775,6 +1777,7 @@
             var grammarResetBefore = state.grammar.resetAppliedAt || 0;
             state.grammar = Core.applyGrammarAdmin(state.grammar, {
               unlockThrough: existing.grammarAdminUnlock || 0,
+              practiceUnlockThrough: existing.grammarPracticeAdminUnlock || 0,
               passPercent: existing.grammarPassPercent || 0,
               resetAt: existing.grammarResetAt || 0
             });
@@ -1890,14 +1893,15 @@
   }
 
   // ---- التنقل ----
-  var VIEWS = ["home", "grammar", "lesson", "dictionary", "exams", "account",
+  var VIEWS = ["home", "grammar", "lesson", "dictionary", "exams", "account", "settings",
                "flashcards", "mistakes", "homework", "homework-run", "progress",
                "stations", "station", "station-exam", "owner", "detail"];
   // v2.0: الشريط السفلي رئيسية/محطات/قاموس/قواعد/امتحانات، وحسابي فوق
   // وفي السايدبار (بلا حالة نشطة سفلية). الدرس تبع القواعد.
   var NAV_OF = { home: "home", grammar: "grammar", lesson: "grammar",
-                 dictionary: "dictionary", exams: "exams", account: "",
-                 flashcards: "dictionary", mistakes: "exams",
+                 dictionary: "stations", exams: "exams", account: "settings",
+                 settings: "settings",
+                 flashcards: "stations", mistakes: "exams",
                  homework: "exams", "homework-run": "exams", progress: "",
                  stations: "stations", station: "stations",
                  "station-exam": "stations", owner: "", detail: "home" };
@@ -1913,13 +1917,23 @@
       else b.removeAttribute("aria-current");
     });
     $all(".sidebar-link[data-side-nav]").forEach(function (b) {
-      b.classList.toggle("active", b.getAttribute("data-side-nav") === view);
+      var sn = b.getAttribute("data-side-nav");
+      b.classList.toggle("active", sn === view ||
+        (sn === "practice" && view === "grammar" && grammarFilter.track === "practice") ||
+        (sn === "grammar" && view === "grammar" && grammarFilter.track !== "practice"));
     });
     window.scrollTo(0, 0);
   }
   function nav(view) {
+    if (view === "practice") {
+      grammarFilter.track = "practice"; grammarFilter.part = "all";
+      if (location.hash !== "#practice") location.hash = "practice";
+      else { show("grammar"); renderGrammar(); }
+      return;
+    }
+    if (view === "grammar") { grammarFilter.track = "lessons"; grammarFilter.part = "all"; }
     if (location.hash !== "#" + view) location.hash = view;
-    else show(view);
+    else { show(view); route(); }
   }
   function route() {
     var h = (location.hash || "#home").slice(1);
@@ -1936,6 +1950,10 @@
       renderStationExamQuestion();
       toast("انت في امتحان دلوقتي — كمّل أو سلّم الأول، ومفيش تنقل لأقسام تانية أثناء الامتحان.");
       return;
+    }
+    if (h === "practice") {
+      grammarFilter.track = "practice"; grammarFilter.part = "all";
+      show("grammar"); renderGrammar(); return;
     }
     if (h.indexOf("station/") === 0) {
       var sn = parseInt(h.slice(8), 10);
@@ -1964,6 +1982,7 @@
     if (h === "homework") renderHomework();
     if (h === "progress") renderProgressView();
     if (h === "account") renderAccount();
+    if (h === "settings") renderSettings();
     if (h === "stations") renderStations();
     if (h === "owner") renderOwnerDashboard();
     if (h === "flashcards") startFlashcards();
@@ -2046,8 +2065,23 @@
   function wordSourceTag(w) {
     return "المحطة " + w.station + " — " + w.stationTitleAr;
   }
+  var dictStationStateCache = null;
+  function dictStationState(n) {
+    if (!dictStationStateCache) {
+      dictStationStateCache = {};
+      Core.stationStates(DATA, effectiveStationProgress()).forEach(function (st) {
+        dictStationStateCache[st.n] = st;
+      });
+    }
+    return dictStationStateCache[n] || null;
+  }
   function wordCard(w) {
     var fav = state.favorites.indexOf(w.id) !== -1;
+    var st = dictStationState(w.station);
+    var stMeta = !st ? { label: "", cls: "" }
+      : st.status === "done" ? { label: "محطتها مخلّصة ✓", cls: "done" }
+      : st.accessible ? { label: "محطتها مفتوحة", cls: "open" }
+      : { label: "محطتها مقفولة 🔒", cls: "locked" };
     return '<article class="word-card" data-word-id="' + esc(w.id) +
       '" data-station="' + w.station + '">' +
       '<div class="word-head"><div class="word-main">' +
@@ -2068,11 +2102,26 @@
         "</button>" +
       "</div></div>" +
       '<div class="word-meta"><span class="meta-tag">' + esc(wordSourceTag(w)) +
-      '</span><span class="meta-tag">' + esc(w.group) + "</span></div>" +
+      '</span><span class="meta-tag">' + esc(w.group) + "</span>" +
+      (stMeta.label ? '<span class="meta-tag dict-station-status status-' + stMeta.cls + '">' +
+        stMeta.label + "</span>" : "") + "</div>" +
+      '<button type="button" class="dict-go-station" data-go-station="' + w.station +
+      '">اذهب لمحطتها (' + w.station + ') ‹</button>' +
     "</article>";
   }
   function bindWordCards(container) {
     bindStationSpeak(container);
+    container.querySelectorAll("[data-go-station]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var n = +b.getAttribute("data-go-station");
+        var st = dictStationState(n);
+        if (st && st.accessible) location.hash = "station/" + n;
+        else {
+          toast("المحطة " + n + " لسه مقفولة في المسار — خلّص اللي قبلها، والقاموس نفسه مفتوح لك دايمًا.");
+          nav("stations");
+        }
+      });
+    });
     container.querySelectorAll("[data-fav]").forEach(function (b) {
       b.addEventListener("click", function () {
         var id = b.getAttribute("data-fav");
@@ -2491,7 +2540,7 @@
   var PART_LABELS = { basics: "الأساسيات", skills: "مهارات",
     advanced: "متقدم", practice: "Practise — تدريب عام", appendix: "ملاحق مرجعية" };
   function partLabel(part) { return PART_LABELS[part] || "قواعد"; }
-  var grammarFilter = { part: "all", query: "" };
+  var grammarFilter = { part: "all", query: "", track: "lessons" };
   function lessonPagesLabel(l) {
     if (!l.pages || !l.pages.length) return "";
     return l.pages[0] === l.pages[1] ? "صفحة " + l.pages[0] + " من الكتاب"
@@ -2502,7 +2551,7 @@
     var copy = {};
     Object.keys(state).forEach(function (k) { copy[k] = state[k]; });
     var g = Core.sanitizeGrammarProgress(state.grammar);
-    g.adminUnlockThrough = 200;
+    g.adminUnlockThrough = 200; g.practiceAdminUnlockThrough = 100;
     copy.grammar = g;
     return copy;
   }
@@ -2523,36 +2572,63 @@
     var sum = Core.grammarSummary(DATA, uiState);
     var totalQ = states.reduce(function (a, u) { return a + u.questionCount; }, 0);
     var pct = sum.total ? Math.round(sum.doneCount * 100 / sum.total) : 0;
-    var cur = Core.currentGrammarUnit(DATA, uiState);
+    var cur = Core.currentGrammarUnit(DATA, uiState, "lesson");
+    var pcur = Core.currentGrammarUnit(DATA, uiState, "practice");
     var hero = $("#grammar-progress");
     if (hero) {
       hero.innerHTML = '<div class="grammar-hero grammar-hero-v24">' +
         '<div class="grammar-ring" style="--pct:' + pct + '" aria-hidden="true">' +
           '<span>' + pct + '٪</span></div>' +
         '<div class="grammar-hero-main"><div class="grammar-hero-title">خريطة مراحل القواعد</div>' +
-        '<div class="grammar-hero-sub">خلّصت ' + sum.doneCount + ' من ' + sum.total +
-          ' مرحلة · ' + totalQ + ' سؤال من الكتاب · النجاح من ' + sum.passPercent +
-          '٪ بيفتح المرحلة اللي بعدها</div>' +
+        '<div class="grammar-hero-sub">دروس ' + sum.lessonsDoneCount + '/' + sum.lessonsTotal +
+          ' · Practise ' + sum.practiceDoneCount + '/' + sum.practiceTotal +
+          ' · ' + totalQ + ' سؤال · النجاح من ' + sum.passPercent +
+          '٪ بيفتح اللي بعدها في مسارها</div>' +
+        '<div class="grammar-track-actions">' +
         (cur && cur.status !== "done"
           ? '<button type="button" class="btn-primary btn-gold grammar-continue" data-grammar-next="' +
-            esc(cur.id) + '">كمّل مرحلتك: ' +
-            (cur.kind === "practice" ? "Practise — " : "درس " + cur.n + ": ") +
-            esc(cur.titleAr) + '</button>'
-          : '<div class="grammar-hero-done">خلّصت مراحل القواعد وPractise كلها، أحسنت! راجع أي مرحلة من الخريطة.</div>') +
-        '</div></div>';
-      var nb = hero.querySelector("[data-grammar-next]");
-      if (nb) nb.addEventListener("click", function () {
-        location.hash = "lesson/" + nb.getAttribute("data-grammar-next");
+            esc(cur.id) + '">كمّل دروسك: درس ' + cur.n + ' — ' + esc(cur.titleAr) + '</button>'
+          : '<div class="grammar-hero-done">خلّصت دروس القواعد كلها ✓</div>') +
+        (pcur && pcur.status !== "done"
+          ? '<button type="button" class="btn-primary grammar-continue practice-continue" data-grammar-next="' +
+            esc(pcur.id) + '">★ Practise: محطة ' + pcur.trackPos + ' — ' + esc(pcur.titleAr) + '</button>'
+          : '<div class="grammar-hero-done">خلّصت محطات Practise كلها ✓</div>') +
+        '</div></div></div>';
+      hero.querySelectorAll("[data-grammar-next]").forEach(function (nb) {
+        nb.addEventListener("click", function () {
+          location.hash = "lesson/" + nb.getAttribute("data-grammar-next");
+        });
       });
     }
-    var parts = [{ id: "all", label: "الخريطة كلها" },
-      { id: "basics", label: "الأساسيات" }, { id: "skills", label: "مهارات" },
-      { id: "advanced", label: "متقدم" }, { id: "practice", label: "Practise" },
-      { id: "appendix", label: "الملاحق" }];
+    var tracks = [{ id: "lessons", label: "📘 دروس القواعد (" + sum.lessonsTotal + ")" },
+      { id: "practice", label: "★ Practise محطات (" + sum.practiceTotal + ")" },
+      { id: "appendix", label: "📚 الملاحق" }];
+    var trackEl = $("#grammar-track-tabs");
+    if (trackEl) {
+      trackEl.innerHTML = tracks.map(function (t) {
+        return '<button class="grammar-track-tab track-' + t.id +
+          (grammarFilter.track === t.id ? " active" : "") +
+          '" data-grammar-track="' + t.id + '" aria-pressed="' +
+          (grammarFilter.track === t.id) + '">' + esc(t.label) + '</button>';
+      }).join("");
+      trackEl.querySelectorAll("[data-grammar-track]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          grammarFilter.track = b.getAttribute("data-grammar-track");
+          grammarFilter.part = "all"; renderGrammar();
+        });
+      });
+    }
+    var parts = grammarFilter.track === "practice"
+      ? [{ id: "all", label: "محطات Practise كلها" }]
+      : [{ id: "all", label: "الدروس كلها" },
+        { id: "basics", label: "الأساسيات" }, { id: "skills", label: "مهارات" },
+        { id: "advanced", label: "متقدم" }];
     var chipsEl = $("#grammar-part-chips");
     chipsEl.innerHTML = parts.map(function (pt) {
-      var c = pt.id === "all" ? states.length
-        : pt.id === "appendix" ? (DATA.appendix || []).length
+      var c = pt.id === "all"
+        ? states.filter(function (u) {
+            return grammarFilter.track === "practice" ? u.kind === "practice" : u.kind === "lesson";
+          }).length
         : states.filter(function (u) { return u.part === pt.id; }).length;
       return '<button class="chip chip-' + pt.id + (grammarFilter.part === pt.id ? " active" : "") +
         '" data-part-chip="' + pt.id + '">' + esc(pt.label) + ' (' + c + ')</button>';
@@ -2566,11 +2642,12 @@
     if (searchEl && searchEl.value !== grammarFilter.query) searchEl.value = grammarFilter.query;
     var q = Core.normalizeAr(grammarFilter.query || "");
     var list = $("#lesson-list");
-    if (grammarFilter.part === "appendix") {
+    if (grammarFilter.track === "appendix") {
       renderGrammarAppendix(list, q);
       return;
     }
     var units = states.filter(function (u) {
+      if (grammarFilter.track === "practice" ? u.kind !== "practice" : u.kind !== "lesson") return false;
       if (grammarFilter.part !== "all" && u.part !== grammarFilter.part) return false;
       if (!q) return true;
       return Core.normalizeAr(u.titleAr).indexOf(q) !== -1 ||
@@ -2582,7 +2659,10 @@
       list.innerHTML = '<div class="empty-state"><div class="big">مفيش مرحلة مطابقة</div>جرّب كلمة تانية أو «الخريطة كلها».</div>';
       return;
     }
-    var html = '<div class="grammar-map">', lastPart = "";
+    var html = (grammarFilter.track === "practice" && !q
+      ? '<div class="practice-track-note">★ مسار Practise مستقل: أول محطة مفتوحة على طول من غير ما تخلّص الدروس، وكل محطة بتفتح اللي بعدها بنجاح ' +
+        sum.passPercent + '٪. خلّصت ' + sum.practiceDoneCount + ' من ' + sum.practiceTotal + ' محطة.</div>'
+      : "") + '<div class="grammar-map">', lastPart = "";
     units.forEach(function (u) {
       if (grammarFilter.part === "all" && !q && u.part !== lastPart) {
         lastPart = u.part;
@@ -2594,12 +2674,12 @@
         '" data-lesson="' + esc(u.id) + '" aria-label="' +
         esc((u.kind === "practice" ? "مرحلة Practise " : "درس " + u.n + " ") + u.titleAr + " — " + meta.label) + '">' +
         '<span class="stage-node" aria-hidden="true">' +
-          (u.status === "done" ? "✓" : u.status === "locked" ? "🔒" : u.kind === "practice" ? "★" : u.n) +
+          (u.status === "done" ? "✓" : u.status === "locked" ? "🔒" : u.kind === "practice" ? u.trackPos : u.n) +
         '</span><span class="stage-main">' +
         '<span class="lesson-top"><span class="lesson-head">' +
           '<span class="lesson-title-en">' + esc(u.title) + '</span>' +
           '<span class="lesson-title-ar">' +
-            (u.kind === "practice" ? "Practise · " : "درس " + u.n + " · ") + esc(u.titleAr) + '</span>' +
+            (u.kind === "practice" ? "محطة Practise " + u.trackPos + " · " : "درس " + u.n + " · ") + esc(u.titleAr) + '</span>' +
         '</span><span class="stage-badge badge-' + meta.cls + '">' + meta.label + '</span></span>' +
         '<span class="word-meta"><span class="meta-tag">' + esc(partLabel(u.part)) + '</span>' +
         '<span class="meta-tag">' + esc(lessonPagesLabel(u)) + '</span>' +
@@ -2612,7 +2692,7 @@
         '</span></button>';
     });
     html += "</div>";
-    if (grammarFilter.part === "all" && !q && (DATA.appendix || []).length) {
+    if (grammarFilter.track === "lessons" && grammarFilter.part === "all" && !q && (DATA.appendix || []).length) {
       html += '<h2 class="section-title grammar-part-title part-appendix">ملاحق مرجعية (ص145–184)</h2>' +
         '<div id="grammar-appendix-home"></div>';
     }
@@ -2976,8 +3056,99 @@
   }
 
   // ---- القاموس: كلمات متنوعة من محطات كتاب المستر المستوردة ----
+  function renderMergedTabs(active) {
+    $all("[data-merged-tabs]").forEach(function (el) {
+      el.innerHTML =
+        '<button type="button" class="merged-tab' + (active === "stations" ? " active" : "") +
+        '" data-merged-tab="stations" aria-pressed="' + (active === "stations") + '">' +
+        '<span class="merged-tab-icon">' + ICONS.stations + '</span>محطاتي</button>' +
+        '<button type="button" class="merged-tab' + (active === "dictionary" ? " active" : "") +
+        '" data-merged-tab="dictionary" aria-pressed="' + (active === "dictionary") + '">' +
+        '<span class="merged-tab-icon">' + ICONS.dictionary + '</span>القاموس</button>';
+      el.querySelectorAll("[data-merged-tab]").forEach(function (b) {
+        b.addEventListener("click", function () { nav(b.getAttribute("data-merged-tab")); });
+      });
+    });
+  }
+  function renderSettings() {
+    var reminder = Core.sanitizeReminder(state.reminder);
+    var timeVal = (reminder.hour < 10 ? "0" : "") + reminder.hour + ":" +
+      (reminder.minute < 10 ? "0" : "") + reminder.minute;
+    var prof = state.profile || {};
+    var v = "2.5";
+    if (window.KonozAndroid && typeof window.KonozAndroid.getVersionName === "function") {
+      try { v = window.KonozAndroid.getVersionName() || v; } catch (e) { /* الافتراضي */ }
+    }
+    $("#settings-body").innerHTML =
+      '<div class="card settings-card"><h2 class="card-title">👤 حسابي</h2>' +
+      '<p>' + esc(prof.fullName || "طالب كنوز") +
+      (state.grade ? " · " + esc(gradeLabel(state.grade)) : "") +
+      (prof.email ? '<br><span class="ltr">' + esc(prof.email) + "</span>" : "") + "</p>" +
+      '<button class="btn-primary btn-gold" id="settings-account">بيانات الحساب وكود الطالب</button></div>' +
+      '<div class="card settings-card"><h2 class="card-title">🎨 المظهر</h2>' +
+      '<div class="theme-row" role="group" aria-label="اختيار المظهر">' +
+      '<button class="theme-btn" data-theme="light">فاتح</button>' +
+      '<button class="theme-btn" data-theme="dark">ليلي</button>' +
+      '<button class="theme-btn" data-theme="system">حسب الجهاز</button></div></div>' +
+      '<div class="card settings-card"><h2 class="card-title">⏰ تذكير المذاكرة اليومي</h2>' +
+      "<p>" + (isAndroidApp()
+        ? "إشعار محلي على موبايلك في المعاد اللي تختاره، حتى لو التطبيق مقفول."
+        : "على الآيفون التذكير بيظهر جوه التطبيق لما تفتحه بعد المعاد ولسه ما ذاكرتش؛ الإشعار والتطبيق مقفول في نسخة الأندرويد.") + "</p>" +
+      '<div class="reminder-row"><button class="switch' + (reminder.enabled ? " on" : "") +
+      '" id="settings-reminder-switch" role="switch" aria-checked="' + reminder.enabled +
+      '" aria-label="تفعيل تذكير المذاكرة اليومي"></button>' +
+      '<label class="field-label" for="settings-reminder-time" style="margin:0">المعاد</label>' +
+      '<input type="time" id="settings-reminder-time" value="' + timeVal + '"></div>' +
+      '<p class="muted-note">' + (reminder.enabled
+        ? "التذكير مفعّل، وأقرب معاد: " + esc(fmtDateTime(Core.nextReminderAt(reminder, Date.now()))) + "."
+        : "التذكير مقفول دلوقتي.") + "</p></div>" +
+      '<div class="card settings-card"><h2 class="card-title">🔄 تحديث التطبيق</h2>' +
+      '<p class="muted-note">التطبيق بيفحص التحديثات بهدوء عند الفتح، وتقدر تفحص بنفسك أي وقت. التحديث بيتثبت فوق نسختك وبياناتك وتقدمك بيفضلوا زي ما هما.</p>' +
+      '<button class="btn-primary" id="settings-update-check">افحص عن تحديث</button></div>' +
+      '<div class="card settings-card"><h2 class="card-title">ℹ️ عن التطبيق</h2>' +
+      "<p>كنوز — قاموس وقواعد وتدريب مستر خالد الباز في مكان واحد. شعارنا: " +
+      '<span class="ltr"><strong>No Pain No Gain</strong></span></p>' +
+      '<p class="version-line">KONOZ | كنوز — النسخة ' + esc(v) + "</p></div>";
+    applyTheme();
+    $("#settings-body").querySelectorAll(".theme-btn").forEach(function (b) {
+      b.addEventListener("click", function () { setTheme(b.getAttribute("data-theme")); });
+    });
+    $("#settings-account").addEventListener("click", function () { nav("account"); });
+    $("#settings-update-check").addEventListener("click", function () { checkForUpdate(true); });
+    $("#settings-reminder-switch").addEventListener("click", function () {
+      var cur = Core.sanitizeReminder(state.reminder);
+      cur.enabled = !cur.enabled; applyReminder(cur); renderSettings();
+    });
+    $("#settings-reminder-time").addEventListener("change", function () {
+      var parts = String(this.value || "").split(":");
+      var cur = Core.sanitizeReminder(state.reminder);
+      cur.hour = +parts[0] || 0; cur.minute = +parts[1] || 0;
+      applyReminder(cur); renderSettings();
+    });
+    stagger($("#settings-body"));
+  }
   var dictFilter = { group: "all", station: "all", shown: 60 };
   function renderDictionary() {
+    renderMergedTabs("dictionary");
+    dictStationStateCache = null;
+    var hero = $("#dict-hero");
+    if (hero) {
+      var wod = Core.dictionaryWordOfDay(DATA, new Date(), wordEdits);
+      var favCount = state.favorites.length;
+      hero.innerHTML = '<div class="dict-hero">' +
+        '<div class="dict-hero-main"><div class="dict-hero-title">📖 قاموسك الحر</div>' +
+        '<div class="dict-hero-sub">' + DICT_WORDS.length + ' كلمة من ' +
+          Core.dictionaryStations(DICT_WORDS).length + ' محطة · مفضلة ' + favCount +
+          ' · بحث ونطق بشري من غير قفل</div>' +
+        (wod ? '<div class="dict-wod"><span class="dict-wod-label">كلمة اليوم</span>' +
+          '<strong class="ltr">' + esc(wod.word) + '</strong><span>' + esc(wod.meaning) + '</span>' +
+          '<button type="button" class="icon-btn speak-btn" data-station-speak="' + esc(wod.word) +
+          '" data-rate="1" aria-label="اسمع كلمة اليوم">' + ICONS.speaker + '</button>' +
+          '<button type="button" class="dict-go-station" data-go-station="' + wod.station +
+          '">محطتها ' + wod.station + ' ‹</button></div>' : "") +
+        '</div></div>';
+      bindWordCards(hero);
+    }
     var groups = Core.dictionaryGroups(DICT_WORDS);
     var groupEl = $("#dict-group-chips");
     groupEl.innerHTML = [{ id: "all", label: "كل المجموعات" }].concat(
@@ -3604,7 +3775,7 @@
                Notification.permission === "default") {
       try { Notification.requestPermission(); } catch (e) { /* اختياري */ }
     }
-    renderProgressView();
+    if (currentView === "progress") renderProgressView();
     if (note) toast(note);
     else toast(state.reminder.enabled
       ? "تذكير المذاكرة اتفعّل، أقرب معاد: " +
@@ -3922,6 +4093,7 @@
     return '<span class="status-tag status-overdue">مقفولة</span>';
   }
   function renderStations() {
+    renderMergedTabs("stations");
     var sum = Core.stationSummary(DATA, effectiveStationProgress());
     var states = Core.stationStates(DATA, effectiveStationProgress());
     var imported = states.filter(function (st) { return st.imported; }).length;
@@ -6168,9 +6340,15 @@
         ? "<p>مفتوح له لحد مرحلة القواعد رقم " + student.grammarAdminUnlock + " في التسلسل من المالك.</p>" : "") +
       (student.grammarPassPercent
         ? "<p>حد نجاح قواعد خاص: " + student.grammarPassPercent + "٪.</p>" : "") +
-      '<label class="field-label" for="owner-grammar-unlock">فتح مراحل قواعد لحد رقم في التسلسل (83 درسًا ثم Practise)</label>' +
+      '<p>دروس خلّصها: ' + (student.grammarLessonsDoneCount || 0) + '/' + (student.grammarLessonsTotal || 83) +
+      ' · Practise خلّصها: ' + (student.grammarPracticeDoneCount || 0) + '/' + (student.grammarPracticeTotal || 35) +
+      ' · محطة Practise الحالية: ' + (student.grammarPracticeCurrent || 1) + '</p>' +
+      '<label class="field-label" for="owner-grammar-unlock">فتح دروس قواعد لحد درس رقم</label>' +
       '<input id="owner-grammar-unlock" type="number" min="0" max="200" value="' +
       (student.grammarAdminUnlock || 0) + '">' +
+      '<label class="field-label" for="owner-practice-unlock">فتح محطات Practise لحد محطة رقم (الأولى مفتوحة أصلًا)</label>' +
+      '<input id="owner-practice-unlock" type="number" min="0" max="100" value="' +
+      (student.grammarPracticeAdminUnlock || 0) + '">' +
       '<label class="field-label" for="owner-grammar-pass">حد نجاح قواعد خاص ٪ (0 = الافتراضي 70)</label>' +
       '<input id="owner-grammar-pass" type="number" min="0" max="100" value="' +
       (student.grammarPassPercent || 0) + '">' +
@@ -6304,8 +6482,11 @@
       Math.floor(+$("#owner-grammar-unlock").value || 0)));
     var pass = Math.max(0, Math.min(100,
       Math.floor(+$("#owner-grammar-pass").value || 0)));
+    var punlock = Math.max(0, Math.min(100,
+      Math.floor(+(($("#owner-practice-unlock") || {}).value) || 0)));
     ownerPatchStudent(student.uid, {
       grammarAdminUnlock: ownerIntField(unlock),
+      grammarPracticeAdminUnlock: ownerIntField(punlock),
       grammarPassPercent: ownerIntField(pass)
     }).then(function () {
       return ownerAfterStudentMutation(
@@ -6324,6 +6505,10 @@
       ownerPatchStudent(student.uid, {
         grammarResetAt: { timestampValue: new Date().toISOString() },
         grammarAdminUnlock: ownerIntField(0),
+        grammarPracticeAdminUnlock: ownerIntField(0),
+        grammarPracticeCurrent: ownerIntField(1),
+        grammarPracticeDoneCount: ownerIntField(0),
+        grammarLessonsDoneCount: ownerIntField(0),
         grammarCurrent: ownerIntField(1),
         grammarDoneCount: ownerIntField(0),
         grammarAttemptsCount: ownerIntField(0),
@@ -7631,7 +7816,7 @@
     if (gradeNote) gradeNote.textContent = STAGE_LOCK_NOTE;
     renderProgress($("#account-progress"));
     renderReviewSummary("account");
-    var v = "2.3";
+    var v = "2.5";
     if (window.KonozAndroid && typeof window.KonozAndroid.getVersionName === "function") {
       try { v = window.KonozAndroid.getVersionName() || v; } catch (e) { /* الافتراضي */ }
     }
@@ -7648,6 +7833,11 @@
   $("#lesson-back").addEventListener("click", function () { nav("grammar"); });
   var stationsBack = $("#station-back");
   if (stationsBack) stationsBack.addEventListener("click", function () { nav("stations"); });
+  var stationsDictSearch = $("#stations-dict-search");
+  if (stationsDictSearch) stationsDictSearch.addEventListener("click", function () {
+    nav("dictionary");
+    setTimeout(function () { var i = $("#dict-search"); if (i) i.focus(); }, 350);
+  });
   var dictStations = $("#dict-stations");
   if (dictStations) dictStations.addEventListener("click", function () { nav("stations"); });
   $("#flash-back").addEventListener("click", function () { nav("home"); });

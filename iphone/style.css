@@ -2533,6 +2533,11 @@ html[data-theme="dark"]{
   --ic:#4CC38A;--ic-light:#93DFB8;--ic-deep:#1E8A5A;--ic-soft:rgba(76,195,138,.16)}
 [data-icon="about"]{
   --ic:#9FB0CE;--ic-light:#C6D2E8;--ic-deep:#4F6285;--ic-soft:rgba(159,176,206,.18)}
+[data-icon="practice"],.sidebar-link[data-side-nav="practice"],
+.quick-card[data-nav="practice"]{
+  --ic:#E879C6;--ic-light:#F5B8E3;--ic-deep:#B03A8C;--ic-soft:rgba(232,121,198,.16)}
+[data-icon="settings"],.nav-btn[data-nav="settings"]{
+  --ic:#94A3B8;--ic-light:#CBD5E1;--ic-deep:#475569;--ic-soft:rgba(148,163,184,.18)}
 [data-icon="bell"]{
   --ic:#E8B84B;--ic-light:#F2D492;--ic-deep:#96690F;--ic-soft:rgba(232,184,75,.18)}
 
@@ -2754,3 +2759,63 @@ html[data-theme="dark"] .quiz-type-tag.type-open{background:#452414;color:#F5B48
 @media (prefers-reduced-motion:reduce){
   .stage-current .stage-node,.grammar-ring{animation:none}
 }
+
+/* v2.5: مسارا قواعد/Practise + قاموس حر */
+.grammar-track-actions{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.grammar-track-actions .grammar-continue{width:100%;margin:0}
+.practice-continue{background:linear-gradient(135deg,#7C5CD6,#5B3FB8);color:#fff}
+.grammar-track-tabs{display:grid;grid-template-columns:1.2fr 1.2fr .8fr;gap:8px;margin:12px 0}
+.grammar-track-tab{min-height:52px;border-radius:var(--r-lg);border:1.5px solid var(--border);
+  background:var(--card);color:var(--text);font-weight:800;font-size:14px;padding:8px 6px;cursor:pointer}
+.grammar-track-tab.track-lessons.active{background:linear-gradient(135deg,var(--navy),var(--navy-deep));color:var(--gold-soft);border-color:var(--gold)}
+.grammar-track-tab.track-practice.active{background:linear-gradient(135deg,#7C5CD6,#5B3FB8);color:#fff;border-color:#B79CFF}
+.grammar-track-tab.track-appendix.active{background:linear-gradient(135deg,#0E9594,#0B6E6D);color:#fff;border-color:#5FD3D2}
+.practice-track-note{background:color-mix(in srgb,#7C5CD6 12%,var(--card));
+  border:1.5px solid color-mix(in srgb,#7C5CD6 45%,var(--border));
+  border-radius:var(--r-lg);padding:12px 14px;margin-bottom:12px;line-height:1.7;font-weight:650}
+.dict-hero{background:linear-gradient(160deg,var(--navy),var(--navy-deep));
+  border:1.5px solid rgba(201,164,76,.55);border-radius:var(--r-lg);
+  padding:16px;margin-bottom:12px;color:#EDF1FA}
+.dict-hero-title{font-weight:900;font-size:18px;color:var(--gold-soft)}
+.dict-hero-sub{color:#C6D0E4;font-size:13.5px;margin-top:3px;line-height:1.7}
+.dict-wod{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;
+  background:rgba(255,255,255,.07);border:1px solid rgba(201,164,76,.4);
+  border-radius:var(--r-md,12px);padding:10px 12px}
+.dict-wod-label{color:var(--gold-soft);font-weight:800;font-size:12.5px}
+.dict-wod strong{font-size:18px}
+.dict-go-station{margin-top:10px;min-height:44px;border-radius:999px;
+  border:1.5px solid var(--gold);background:transparent;color:var(--gold-dark,var(--gold));
+  font-weight:800;padding:8px 16px;cursor:pointer}
+.dict-hero .dict-go-station{margin-top:0;color:var(--gold-soft)}
+.dict-station-status.status-done{color:#1B7A43;border-color:#1B7A43}
+.dict-station-status.status-open{color:#0B6E6D;border-color:#0E9594}
+.dict-station-status.status-locked{color:var(--muted)}
+@media (max-width:380px){.grammar-track-tabs{grid-template-columns:1fr 1fr}.grammar-track-tab.track-appendix{grid-column:1/-1}}
+
+/* v2.5: قسم المحطات والقاموس المدمج + إعدادات */
+.merged-tabs{display:grid;grid-template-columns:1fr 1fr;gap:0;background:var(--card);
+  border:1.5px solid var(--border);border-radius:999px;padding:5px;margin:10px 0 14px;
+  box-shadow:0 8px 24px rgba(9,20,38,.08)}
+.merged-tab{min-height:54px;border:0;border-radius:999px;background:transparent;
+  color:var(--text);font-weight:900;font-size:17px;display:flex;gap:9px;
+  align-items:center;justify-content:center;cursor:pointer}
+.merged-tab.active{background:linear-gradient(135deg,#E3C878,var(--gold));
+  color:#231A05;box-shadow:0 6px 18px rgba(201,164,76,.35)}
+.merged-tab-icon{width:25px;height:25px;display:inline-flex}
+.merged-tab-icon svg{width:100%;height:100%}
+.dict-search-card{width:100%;display:flex;gap:12px;align-items:center;text-align:right;
+  background:var(--card);border:1.5px solid var(--border);border-radius:var(--r-lg);
+  padding:16px;margin:18px 0 8px;cursor:pointer;color:var(--text)}
+.dict-search-icon{width:48px;height:48px;flex:0 0 48px;border-radius:50%;
+  background:linear-gradient(160deg,var(--navy),var(--navy-deep));color:var(--gold-soft);
+  display:flex;align-items:center;justify-content:center;padding:12px}
+.dict-search-icon svg{width:100%;height:100%}
+.dict-search-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.dict-search-main strong{font-size:16.5px}
+.dict-search-main small{color:var(--muted)}
+.dict-search-pill{border:1.5px solid var(--gold);color:var(--muted);
+  border-radius:999px;padding:10px 14px;background:color-mix(in srgb,var(--gold) 7%,var(--card));
+  white-space:nowrap}
+.settings-card{margin-bottom:12px}
+.settings-card .btn-primary{width:100%}
+@media (max-width:430px){.dict-search-pill{display:none}.merged-tab{font-size:16px}}

@@ -366,6 +366,11 @@ var KonozCore = (function () {
       // v2.4: تقدم مراحل القواعد (دروس + Practise) في نفس المستند.
       var gr = summary.grammar || {};
       fields.grammarCurrent = num(gr.current);
+      fields.grammarPracticeCurrent = num(gr.practiceCurrent);
+      fields.grammarPracticeDoneCount = num(gr.practiceDoneCount);
+      fields.grammarPracticeTotal = num(gr.practiceTotal);
+      fields.grammarLessonsDoneCount = num(gr.lessonsDoneCount);
+      fields.grammarLessonsTotal = num(gr.lessonsTotal);
       fields.grammarDoneCount = num(gr.doneCount);
       fields.grammarTotal = num(gr.total);
       fields.grammarAttemptsCount = num(gr.attempts);
@@ -392,6 +397,7 @@ var KonozCore = (function () {
       }) } };
       var gadm = summary.grammarAdmin || {};
       fields.grammarAdminUnlock = num(gadm.unlockThrough);
+      fields.grammarPracticeAdminUnlock = num(gadm.practiceUnlockThrough);
       fields.grammarPassPercent = num(gadm.passPercent);
       if (gadm.resetAt) fields.grammarResetAt = ts(gadm.resetAt);
     }
@@ -425,7 +431,9 @@ var KonozCore = (function () {
         parseInt(f.grammarAdminUnlock && f.grammarAdminUnlock.integerValue, 10) || 0)),
       grammarPassPercent: Math.max(0, Math.min(100,
         parseInt(f.grammarPassPercent && f.grammarPassPercent.integerValue, 10) || 0)),
-      grammarResetAt: ms("grammarResetAt")
+      grammarResetAt: ms("grammarResetAt"),
+      grammarPracticeAdminUnlock: Math.max(0, Math.min(100,
+        parseInt(f.grammarPracticeAdminUnlock && f.grammarPracticeAdminUnlock.integerValue, 10) || 0))
     };
     if (!profile.fullName && !profile.email && !profile.grade) return null;
     return profile;
@@ -1041,9 +1049,9 @@ var KonozCore = (function () {
     };
   }
   // ملخص يترفع لملف الطالب (امتحانات + واجبات) — بلا تفاصيل أسئلة.
-  function cloudProgressSummary(data, state) {
+  function cloudProgressSummary(data, state, date) {
     var s = sanitizeState(state);
-    var report = progressReport(data, s, new Date());
+    var report = progressReport(data, s, date || new Date());
     return { exams: examSummary(s.examResults),
              homework: homeworkSummary(data, s.grade, s.homework),
              progress: report, examResults: s.examResults.slice(-20),
@@ -1056,6 +1064,7 @@ var KonozCore = (function () {
              grammarAttempts: s.grammar.attempts.slice(-50),
              grammarAdmin: { unlockThrough: s.grammar.adminUnlockThrough,
                              passPercent: s.grammar.adminPassPercent,
+                             practiceUnlockThrough: s.grammar.practiceAdminUnlockThrough,
                              resetAt: s.grammar.adminResetAt } };
   }
   // ---- تذكير مذاكرة يومي ----
@@ -1397,7 +1406,7 @@ var KonozCore = (function () {
     return units;
   }
   function defaultGrammarProgress() {
-    return { attempts: [], adminUnlockThrough: 0, adminPassPercent: 0,
+    return { attempts: [], adminUnlockThrough: 0, practiceAdminUnlockThrough: 0, adminPassPercent: 0,
              adminResetAt: 0, resetAppliedAt: 0 };
   }
   function sanitizeGrammarAttempt(a) {
@@ -1427,6 +1436,8 @@ var KonozCore = (function () {
     }
     out.adminUnlockThrough = Math.max(0, Math.min(200,
       Math.floor(+raw.adminUnlockThrough || 0)));
+    out.practiceAdminUnlockThrough = Math.max(0, Math.min(100,
+      Math.floor(+raw.practiceAdminUnlockThrough || 0)));
     out.adminPassPercent = Math.max(0, Math.min(100,
       Math.floor(+raw.adminPassPercent || 0)));
     out.adminResetAt = (typeof raw.adminResetAt === "number" && raw.adminResetAt > 0)
@@ -1456,37 +1467,51 @@ var KonozCore = (function () {
     var s = state || {};
     var p = sanitizeGrammarProgress(s.grammar);
     var units = grammarUnits(data);
-    var legacyThrough = 0;
-    units.forEach(function (u, i) {
-      if ((s.completed || []).indexOf(u.id) !== -1) legacyThrough = Math.max(legacyThrough, i + 1);
+    // v2.5: مساران مستقلان — دروس القواعد تسلسل، وPractise تسلسل
+    // محطات مستقل أوله (pr01) مفتوح من البداية من غير إنهاء الدروس.
+    var trackPos = {}, counters = { lesson: 0, practice: 0 };
+    units.forEach(function (u) { counters[u.kind]++; trackPos[u.id] = counters[u.kind]; });
+    var legacyThrough = { lesson: 0, practice: 0 };
+    units.forEach(function (u) {
+      if ((s.completed || []).indexOf(u.id) !== -1)
+        legacyThrough[u.kind] = Math.max(legacyThrough[u.kind], trackPos[u.id]);
     });
-    var currentAssigned = false;
+    var prevInTrack = {}, lastOfTrack = {};
+    units.forEach(function (u) {
+      prevInTrack[u.id] = lastOfTrack[u.kind] || null;
+      lastOfTrack[u.kind] = u;
+    });
+    var currentAssigned = { lesson: false, practice: false };
     return units.map(function (u, i) {
-      var pos = i + 1;
+      var pos = i + 1, tpos = trackPos[u.id];
       var attempts = grammarAttemptsFor(p, u.id);
       var best = null;
       attempts.forEach(function (a) { if (!best || a.percent > best.percent) best = a; });
       var passed = grammarUnitPassed(data, s, u.id);
-      var prevPassed = i === 0 || grammarUnitPassed(data, s, units[i - 1].id);
-      var accessible = pos === 1 || passed || prevPassed ||
-        p.adminUnlockThrough >= pos || legacyThrough >= pos;
+      var prev = prevInTrack[u.id];
+      var prevPassed = !prev || grammarUnitPassed(data, s, prev.id);
+      var adminOpen = u.kind === "practice"
+        ? (p.practiceAdminUnlockThrough >= tpos || p.adminUnlockThrough >= pos)
+        : (p.adminUnlockThrough >= tpos || p.adminUnlockThrough >= pos);
+      var accessible = tpos === 1 || passed || prevPassed || adminOpen ||
+        legacyThrough[u.kind] >= tpos;
       var status;
       if (passed) status = "done";
-      else if (accessible && !currentAssigned) status = "current";
+      else if (accessible && !currentAssigned[u.kind]) status = "current";
       else if (accessible) status = "open";
       else status = "locked";
-      if (status === "current") currentAssigned = true;
-      var prev = i > 0 ? units[i - 1] : null;
-      return { id: u.id, kind: u.kind, n: u.n, pos: pos, part: u.part,
+      if (status === "current") currentAssigned[u.kind] = true;
+      return { id: u.id, kind: u.kind, track: u.kind, n: u.n, pos: pos,
+        trackPos: tpos, part: u.part,
         title: u.title, titleAr: u.titleAr, pages: u.pages,
         questionCount: (u.quiz || []).length, status: status,
         accessible: accessible, passed: passed,
         bestPercent: best ? best.percent : (passed ? 100 : 0),
         attempts: attempts.length,
-        adminUnlocked: p.adminUnlockThrough >= pos && !prevPassed && pos > 1,
+        adminUnlocked: adminOpen && !prevPassed && tpos > 1,
         legacy: (s.completed || []).indexOf(u.id) !== -1,
         lockReason: status === "locked" && prev
-          ? "خلّص " + (prev.kind === "practice" ? "مرحلة Practise" : "درس " + prev.n) +
+          ? "خلّص " + (prev.kind === "practice" ? "محطة Practise " + trackPos[prev.id] : "درس " + prev.n) +
             " «" + prev.titleAr + "» بنجاح " + grammarPassPercent(p) + "٪ على الأقل عشان تفتح دي."
           : "" };
     });
@@ -1496,8 +1521,10 @@ var KonozCore = (function () {
     grammarStates(data, state).forEach(function (u) { if (u.id === unitId) found = u; });
     return !!(found && found.accessible);
   }
-  function currentGrammarUnit(data, state) {
-    var states = grammarStates(data, state);
+  function currentGrammarUnit(data, state, track) {
+    var states = grammarStates(data, state).filter(function (u) {
+      return !track || u.kind === track;
+    });
     for (var i = 0; i < states.length; i++) {
       if (states[i].status === "current") return states[i];
     }
@@ -1517,6 +1544,8 @@ var KonozCore = (function () {
     if (!admin || typeof admin !== "object") return p;
     p.adminUnlockThrough = Math.max(0, Math.min(200,
       Math.floor(+admin.unlockThrough || 0)));
+    p.practiceAdminUnlockThrough = Math.max(0, Math.min(100,
+      Math.floor(+admin.practiceUnlockThrough || 0)));
     p.adminPassPercent = Math.max(0, Math.min(100,
       Math.floor(+admin.passPercent || 0)));
     var resetAt = (typeof admin.resetAt === "number" && admin.resetAt > 0)
@@ -1544,8 +1573,17 @@ var KonozCore = (function () {
         passedAt: passedAttempt ? passedAttempt.at : 0 };
     });
     var last = p.attempts.length ? p.attempts[p.attempts.length - 1] : null;
-    var cur = currentGrammarUnit(data, s);
-    return { current: cur ? cur.pos : 1, currentId: cur ? cur.id : "",
+    var cur = currentGrammarUnit(data, s, "lesson");
+    var pcur = currentGrammarUnit(data, s, "practice");
+    var lessons = states.filter(function (u) { return u.kind === "lesson"; });
+    var practice = states.filter(function (u) { return u.kind === "practice"; });
+    return { current: cur ? cur.trackPos : 1, currentId: cur ? cur.id : "",
+      practiceCurrent: pcur ? pcur.trackPos : 1,
+      practiceCurrentId: pcur ? pcur.id : "",
+      lessonsDoneCount: lessons.filter(function (u) { return u.passed; }).length,
+      lessonsTotal: lessons.length,
+      practiceDoneCount: practice.filter(function (u) { return u.passed; }).length,
+      practiceTotal: practice.length,
       doneCount: done.length, total: states.length, done: done,
       attempts: p.attempts.length,
       lastPercent: last ? last.percent : 0, lastAt: last ? last.at : 0,
@@ -2364,6 +2402,12 @@ var KonozCore = (function () {
     student.grammarCurrent = Math.max(1, Math.floor(+student.grammarCurrent || 1));
     student.grammarDoneCount = Math.max(0, Math.floor(+student.grammarDoneCount || 0));
     student.grammarAttemptsCount = Math.max(0, Math.floor(+student.grammarAttemptsCount || 0));
+    student.grammarPracticeCurrent = Math.max(1, Math.floor(+student.grammarPracticeCurrent || 1));
+    student.grammarPracticeDoneCount = Math.max(0, Math.floor(+student.grammarPracticeDoneCount || 0));
+    student.grammarPracticeTotal = Math.max(0, Math.floor(+student.grammarPracticeTotal || 0));
+    student.grammarLessonsDoneCount = Math.max(0, Math.floor(+student.grammarLessonsDoneCount || 0));
+    student.grammarLessonsTotal = Math.max(0, Math.floor(+student.grammarLessonsTotal || 0));
+    student.grammarPracticeAdminUnlock = Math.max(0, Math.floor(+student.grammarPracticeAdminUnlock || 0));
     if (!Array.isArray(student.grammarAttempts)) student.grammarAttempts = [];
     if (!Array.isArray(student.grammarDone)) student.grammarDone = [];
     if (!student.homeworkStatus || typeof student.homeworkStatus !== "object") {
