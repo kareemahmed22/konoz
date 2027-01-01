@@ -41,6 +41,15 @@
     DICT_WORDS.forEach(function (w) { DICT_BY_ID[w.id] = w; });
   }
   rebuildDictionary();
+  // v2.6: كلمات القاموس الظاهرة = محطات مفتوحة/مخلّصة فقط.
+  function accessibleDictWords() {
+    return Core.accessibleDictionaryWords(DATA, effectiveStationProgress(), wordEdits);
+  }
+  function visibleFavoriteIds(words) {
+    var ids = {};
+    (words || accessibleDictWords()).forEach(function (w) { ids[w.id] = true; });
+    return state.favorites.filter(function (id) { return !!ids[id]; });
+  }
   var STAGE_LOCK_NOTE = "مرحلتك مقفولة بعد التسجيل، وتغييرها من المالك/المستر من الداشبورد بس.";
 
   // v2.0: أيقونات SVG موحدة duotone كحلي/دهبي (تعبئة خفيفة + خط واضح)
@@ -60,9 +69,10 @@
     about: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="currentColor" opacity=".20" stroke="none"/><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r="1.3" fill="currentColor" stroke="none"/></svg>',
     speaker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" opacity=".4" stroke="none" d="M11 5 6.5 9H3.5v6h3L11 19z"/><path d="M11 5 6.5 9H3.5v6h3L11 19z"/><path d="M15 9a4.4 4.4 0 0 1 0 6"/><path d="M17.8 6.2a8.4 8.4 0 0 1 0 11.6"/></svg>',
     star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" opacity=".28" stroke="none" d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9l-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z"/><path d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9l-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z"/></svg>',
+    theme: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="currentColor" opacity=".28" stroke="none"/><circle cx="12" cy="12" r="8"/><path fill="currentColor" stroke="none" d="M12 4a8 8 0 0 1 0 16z"/></svg>',
     bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" opacity=".28" stroke="none" d="M18 8a6 6 0 1 0-12 0c0 6-2.6 7.6-2.6 7.6h17.2S18 14 18 8z"/><path d="M18 8a6 6 0 1 0-12 0c0 6-2.6 7.6-2.6 7.6h17.2S18 14 18 8z"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/><circle cx="12" cy="4.6" r="1.1" fill="currentColor" stroke="none"/></svg>',
     share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3" fill="currentColor" opacity=".32" stroke="none"/><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3" fill="currentColor" stroke="none"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3" fill="currentColor" opacity=".32" stroke="none"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>',
-    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="currentColor" opacity=".35" stroke="none"/><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>',
+    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" opacity=".30" stroke="none" d="M10.3 3.2h3.4l.7 2.7 2.5 1 2.4-1.4 2.4 2.4-1.4 2.4 1 2.5 2.7.7v3.4l-2.7.7-1 2.5 1.4 2.4-2.4 2.4-2.4-1.4-2.5 1-.7 2.7h-3.4l-.7-2.7-2.5-1-2.4 1.4-2.4-2.4 1.4-2.4-1-2.5-2.7-.7V10l2.7-.7 1-2.5-1.4-2.4 2.4-2.4 2.4 1.4 2.5-1z"/><path d="M10.3 3.2h3.4l.7 2.7 2.5 1 2.4-1.4 2.4 2.4-1.4 2.4 1 2.5 2.7.7v3.4l-2.7.7-1 2.5 1.4 2.4-2.4 2.4-2.4-1.4-2.5 1-.7 2.7h-3.4l-.7-2.7-2.5-1-2.4 1.4-2.4-2.4 1.4-2.4-1-2.5-2.7-.7V10l2.7-.7 1-2.5-1.4-2.4 2.4-2.4 2.4 1.4 2.5-1z"/><circle cx="12" cy="12" r="3.1" fill="currentColor" opacity=".35" stroke="none"/><circle cx="12" cy="12" r="3.1"/></svg>',
     practice: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="currentColor" opacity=".18" stroke="none"/><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5.2"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><path d="m12 12 6.5-6.5M15.5 5.5h3v3"/></svg>',
     starFill: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9l-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z"/></svg>'
   };
@@ -367,8 +377,8 @@
       var lessonsDone = gsum.doneCount;
       setSideCount("#side-count-grammar", lessonsDone + "/" + gsum.total);
       setSideCount("#side-count-dictionary",
-        state.favorites.length ? "★ " + state.favorites.length : "");
-      var fs = Core.flashStats(DICT_WORDS, "all", state.flashcards);
+        visibleFavoriteIds().length ? "★ " + visibleFavoriteIds().length : "");
+      var fs = Core.flashStats(accessibleDictWords(), "all", state.flashcards);
       setSideCount("#side-count-flash", fs.known ? fs.known + " أعرفها" : "");
       var streak = Core.streakDays(state.activityDays, new Date());
       setSideCount("#side-count-progress", streak ? streak + (streak === 1 ? " يوم" : " أيام") : "");
@@ -2082,10 +2092,11 @@
       : st.status === "done" ? { label: "محطتها مخلّصة ✓", cls: "done" }
       : st.accessible ? { label: "محطتها مفتوحة", cls: "open" }
       : { label: "محطتها مقفولة 🔒", cls: "locked" };
-    return '<article class="word-card" data-word-id="' + esc(w.id) +
+    var wordLenCls = w.word.length > 18 ? " word-en-xl" : w.word.length > 12 ? " word-en-long" : "";
+    return '<article class="word-card word-card-v26" data-word-id="' + esc(w.id) +
       '" data-station="' + w.station + '">' +
       '<div class="word-head"><div class="word-main">' +
-        '<div class="word-en">' + esc(w.word) + '</div>' +
+        '<div class="word-en' + wordLenCls + '" dir="ltr">' + esc(w.word) + '</div>' +
         '<div class="word-meaning">' + esc(w.meaning) + "</div>" +
         (w.extra ? '<div class="word-extra"><span class="ltr">' + esc(w.extra) +
           "</span></div>" : "") +
@@ -2101,12 +2112,12 @@
         '" aria-pressed="' + fav + '">' + (fav ? ICONS.starFill : ICONS.star) +
         "</button>" +
       "</div></div>" +
-      '<div class="word-meta"><span class="meta-tag">' + esc(wordSourceTag(w)) +
+      '<div class="word-foot"><div class="word-meta"><span class="meta-tag">' + esc(wordSourceTag(w)) +
       '</span><span class="meta-tag">' + esc(w.group) + "</span>" +
       (stMeta.label ? '<span class="meta-tag dict-station-status status-' + stMeta.cls + '">' +
         stMeta.label + "</span>" : "") + "</div>" +
       '<button type="button" class="dict-go-station" data-go-station="' + w.station +
-      '">اذهب لمحطتها (' + w.station + ') ‹</button>' +
+      '">محطتها ' + w.station + ' ‹</button></div>' +
     "</article>";
   }
   function bindWordCards(container) {
@@ -2117,7 +2128,7 @@
         var st = dictStationState(n);
         if (st && st.accessible) location.hash = "station/" + n;
         else {
-          toast("المحطة " + n + " لسه مقفولة في المسار — خلّص اللي قبلها، والقاموس نفسه مفتوح لك دايمًا.");
+          toast("المحطة " + n + " لسه مقفولة — كلماتها هتظهر في القاموس لما تفتحها.");
           nav("stations");
         }
       });
@@ -2145,7 +2156,7 @@
   function progressHtml() {
     var gsum2 = Core.grammarSummary(DATA, state);
     var done = gsum2.doneCount;
-    var fs = Core.flashStats(DICT_WORDS, "all", state.flashcards);
+    var fs = Core.flashStats(accessibleDictWords(), "all", state.flashcards);
     function cell(dest, num, label) {
       return '<button type="button" class="progress-cell" data-home-dest="' + dest +
         '" aria-label="افتح ' + label + '"><span class="progress-num">' + num +
@@ -2153,7 +2164,7 @@
         '</span><span class="cell-chev" aria-hidden="true">‹</span></button>';
     }
     return cell("detail/lessons-done", done + '<span class="of"> / ' + gsum2.total + "</span>", "مراحل قواعد مكتملة") +
-      cell("detail/favorites", state.favorites.length, "كلمات مفضلة") +
+      cell("detail/favorites", visibleFavoriteIds().length, "كلمات مفضلة") +
       cell("detail/trainings", state.quizAttempts, "تدريبات سريعة") +
       cell("detail/known", fs.known + '<span class="of"> / ' + fs.total + "</span>", "كلمات أعرفها") +
       cell("detail/learning", fs.learning, "لسه بحفظها") +
@@ -2172,7 +2183,7 @@
   function renderProgress(el) { if (el) { el.innerHTML = progressHtml(); bindHomeDest(el); } }
 
   function renderReviewSummary(prefix) {
-    var fs = Core.flashStats(DICT_WORDS, "all", state.flashcards);
+    var fs = Core.flashStats(accessibleDictWords(), "all", state.flashcards);
     var sub = $("#" + prefix + "-flash-sub");
     if (sub) {
       sub.textContent = "كلمات قاموس المحطات: أعرفها " + fs.known + " من " + fs.total +
@@ -2262,7 +2273,7 @@
             ' سؤال</small></span><span class="status-tag status-progress">الحالية ▶</span></button>'
           : "");
     } else if (kind === "favorites" || kind === "known" || kind === "learning") {
-      var words = DICT_WORDS.filter(function (w) {
+      var words = accessibleDictWords().filter(function (w) {
         if (kind === "favorites") return state.favorites.indexOf(w.id) !== -1;
         var e = state.flashcards[w.id];
         return e && e.last === (kind === "known" ? "known" : "learning");
@@ -2290,7 +2301,7 @@
             kind === "favorites" ? "افتح القاموس" : "افتح الفلاش كاردز",
             kind === "favorites" ? "dictionary" : "flashcards");
     } else if (kind === "word-day") {
-      var wod = Core.dictionaryWordOfDay(DATA, new Date(), wordEdits);
+      var wod = Core.dictionaryWordOfDay(DATA, new Date(), wordEdits, effectiveStationProgress());
       title.textContent = "كلمة اليوم";
       sub.textContent = "كلمة النهاردة من قاموس محطات مستر خالد الباز، بنطقها البشري ومصدرها.";
       body.innerHTML = wod ? '<div class="wod-detail">' + wordCard(wod) + "</div>" +
@@ -2395,7 +2406,7 @@
       : state.profile
         ? "مرحلتك مقفولة بعد التسجيل، وتغييرها من المالك/المستر بس."
         : "هتختار مرحلتك مرة واحدة عند التسجيل، وبعدها هتتقفل وتغييرها من المالك/المستر بس.";
-    var wod = Core.dictionaryWordOfDay(DATA, new Date(), wordEdits);
+    var wod = Core.dictionaryWordOfDay(DATA, new Date(), wordEdits, effectiveStationProgress());
     var wodEl = $("#word-of-day");
     wodEl.innerHTML = wod ? wordCard(wod) +
       '<button type="button" class="wod-open" id="wod-open">افتح بطاقة كلمة اليوم كاملة' +
@@ -2414,6 +2425,7 @@
     }
     renderReviewSummary("home");
     renderHomeStats();
+    renderHomePaths();
     renderHomeStations();
     renderHomeHomework();
     renderHomeProgressCard();
@@ -2425,12 +2437,44 @@
   }
 
 
+
+  function renderHomePaths() {
+    var el = $("#home-paths");
+    if (!el) return;
+    var sum = Core.stationSummary(DATA, effectiveStationProgress());
+    var g = Core.grammarSummary(DATA, state);
+    var openWords = accessibleDictWords().length;
+    function path(dest, icon, cls, title, sub, done, total) {
+      var pct = total ? Math.min(100, Math.round(done * 100 / total)) : 0;
+      return '<button type="button" class="home-path ' + cls + '" data-home-path="' + dest + '">' +
+        '<span class="home-path-ic">' + icon + '</span>' +
+        '<span class="home-path-main"><strong>' + title + '</strong><small>' + sub + '</small>' +
+        '<span class="home-path-bar"><i style="width:' + pct + '%"></i></span></span>' +
+        '<span class="home-path-num">' + done + '<small>/' + total + '</small></span></button>';
+    }
+    el.innerHTML =
+      '<div class="home-paths-head"><h2>مساراتك</h2><small>' + openWords +
+        ' كلمة متاحة في قاموس محطاتك المفتوحة</small></div>' +
+      '<div class="home-paths-grid">' +
+      path("stations", ICONS.stations, "path-stations", "محطات القاموس",
+        "الحالية " + sum.current + " · كلمات المقفولة لا تظهر", sum.doneCount, 100) +
+      path("grammar", ICONS.grammar, "path-grammar", "دروس القواعد",
+        "الحالية درس " + g.current, g.lessonsDoneCount, g.lessonsTotal) +
+      path("practice", ICONS.practice || ICONS.flashcards, "path-practice", "Practise",
+        "الحالية محطة " + g.practiceCurrent, g.practiceDoneCount, g.practiceTotal) +
+      path("exams", ICONS.exams, "path-exams", "امتحانات المستر",
+        "المنشورة لمرحلتك ونتائجك", Math.min(100, state.examResults.length), 100) +
+      '</div>';
+    el.querySelectorAll("[data-home-path]").forEach(function (b) {
+      b.addEventListener("click", function () { nav(b.getAttribute("data-home-path")); });
+    });
+  }
   // شريط ملخص الرئيسية: محطات مخلّصة + كلمات أعرفها + سلسلة مذاكرة.
   function renderHomeStats() {
     var el = $("#home-stats");
     if (!el) return;
     var sum = Core.stationSummary(DATA, effectiveStationProgress());
-    var fs = Core.flashStats(DICT_WORDS, "all", state.flashcards);
+    var fs = Core.flashStats(accessibleDictWords(), "all", state.flashcards);
     var streak = Core.streakDays(state.activityDays, new Date());
     function stat(dest, num, label) {
       return '<button type="button" class="home-stat" data-home-dest="' + dest +
@@ -2455,7 +2499,7 @@
     var q = input.value.trim();
     if (clear) clear.hidden = !q;
     if (q.length < 2) { box.hidden = true; box.innerHTML = ""; return; }
-    var res = Core.homeSearch(DATA, DICT_WORDS, q, 8);
+    var res = Core.homeSearch(DATA, accessibleDictWords(), q, 8);
     var html = "";
     if (res.words.length) {
       html += '<div class="home-search-group">كلمات القاموس</div>' +
@@ -3075,45 +3119,74 @@
     var timeVal = (reminder.hour < 10 ? "0" : "") + reminder.hour + ":" +
       (reminder.minute < 10 ? "0" : "") + reminder.minute;
     var prof = state.profile || {};
-    var v = "2.5";
+    var v = "2.6";
     if (window.KonozAndroid && typeof window.KonozAndroid.getVersionName === "function") {
       try { v = window.KonozAndroid.getVersionName() || v; } catch (e) { /* الافتراضي */ }
     }
+    var owner = isOwnerMode();
+    var displayName = owner ? (state.owner.displayName || "مالك كنوز")
+      : (prof.fullName || state.name || "طالب كنوز");
+    var email = owner ? (state.owner.email || "") : (prof.email || "");
+    var photo = owner ? state.owner.photo : prof.photo;
+    var sum = Core.stationSummary(DATA, effectiveStationProgress());
+    function head(icon, cls, title, sub) {
+      return '<div class="settings-head"><span class="settings-ic ' + cls + '">' +
+        icon + '</span><span class="settings-head-main"><strong>' + title +
+        '</strong><small>' + sub + '</small></span></div>';
+    }
     $("#settings-body").innerHTML =
-      '<div class="card settings-card"><h2 class="card-title">👤 حسابي</h2>' +
-      '<p>' + esc(prof.fullName || "طالب كنوز") +
-      (state.grade ? " · " + esc(gradeLabel(state.grade)) : "") +
-      (prof.email ? '<br><span class="ltr">' + esc(prof.email) + "</span>" : "") + "</p>" +
-      '<button class="btn-primary btn-gold" id="settings-account">بيانات الحساب وكود الطالب</button></div>' +
-      '<div class="card settings-card"><h2 class="card-title">🎨 المظهر</h2>' +
-      '<div class="theme-row" role="group" aria-label="اختيار المظهر">' +
-      '<button class="theme-btn" data-theme="light">فاتح</button>' +
-      '<button class="theme-btn" data-theme="dark">ليلي</button>' +
-      '<button class="theme-btn" data-theme="system">حسب الجهاز</button></div></div>' +
-      '<div class="card settings-card"><h2 class="card-title">⏰ تذكير المذاكرة اليومي</h2>' +
-      "<p>" + (isAndroidApp()
-        ? "إشعار محلي على موبايلك في المعاد اللي تختاره، حتى لو التطبيق مقفول."
-        : "على الآيفون التذكير بيظهر جوه التطبيق لما تفتحه بعد المعاد ولسه ما ذاكرتش؛ الإشعار والتطبيق مقفول في نسخة الأندرويد.") + "</p>" +
-      '<div class="reminder-row"><button class="switch' + (reminder.enabled ? " on" : "") +
-      '" id="settings-reminder-switch" role="switch" aria-checked="' + reminder.enabled +
-      '" aria-label="تفعيل تذكير المذاكرة اليومي"></button>' +
-      '<label class="field-label" for="settings-reminder-time" style="margin:0">المعاد</label>' +
-      '<input type="time" id="settings-reminder-time" value="' + timeVal + '"></div>' +
-      '<p class="muted-note">' + (reminder.enabled
-        ? "التذكير مفعّل، وأقرب معاد: " + esc(fmtDateTime(Core.nextReminderAt(reminder, Date.now()))) + "."
-        : "التذكير مقفول دلوقتي.") + "</p></div>" +
-      '<div class="card settings-card"><h2 class="card-title">🔄 تحديث التطبيق</h2>' +
-      '<p class="muted-note">التطبيق بيفحص التحديثات بهدوء عند الفتح، وتقدر تفحص بنفسك أي وقت. التحديث بيتثبت فوق نسختك وبياناتك وتقدمك بيفضلوا زي ما هما.</p>' +
-      '<button class="btn-primary" id="settings-update-check">افحص عن تحديث</button></div>' +
-      '<div class="card settings-card"><h2 class="card-title">ℹ️ عن التطبيق</h2>' +
-      "<p>كنوز — قاموس وقواعد وتدريب مستر خالد الباز في مكان واحد. شعارنا: " +
-      '<span class="ltr"><strong>No Pain No Gain</strong></span></p>' +
-      '<p class="version-line">KONOZ | كنوز — النسخة ' + esc(v) + "</p></div>";
+      '<div class="settings-profile">' +
+        (photo ? '<img class="settings-photo" src="' + esc(photo) + '" alt="">'
+          : '<div class="settings-photo settings-avatar" aria-hidden="true">' +
+            esc(displayName.charAt(0) || "ك") + '</div>') +
+        '<div class="settings-profile-main"><div class="settings-role">' +
+          (owner ? "وضع المالك" : "طالب كنوز") + '</div>' +
+          '<h2>' + esc(displayName) + '</h2>' +
+          '<p>' + (owner ? "معاينة طالب منفصلة وداشبورد مالك كاملة"
+            : esc(gradeLabel(state.grade) || "مرحلتك الدراسية") +
+              (prof.studentCode ? ' · <span class="ltr">' + esc(prof.studentCode) + '</span>' : "")) +
+          (email ? '<br><span class="ltr">' + esc(email) + '</span>' : "") + '</p>' +
+          '<div class="settings-mini-stats"><span>محطات <strong>' + sum.doneCount +
+            '/100</strong></span><span>الحالية <strong>' + sum.current + '</strong></span></div>' +
+        '</div><img class="settings-logo" src="logo-mark.jpg" alt="">' +
+        '<button class="btn-primary btn-gold settings-account-btn" id="settings-account">' +
+          (owner ? "داشبورد المالك" : "بيانات الحساب وكود الطالب") + '</button></div>' +
+      '<div class="card settings-card settings-appearance">' +
+        head(ICONS.theme || ICONS.settings, "ic-theme", "المظهر", "فاتح أو ليلي أو حسب جهازك") +
+        '<div class="theme-row" role="group" aria-label="اختيار المظهر">' +
+        '<button class="theme-btn" data-theme="light"><span aria-hidden="true">☀</span> فاتح</button>' +
+        '<button class="theme-btn" data-theme="dark"><span aria-hidden="true">☾</span> ليلي</button>' +
+        '<button class="theme-btn" data-theme="system"><span aria-hidden="true">◐</span> حسب الجهاز</button></div></div>' +
+      '<div class="card settings-card">' +
+        head(ICONS.bell || ICONS.settings, "ic-reminder", "تذكير المذاكرة", "معاد يومي ثابت يفكرك تكمل") +
+        "<p>" + (isAndroidApp()
+          ? "إشعار محلي على موبايلك في المعاد اللي تختاره، حتى لو التطبيق مقفول."
+          : "على الآيفون التذكير بيظهر جوه التطبيق لما تفتحه بعد المعاد ولسه ما ذاكرتش؛ الإشعار والتطبيق مقفول في نسخة الأندرويد.") + "</p>" +
+        '<div class="reminder-row"><button class="switch' + (reminder.enabled ? " on" : "") +
+        '" id="settings-reminder-switch" role="switch" aria-checked="' + reminder.enabled +
+        '" aria-label="تفعيل تذكير المذاكرة اليومي"></button>' +
+        '<label class="field-label" for="settings-reminder-time" style="margin:0">المعاد</label>' +
+        '<input type="time" id="settings-reminder-time" value="' + timeVal + '"></div>' +
+        '<p class="muted-note">' + (reminder.enabled
+          ? "التذكير مفعّل، وأقرب معاد: " + esc(fmtDateTime(Core.nextReminderAt(reminder, Date.now()))) + "."
+          : "التذكير مقفول دلوقتي.") + "</p></div>" +
+      '<div class="settings-grid">' +
+      '<div class="card settings-card">' +
+        head(ICONS.update, "ic-update", "تحديث التطبيق", "آخر نسخة على نفس اللينك") +
+        '<p class="muted-note">الفحص هادي عند الفتح، والتحديث بيتثبت فوق نسختك وبياناتك زي ما هما.</p>' +
+        '<button class="btn-primary" id="settings-update-check">افحص عن تحديث</button></div>' +
+      '<div class="card settings-card settings-about">' +
+        head(ICONS.dictionary, "ic-about", "عن كنوز", "مستر خالد الباز") +
+        '<p>قاموس وقواعد وتدريب في مكان واحد.</p>' +
+        '<div class="hero-slogan"><span class="ltr">No Pain No Gain</span></div>' +
+        '<p class="version-line">KONOZ | كنوز — النسخة ' + esc(v) + "</p></div></div>";
     applyTheme();
     $("#settings-body").querySelectorAll(".theme-btn").forEach(function (b) {
       b.addEventListener("click", function () { setTheme(b.getAttribute("data-theme")); });
     });
-    $("#settings-account").addEventListener("click", function () { nav("account"); });
+    $("#settings-account").addEventListener("click", function () {
+      nav(owner ? "owner" : "account");
+    });
     $("#settings-update-check").addEventListener("click", function () { checkForUpdate(true); });
     $("#settings-reminder-switch").addEventListener("click", function () {
       var cur = Core.sanitizeReminder(state.reminder);
@@ -3127,29 +3200,113 @@
     });
     stagger($("#settings-body"));
   }
-  var dictFilter = { group: "all", station: "all", shown: 60 };
+  var dictFilter = { group: "all", station: "all", shown: 40, lockedStation: 0 };
+  function lockedStationCard(st) {
+    var sum = Core.stationSummary(DATA, effectiveStationProgress());
+    return '<div class="dict-locked-card" data-locked-station="' + st.n + '">' +
+      '<div class="dict-locked-ic" aria-hidden="true">🔒</div>' +
+      '<div class="dict-locked-main"><strong>المحطة ' + st.n + ' — ' + esc(st.titleAr) + '</strong>' +
+      '<small><span class="ltr">' + esc(st.titleEn) + '</span> · ' + st.wordCount +
+      ' كلمة · ' + esc(st.group) + '</small>' +
+      '<p>كلمات المحطة دي مقفولة ومش هتظهر في القاموس لحد ما تفتحها. ' +
+      'محطتك الحالية ' + sum.current + '، كمّلها وامتحن عليها عشان تقرب منها.</p></div>' +
+      '<button type="button" class="btn-primary btn-gold" data-locked-map>روح لخريطة المحطات</button></div>';
+  }
   function renderDictionary() {
     renderMergedTabs("dictionary");
     dictStationStateCache = null;
+    var progress = effectiveStationProgress();
+    var browse = Core.dictionaryBrowse(DATA, progress, wordEdits);
+    var openWords = accessibleDictWords();
+    var favVisible = visibleFavoriteIds(openWords);
     var hero = $("#dict-hero");
     if (hero) {
-      var wod = Core.dictionaryWordOfDay(DATA, new Date(), wordEdits);
-      var favCount = state.favorites.length;
-      hero.innerHTML = '<div class="dict-hero">' +
-        '<div class="dict-hero-main"><div class="dict-hero-title">📖 قاموسك الحر</div>' +
-        '<div class="dict-hero-sub">' + DICT_WORDS.length + ' كلمة من ' +
-          Core.dictionaryStations(DICT_WORDS).length + ' محطة · مفضلة ' + favCount +
-          ' · بحث ونطق بشري من غير قفل</div>' +
-        (wod ? '<div class="dict-wod"><span class="dict-wod-label">كلمة اليوم</span>' +
+      var wod = Core.dictionaryWordOfDay(DATA, new Date(), wordEdits, progress);
+      hero.innerHTML = '<div class="dict-hero dict-hero-v26">' +
+        '<div class="dict-hero-main"><div class="dict-hero-title">📖 قاموس محطاتك</div>' +
+        '<div class="dict-hero-sub">تصفح ودوّر في كلمات محطاتك المفتوحة والمخلّصة بس. ' +
+          'المقفولة باينة بعدد كلماتها، وكلماتها تظهر لما تفتحها.</div>' +
+        '<div class="dict-hero-stats">' +
+          '<span><strong>' + openWords.length + '</strong> كلمة متاحة</span>' +
+          '<span><strong>' + browse.openStations + '</strong> محطة مفتوحة</span>' +
+          '<span><strong>' + browse.lockedStations + '</strong> مقفولة 🔒</span>' +
+          '<span><strong>' + favVisible.length + '</strong> مفضلة ظاهرة</span></div>' +
+        (wod ? '<div class="dict-wod"><span class="dict-wod-label">كلمة اليوم من محطة مفتوحة</span>' +
           '<strong class="ltr">' + esc(wod.word) + '</strong><span>' + esc(wod.meaning) + '</span>' +
           '<button type="button" class="icon-btn speak-btn" data-station-speak="' + esc(wod.word) +
           '" data-rate="1" aria-label="اسمع كلمة اليوم">' + ICONS.speaker + '</button>' +
           '<button type="button" class="dict-go-station" data-go-station="' + wod.station +
-          '">محطتها ' + wod.station + ' ‹</button></div>' : "") +
+          '">محطتها ' + wod.station + ' ‹</button></div>'
+          : '<div class="dict-wod">افتح محطتك الأولى عشان كلمة اليوم تظهر من كلماتها.</div>') +
         '</div></div>';
       bindWordCards(hero);
     }
-    var groups = Core.dictionaryGroups(DICT_WORDS);
+    // تصفح بالأقسام ثم المحطات كبطاقات؛ المقفولة بلا كلمات أبدًا.
+    var browseEl = $("#dict-browse");
+    if (browseEl) {
+      var groupCards = browse.groups.map(function (g) {
+        var active = dictFilter.group === g.id;
+        return '<button type="button" class="dict-group-card' + (active ? " active" : "") +
+          '" data-dict-browse-group="' + esc(g.id) + '" aria-pressed="' + active + '">' +
+          '<strong>' + esc(g.label) + '</strong>' +
+          '<small>' + g.openStations + ' مفتوحة من ' + g.stationCount + ' محطة</small>' +
+          '<span class="dict-group-bar"><i style="width:' +
+            Math.round(g.stationCount ? g.openStations * 100 / g.stationCount : 0) + '%"></i></span>' +
+          '<small>' + g.openWords + ' كلمة متاحة' +
+            (g.lockedStations ? ' · ' + g.lockedStations + ' مقفولة 🔒' : '') + '</small></button>';
+      }).join("");
+      var stationPool = browse.stations.filter(function (st) {
+        return dictFilter.group === "all" || st.group === dictFilter.group;
+      });
+      var stationCards = stationPool.map(function (st) {
+        var selected = String(dictFilter.station) === String(st.n) ||
+          dictFilter.lockedStation === st.n;
+        var badge = st.passed ? "مخلّصة ✓" : st.accessible ? "مفتوحة" : "مقفولة 🔒";
+        var cls = st.passed ? "done" : st.accessible ? "open" : "locked";
+        return '<button type="button" class="dict-station-card ' + cls +
+          (selected ? " active" : "") + '" data-dict-browse-station="' + st.n +
+          '" aria-label="المحطة ' + st.n + ' ' + esc(st.titleAr) + ' ' + badge + '">' +
+          '<span class="dict-station-num">' + (st.accessible ? st.n : "🔒") + '</span>' +
+          '<span class="dict-station-main"><strong>' + st.n + ' · ' + esc(st.titleAr) + '</strong>' +
+          '<small><span class="ltr">' + esc(st.titleEn) + '</span></small>' +
+          '<small>' + st.wordCount + ' كلمة · ' + badge + '</small></span></button>';
+      }).join("");
+      browseEl.innerHTML =
+        '<div class="dict-browse-head"><h2>تصفح الأقسام</h2>' +
+        '<button type="button" class="dict-browse-all' +
+          (dictFilter.group === "all" && dictFilter.station === "all" && !dictFilter.lockedStation ? " active" : "") +
+          '" data-dict-browse-all>كل المتاح</button></div>' +
+        '<div class="dict-group-grid">' + groupCards + '</div>' +
+        '<div class="dict-browse-head"><h2>محطات القسم</h2><small>المقفولة للعرض بس، من غير كلماتها</small></div>' +
+        '<div class="dict-station-rail">' + stationCards + '</div>';
+      browseEl.querySelector("[data-dict-browse-all]").addEventListener("click", function () {
+        dictFilter.group = "all"; dictFilter.station = "all";
+        dictFilter.lockedStation = 0; dictFilter.shown = 40; renderDictionary();
+      });
+      browseEl.querySelectorAll("[data-dict-browse-group]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          dictFilter.group = b.getAttribute("data-dict-browse-group");
+          dictFilter.station = "all"; dictFilter.lockedStation = 0;
+          dictFilter.shown = 40; renderDictionary();
+        });
+      });
+      browseEl.querySelectorAll("[data-dict-browse-station]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          var n = +b.getAttribute("data-dict-browse-station");
+          var st = null;
+          browse.stations.forEach(function (x) { if (x.n === n) st = x; });
+          if (st && st.accessible) {
+            dictFilter.station = String(n); dictFilter.lockedStation = 0;
+          } else {
+            dictFilter.station = "all"; dictFilter.lockedStation = n;
+          }
+          dictFilter.shown = 40; renderDictionary();
+          var listEl = $("#word-list");
+          if (listEl) listEl.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+      });
+    }
+    var groups = browse.groups.map(function (g) { return g.id; });
     var groupEl = $("#dict-group-chips");
     groupEl.innerHTML = [{ id: "all", label: "كل المجموعات" }].concat(
       groups.map(function (g) { return { id: g, label: g }; })
@@ -3160,49 +3317,72 @@
     groupEl.querySelectorAll("[data-dict-group]").forEach(function (b) {
       b.addEventListener("click", function () {
         dictFilter.group = b.getAttribute("data-dict-group");
-        dictFilter.station = "all"; dictFilter.shown = 60;
+        dictFilter.station = "all"; dictFilter.lockedStation = 0; dictFilter.shown = 40;
         renderDictionary();
       });
     });
-    var stations = Core.dictionaryStations(DICT_WORDS).filter(function (st) {
+    var stations = browse.stations.filter(function (st) {
       return dictFilter.group === "all" || st.group === dictFilter.group;
     });
     var stationEl = $("#dict-station-chips");
-    stationEl.innerHTML = [{ n: "all", label: "كل المحطات" }].concat(
+    stationEl.innerHTML = [{ n: "all", label: "كل المحطات المتاحة", locked: false }].concat(
       stations.map(function (st) {
-        return { n: String(st.n), label: "المحطة " + st.n + " — " + st.titleAr };
+        return { n: String(st.n), locked: !st.accessible,
+          label: (st.accessible ? "" : "🔒 ") + "المحطة " + st.n + " — " + st.titleAr };
       })
     ).map(function (st) {
-      return '<button class="chip' +
-        (String(dictFilter.station) === st.n ? " active" : "") +
+      var active = st.locked ? dictFilter.lockedStation === +st.n
+        : String(dictFilter.station) === st.n;
+      return '<button class="chip' + (active ? " active" : "") +
+        (st.locked ? " chip-locked" : "") +
         '" data-dict-station="' + st.n + '">' + esc(st.label) + "</button>";
     }).join("");
     stationEl.querySelectorAll("[data-dict-station]").forEach(function (b) {
       b.addEventListener("click", function () {
-        dictFilter.station = b.getAttribute("data-dict-station");
-        dictFilter.shown = 60;
+        var n = b.getAttribute("data-dict-station");
+        var st = null;
+        browse.stations.forEach(function (x) { if (String(x.n) === n) st = x; });
+        if (n !== "all" && st && !st.accessible) {
+          dictFilter.station = "all"; dictFilter.lockedStation = st.n;
+        } else {
+          dictFilter.station = n; dictFilter.lockedStation = 0;
+        }
+        dictFilter.shown = 40;
         renderDictionary();
       });
     });
     var query = $("#dict-search").value;
     var favOnly = $("#dict-fav-only").checked;
-    var words = Core.filterDictionaryWords(DICT_WORDS, {
+    var list = $("#word-list");
+    if (dictFilter.lockedStation) {
+      var locked = null;
+      browse.stations.forEach(function (x) {
+        if (x.n === dictFilter.lockedStation) locked = x;
+      });
+      $("#dict-count").textContent = locked
+        ? "المحطة " + locked.n + " مقفولة · " + locked.wordCount + " كلمة هتظهر لما تفتحها"
+        : "";
+      list.innerHTML = locked ? lockedStationCard(locked) : "";
+      var mapBtn = list.querySelector("[data-locked-map]");
+      if (mapBtn) mapBtn.addEventListener("click", function () { nav("stations"); });
+      return;
+    }
+    var words = Core.filterDictionaryWords(openWords, {
       group: dictFilter.group, station: dictFilter.station,
       favOnly: favOnly, favorites: state.favorites, query: query
     });
     var shownWords = words.slice(0, dictFilter.shown);
     $("#dict-count").textContent = words.length
       ? "الظاهر " + shownWords.length + " من " + words.length +
-        " كلمة مطابقة · قاموس محطات المستر المستوردة " + DICT_WORDS.length +
-        " كلمة من " + Core.dictionaryStations(DICT_WORDS).length + " محطة" +
+        " كلمة من محطاتك المفتوحة والمخلّصة (" + openWords.length +
+        " كلمة متاحة من " + browse.openStations + " محطة)" +
         (!query && dictFilter.station === "all" && !favOnly
-          ? " · العرض متنوع من محطات مختلفة" : "")
+          ? " · العرض متنوع من محطاتك المتاحة" : "")
       : "";
-    var list = $("#word-list");
     if (!words.length) {
       list.innerHTML = favOnly
-        ? '<div class="empty-state"><div class="big">لسه مفيش كلمات مفضلة من القاموس</div>دوس على نجمة أي كلمة عشان تتحفظ هنا.</div>'
-        : '<div class="empty-state"><div class="big">مفيش نتائج مطابقة</div>جرّب كلمة تانية، أو غيّر فلتر المجموعة والمحطة.</div>';
+        ? '<div class="empty-state"><div class="big">مفيش مفضلة ظاهرة من محطاتك المفتوحة</div>مفضلة المحطات المقفولة هتظهر لما محطتها تفتح، ومش هتضيع.</div>'
+        : '<div class="empty-state"><div class="big">مفيش نتائج في محطاتك المفتوحة</div>الكلمة ممكن تكون في محطة لسه مقفولة، وهتظهر هنا لما تفتحها. جرّب كلمة تانية أو غيّر الفلتر.</div>';
       return;
     }
     list.innerHTML = shownWords.map(wordCard).join("") +
@@ -3214,7 +3394,7 @@
     stagger(list);
     var more = $("#dict-more");
     if (more) more.addEventListener("click", function () {
-      dictFilter.shown += 60;
+      dictFilter.shown += 40;
       renderDictionary();
     });
   }
@@ -3799,18 +3979,18 @@
   // ---- فلاش كاردز ----
   var flash = null; // {queue:[ids], idx, flipped, knownCount, learningCount, requeues:{}}
   function startFlashcards() {
-    var queue = Core.buildDictionaryFlashQueue(DICT_WORDS, state.flashcards, null, 20);
+    var queue = Core.buildDictionaryFlashQueue(accessibleDictWords(), state.flashcards, null, 20);
     flash = { queue: queue, idx: 0, flipped: false, knownCount: 0, learningCount: 0, requeues: {} };
     $("#flash-sub").textContent =
-      "جولة " + queue.length + " بطاقة متنوعة من كلمات قاموس محطات المستر (" +
-      DICT_WORDS.length + " كلمة). الكلمات اللي لسه بتحفظها هترجع لك أكثر.";
+      "جولة " + queue.length + " بطاقة من كلمات محطاتك المفتوحة والمخلّصة فقط (" +
+      accessibleDictWords().length + " كلمة متاحة). الكلمات اللي لسه بتحفظها هترجع لك أكثر.";
     renderFlash();
   }
   function renderFlash() {
     var body = $("#flash-body");
     if (!flash) return;
     if (flash.idx >= flash.queue.length) {
-      var fs = Core.flashStats(DICT_WORDS, "all", state.flashcards);
+      var fs = Core.flashStats(accessibleDictWords(), "all", state.flashcards);
       body.innerHTML =
         '<div class="card score-hero"><div class="score-num" style="font-size:36px">خلّصت الجولة</div>' +
         "<p>في الجولة دي: أعرفها " + flash.knownCount + " · لسه بحفظها " + flash.learningCount + "</p>" +
@@ -7816,7 +7996,7 @@
     if (gradeNote) gradeNote.textContent = STAGE_LOCK_NOTE;
     renderProgress($("#account-progress"));
     renderReviewSummary("account");
-    var v = "2.5";
+    var v = "2.6";
     if (window.KonozAndroid && typeof window.KonozAndroid.getVersionName === "function") {
       try { v = window.KonozAndroid.getVersionName() || v; } catch (e) { /* الافتراضي */ }
     }
@@ -7864,10 +8044,10 @@
     if (el && document.activeElement !== el) el.focus();
   });
   $("#dict-search").addEventListener("input", function () {
-    dictFilter.shown = 60; renderDictionary();
+    dictFilter.lockedStation = 0; dictFilter.shown = 40; renderDictionary();
   });
   $("#dict-fav-only").addEventListener("change", function () {
-    dictFilter.shown = 60; renderDictionary();
+    dictFilter.lockedStation = 0; dictFilter.shown = 40; renderDictionary();
   });
   $("#account-save").addEventListener("click", function () {
     if (isOwnerMode()) return;

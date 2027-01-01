@@ -80,7 +80,7 @@ var KonozCore = (function () {
   // Quick training: 10 mixed questions (5 grammar from the sample lesson
   // quizzes, 5 vocabulary questions from the teacher's station dictionary
   // words — diverse stations, same single source as the dictionary).
-  function buildExam(data, rand, edits) {
+  function buildExam(data, rand, edits, stationProgress) {
     var r = rand || Math.random;
     var grammarPool = [];
     data.lessons.forEach(function (lesson) {
@@ -95,7 +95,9 @@ var KonozCore = (function () {
     });
     var grammar = shuffle(grammarPool, r).slice(0, 5);
 
-    var dict = dictionaryWords(data, edits).filter(function (w) {
+    var dict = (stationProgress
+      ? accessibleDictionaryWords(data, stationProgress, edits)
+      : dictionaryWords(data, edits)).filter(function (w) {
       return !isNoMeaningWord(w);
     });
     var vocab = [];
@@ -1677,6 +1679,52 @@ var KonozCore = (function () {
     });
     return out;
   }
+
+  // v2.6: القاموس لمحطات الطالب المفتوحة/المخلّصة فقط. المحطة
+  // المقفولة لا تظهر كلماتها بحثًا ولا تصفحًا ولا كلمة يوم ولا فلاش.
+  function accessibleStationNumbers(data, progress) {
+    return stationStates(data, progress).filter(function (st) {
+      return st.accessible && st.imported;
+    }).map(function (st) { return st.n; });
+  }
+  function accessibleDictionaryWords(data, progress, edits) {
+    var open = {};
+    accessibleStationNumbers(data, progress).forEach(function (n) { open[n] = true; });
+    return dictionaryWords(data, edits).filter(function (w) { return !!open[w.station]; });
+  }
+  function dictionaryBrowse(data, progress, edits) {
+    var states = stationStates(data, progress);
+    var counts = {};
+    dictionaryWords(data, edits).forEach(function (w) {
+      counts[w.station] = (counts[w.station] || 0) + 1;
+    });
+    var stations = states.map(function (st) {
+      return { n: st.n, titleAr: st.titleAr, titleEn: st.titleEn,
+        group: st.group || "", wordCount: counts[st.n] || st.wordCount || 0,
+        status: st.status, accessible: !!(st.accessible && st.imported),
+        passed: !!st.passed, imported: !!st.imported };
+    });
+    var groups = [], byGroup = {};
+    stations.forEach(function (st) {
+      var g = st.group || "أقسام الكتاب";
+      if (!byGroup[g]) {
+        byGroup[g] = { id: g, label: g, stations: [], stationCount: 0,
+          openStations: 0, lockedStations: 0, wordCount: 0, openWords: 0 };
+        groups.push(byGroup[g]);
+      }
+      var row = byGroup[g];
+      row.stations.push(st); row.stationCount++;
+      row.wordCount += st.wordCount;
+      if (st.accessible) { row.openStations++; row.openWords += st.wordCount; }
+      else row.lockedStations++;
+    });
+    var openStations = stations.filter(function (st) { return st.accessible; });
+    return { groups: groups, stations: stations,
+      openStations: openStations.length,
+      lockedStations: stations.length - openStations.length,
+      openWords: openStations.reduce(function (a, st) { return a + st.wordCount; }, 0),
+      totalWords: stations.reduce(function (a, st) { return a + st.wordCount; }, 0) };
+  }
   function dictionaryGroups(words) {
     var seen = [], out = [];
     (words || []).forEach(function (w) {
@@ -1748,8 +1796,8 @@ var KonozCore = (function () {
     return diverseDictionaryOrder(out);
   }
   // كلمة اليوم من كلمات محطات الكتاب، ثابتة طول اليوم وتتغير كل يوم.
-  function dictionaryWordOfDay(data, date, edits) {
-    var pool = dictionaryWords(data, edits).filter(function (w) {
+  function dictionaryWordOfDay(data, date, edits, stationProgress) {
+    var pool = (stationProgress ? accessibleDictionaryWords(data, stationProgress, edits) : dictionaryWords(data, edits)).filter(function (w) {
       return !isNoMeaningWord(w);
     });
     if (!pool.length) return null;
@@ -3411,6 +3459,9 @@ var KonozCore = (function () {
     teacherExamFromDoc: teacherExamFromDoc,
     stationAudioUrls: stationAudioUrls, audioPlan: audioPlan,
     audioFileUrl: audioFileUrl,
+    accessibleStationNumbers: accessibleStationNumbers,
+    accessibleDictionaryWords: accessibleDictionaryWords,
+    dictionaryBrowse: dictionaryBrowse,
     dictionaryWords: dictionaryWords, dictionaryGroups: dictionaryGroups,
     dictionaryStations: dictionaryStations,
     diverseDictionaryOrder: diverseDictionaryOrder,

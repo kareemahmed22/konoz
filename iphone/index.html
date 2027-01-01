@@ -206,6 +206,7 @@
     </div>
 
     <div class="home-stats" id="home-stats" aria-label="ملخص تقدّمك"></div>
+    <div id="home-paths" aria-label="مسارات المذاكرة"></div>
     <div id="home-owner"></div>
 
     <button type="button" class="section-title-btn" id="home-next-btn"><span id="home-next-title">كمّل من هنا</span><span class="section-chev" aria-hidden="true">‹</span></button>
@@ -215,7 +216,7 @@
       <button class="quick-card" data-nav="stations">
         <span class="quick-icon" data-icon="stations"></span>
         <span class="quick-label">المحطات والقاموس <span class="side-count quick-count" id="home-stations-count" hidden></span></span>
-        <span class="quick-sub">محطاتي والقاموس الحر</span>
+        <span class="quick-sub">محطاتي وكلمات المفتوحة</span>
       </button>
       <button class="quick-card" data-nav="grammar">
         <span class="quick-icon" data-icon="grammar"></span>
@@ -245,7 +246,7 @@
     <div class="review-grid">
       <button class="review-card" id="home-flash">
         <span class="review-icon" data-icon="flashcards"></span><span class="review-label">فلاش كاردز</span>
-        <span class="review-sub" id="home-flash-sub">راجع كلمات قاموس المحطات: أعرفها / لسه بحفظها</span>
+        <span class="review-sub" id="home-flash-sub">راجع كلمات محطاتك المفتوحة: أعرفها / لسه بحفظها</span>
       </button>
       <button class="review-card" id="home-mistakes">
         <span class="review-icon" data-icon="mistakes"></span><span class="review-label">بنك أخطائي <span class="count-badge" id="home-mistakes-count" hidden>0</span></span>
@@ -287,11 +288,12 @@
   <section id="view-dictionary" class="view" hidden>
     <h1 class="page-title">المحطات والقاموس</h1>
     <div class="merged-tabs" data-merged-tabs="dictionary" role="group" aria-label="محطاتي أو القاموس"></div>
-    <p class="page-sub" id="dict-sub">مرجعك الحر لكل كلمات كتاب مستر خالد الباز: ابحث عن أي كلمة في أي وقت من غير قفل، اسمع نطقها البشري، احفظ مفضلتك، وروح لمحطتها لما تحب تذاكرها بترتيبها. المحطات للمسار المتسلسل، والقاموس للبحث والمراجعة السريعة.</p>
+    <p class="page-sub" id="dict-sub">تصفح أقسام الكتاب ومحطاته، ودوّر وراجع كلمات محطاتك المفتوحة والمخلّصة بس. المحطة المقفولة باينة بعدد كلماتها، وكلماتها لا تظهر بحثًا ولا تصفحًا لحد ما تفتحها.</p>
     <div id="dict-hero"></div>
+    <div id="dict-browse" aria-label="تصفح أقسام ومحطات القاموس"></div>
     <div class="dict-cta">
       <button class="btn-primary btn-gold" id="dict-stations">محطات كنوز: امشِ القاموس محطة محطة</button>
-      <button class="btn-primary" id="dict-flash">راجع كلمات القاموس بالفلاش كاردز</button>
+      <button class="btn-primary" id="dict-flash">راجع كلمات المفتوحة بالفلاش كاردز</button>
     </div>
     <div class="search-box">
       <input id="dict-search" type="search" placeholder="ابحث عن كلمة… مثال: sell أو يبيع"
@@ -315,8 +317,8 @@
     <div id="stations-list"></div>
     <button type="button" class="dict-search-card" id="stations-dict-search">
       <span class="dict-search-icon" data-icon="dictionary"></span>
-      <span class="dict-search-main"><strong>ابحث في القاموس عن أي كلمة</strong>
-      <small>ترجمة · نطق بشري · أمثلة · حفظ في المفضلة</small></span>
+      <span class="dict-search-main"><strong>تصفح ودوّر في قاموس محطاتك</strong>
+      <small>أقسام ومحطات · كلمات المفتوحة بس · نطق بشري</small></span>
       <span class="dict-search-pill">ابحث عن كلمة…</span>
     </button>
   </section>
@@ -350,7 +352,7 @@
   <section id="view-flashcards" class="view" hidden>
     <button class="back-btn" id="flash-back">→ رجوع</button>
     <h1 class="page-title">فلاش كاردز</h1>
-    <p class="page-sub" id="flash-sub">راجع كلمات قاموس المحطات. الكلمات اللي لسه بتحفظها هترجع لك أكثر.</p>
+    <p class="page-sub" id="flash-sub">راجع كلمات محطاتك المفتوحة والمخلّصة بس. الكلمات اللي لسه بتحفظها هترجع لك أكثر.</p>
     <div id="flash-body"></div>
   </section>
 
@@ -449,7 +451,7 @@
       <h2 class="card-title">عن مستر خالد الباز</h2>
       <p>مدرس اللغة الإنجليزية لطلاب الثانوي والإعدادي. تطبيق «كنوز» بيجمع القاموس والقواعد والتدريب في مكان واحد. شعارنا: <span class="ltr"><strong>No Pain No Gain</strong></span></p>
       <p class="muted-note">القاموس ومحطاته الـ100 ودروس القواعد من كتب مستر خالد الباز، والواجبات لسه محتوى عينة موسوم لحد ما توصل واجباته الحقيقية.</p>
-      <p class="version-line">KONOZ | كنوز — النسخة <span id="app-version">2.5</span></p>
+      <p class="version-line">KONOZ | كنوز — النسخة <span id="app-version">2.6</span></p>
     </div>
     <div class="card">
       <h2 class="card-title" id="audio-sources">مصادر النطق البشري</h2>
