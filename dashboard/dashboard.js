@@ -1689,7 +1689,9 @@
       detailItem("إتقان الكلمات", (s.masteryPercent || 0) + "٪ (" +
         (s.wordsKnown || 0) + " من " + (s.wordsTotal || 0) + ")") +
       detailItem("دروس مكتملة", (s.lessonsDone || 0) + " من " + (s.lessonsTotal || 0)) +
-      detailItem("مرحلة القواعد الحالية", s.grammarCurrent || 1) +
+      detailItem("درس القواعد الحالي", s.grammarCurrent || 1) +
+      detailItem("محطة Practise الحالية", s.grammarPracticeCurrent || 1) +
+      detailItem("Practise خلّصها", (s.grammarPracticeDoneCount || 0) + " من " + (s.grammarPracticeTotal || 35)) +
       detailItem("مراحل قواعد خلّصها", (s.grammarDoneCount || 0) + " من " + (s.grammarTotal || 0)) +
       detailItem("محاولات قواعد", s.grammarAttemptsCount || 0) +
       detailItem("آخر درجة قواعد", s.grammarAttemptsCount ? (s.grammarLastPercent || 0) + "٪" : "—") +
@@ -1747,7 +1749,10 @@
       '<button class="btn btn-danger" id="station-reset">تصفير تقدم المحطات</button>' +
       "</div>" +
       "<h3>مراحل القواعد وPractise</h3>" +
-      "<p>المرحلة الحالية في التسلسل: <strong>" + (s.grammarCurrent || 1) +
+      "<p>الدرس الحالي: <strong>" + (s.grammarCurrent || 1) +
+      "</strong> · محطة Practise الحالية: <strong>" + (s.grammarPracticeCurrent || 1) +
+      "</strong> · دروس خلّصها: <strong>" + (s.grammarLessonsDoneCount || 0) + "/" + (s.grammarLessonsTotal || 83) +
+      "</strong> · Practise خلّصها: <strong>" + (s.grammarPracticeDoneCount || 0) + "/" + (s.grammarPracticeTotal || 35) +
       "</strong> · خلّص: <strong>" + (s.grammarDoneCount || 0) + " من " +
       (s.grammarTotal || 0) + " مرحلة</strong> · محاولات: <strong>" +
       (s.grammarAttemptsCount || 0) + "</strong>" +
@@ -1759,9 +1764,12 @@
         ? " · حد نجاحه الخاص: " + s.grammarPassPercent + "٪" : "") + "</p>" +
       grammarAttemptsHtml(s) +
       '<div class="station-admin-grid">' +
-      '<div><label class="field-label" for="grammar-unlock">فتح مراحل قواعد لحد رقم في التسلسل (83 درسًا ثم Practise)</label>' +
+      '<div><label class="field-label" for="grammar-unlock">فتح دروس قواعد لحد درس رقم</label>' +
       '<input id="grammar-unlock" type="number" min="0" max="200" value="' +
       (s.grammarAdminUnlock || 0) + '"></div>' +
+      '<div><label class="field-label" for="practice-unlock">فتح محطات Practise لحد محطة رقم (الأولى مفتوحة أصلًا)</label>' +
+      '<input id="practice-unlock" type="number" min="0" max="100" value="' +
+      (s.grammarPracticeAdminUnlock || 0) + '"></div>' +
       '<div><label class="field-label" for="grammar-pass">حد نجاح قواعد خاص ٪ (0 = الافتراضي 70)</label>' +
       '<input id="grammar-pass" type="number" min="0" max="100" value="' +
       (s.grammarPassPercent || 0) + '"></div></div>' +
@@ -1958,8 +1966,11 @@
       Math.floor(+$("#grammar-unlock").value || 0)));
     var pass = Math.max(0, Math.min(100,
       Math.floor(+$("#grammar-pass").value || 0)));
+    var punlock = Math.max(0, Math.min(100,
+      Math.floor(+(($("#practice-unlock") || {}).value) || 0)));
     patchStudent(s.uid, {
       grammarAdminUnlock: { integerValue: String(unlock) },
+      grammarPracticeAdminUnlock: { integerValue: String(punlock) },
       grammarPassPercent: { integerValue: String(pass) }
     }).then(function () {
       toast("اتحفظ تحكم قواعد " + (s.fullName || "الطالب") +
@@ -1977,6 +1988,10 @@
       patchStudent(s.uid, {
         grammarResetAt: { timestampValue: new Date().toISOString() },
         grammarAdminUnlock: { integerValue: "0" },
+        grammarPracticeAdminUnlock: { integerValue: "0" },
+        grammarPracticeCurrent: { integerValue: "1" },
+        grammarPracticeDoneCount: { integerValue: "0" },
+        grammarLessonsDoneCount: { integerValue: "0" },
         grammarCurrent: { integerValue: "1" },
         grammarDoneCount: { integerValue: "0" },
         grammarAttemptsCount: { integerValue: "0" },
