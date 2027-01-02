@@ -593,6 +593,41 @@ var KonozCore = (function () {
     return out;
   }
 
+  function mistakeWordOf(m) {
+    if (m && typeof m.word === "string" && m.word.trim()) return m.word.trim();
+    var q = m && typeof m.q === "string" ? m.q : "";
+    var hit = q.match(/«([^»]+)»/);
+    if (hit && /[A-Za-z]/.test(hit[1])) return hit[1].trim();
+    var why = m && typeof m.why === "string" ? m.why : "";
+    hit = why.match(/^\s*([A-Za-z][A-Za-z' -]*)\s+تعني/);
+    return hit ? hit[1].trim() : "";
+  }
+  function mistakeStationOf(m) {
+    if (m && +m.station >= 1 && +m.station <= 100) return Math.floor(+m.station);
+    var src = String((m && m.source) || "") + " " + String((m && m.key) || "");
+    var hit = src.match(/(?:محطة|station:)\s*(\d{1,3})/i);
+    if (hit) { var n = parseInt(hit[1], 10); if (n >= 1 && n <= 100) return n; }
+    var id = String((m && (m.wordId || m.key)) || "");
+    hit = id.match(/st(\d{1,3})-/);
+    if (hit) { var n2 = parseInt(hit[1], 10); if (n2 >= 1 && n2 <= 100) return n2; }
+    return 0;
+  }
+  // v2.7: الكلمة الواحدة من نفس المحطة مدخل واحد في بنك الأخطاء مهما
+  // اتسألت معنى أو عكس أو من قاموس/امتحان؛ التكرار يزوّد العداد بس.
+  function canonicalMistakeKey(m) {
+    if (!m) return "";
+    if (m.kind === "vocab" || mistakeWordOf(m)) {
+      var word = normalizeAr(mistakeWordOf(m));
+      var station = mistakeStationOf(m);
+      if (word) return "vocab:" + (station || "all") + ":" + word;
+    }
+    if (m.kind === "grammar") {
+      return "grammar:" + normalizeAr(m.source || "") + ":" + normalizeAr(m.q || "");
+    }
+    return (m && typeof m.key === "string" && m.key) ? m.key
+      : (m && m.kind ? m.kind : "grammar") + ":" + (m && m.source ? m.source : "") +
+        ":" + (m && m.q ? m.q : "");
+  }
   function sanitizeMistake(m) {
     if (!m || typeof m !== "object") return null;
     if (typeof m.q !== "string" || !m.q) return null;
@@ -601,23 +636,35 @@ var KonozCore = (function () {
     if (options.length !== m.options.length) return null;
     if (typeof m.answer !== "number" || m.answer < 0 || m.answer >= options.length) return null;
     return {
-      key: (typeof m.key === "string" && m.key) ? m.key : mistakeKey(m),
+      key: canonicalMistakeKey(m),
       kind: m.kind === "vocab" ? "vocab" : "grammar",
       source: typeof m.source === "string" ? m.source : "",
+      station: mistakeStationOf(m), word: mistakeWordOf(m),
+      wordId: typeof m.wordId === "string" ? m.wordId : "",
       q: m.q, options: options, answer: Math.floor(m.answer),
       why: typeof m.why === "string" ? m.why : "",
       yourAnswer: (typeof m.yourAnswer === "number" && m.yourAnswer >= 0 && m.yourAnswer < options.length)
         ? Math.floor(m.yourAnswer) : null,
-      times: (typeof m.times === "number" && m.times > 0) ? Math.floor(m.times) : 1
+      times: (typeof m.times === "number" && m.times > 0) ? Math.floor(m.times) : 1,
+      lastAt: (typeof m.lastAt === "number" && m.lastAt > 0) ? Math.floor(m.lastAt) : 0
     };
   }
 
   function sanitizeMistakes(raw) {
     if (!Array.isArray(raw)) return [];
-    var seen = {}, out = [];
+    var byKey = {}, out = [];
     raw.forEach(function (m) {
       var clean = sanitizeMistake(m);
-      if (clean && !seen[clean.key]) { seen[clean.key] = true; out.push(clean); }
+      if (!clean) return;
+      var old = byKey[clean.key];
+      if (!old) { byKey[clean.key] = clean; out.push(clean); return; }
+      // تنضيف تكرارات موجودة أصلًا: نسخة واحدة بعدّاد مجموع وآخر إجابة.
+      old.times += clean.times;
+      if (clean.lastAt >= old.lastAt) {
+        old.q = clean.q; old.options = clean.options; old.answer = clean.answer;
+        old.why = clean.why || old.why; old.yourAnswer = clean.yourAnswer;
+        old.source = clean.source || old.source; old.lastAt = clean.lastAt;
+      }
     });
     return out;
   }
@@ -711,24 +758,24 @@ var KonozCore = (function () {
   }
 
   // ---- بنك «أخطائي» ----
-  function mistakeKey(q) {
-    if (q && typeof q.key === "string" && q.key) return q.key;
-    return (q && q.kind ? q.kind : "grammar") + ":" +
-           (q && q.source ? q.source : "") + ":" + (q && q.q ? q.q : "");
-  }
+  function mistakeKey(q) { return canonicalMistakeKey(q); }
 
   function addMistake(mistakes, question, yourAnswer) {
     var list = sanitizeMistakes(mistakes);
     var entry = sanitizeMistake({
       key: mistakeKey(question), kind: question.kind, source: question.source,
+      station: question.station, word: question.word, wordId: question.wordId,
       q: question.q, options: question.options, answer: question.answer,
-      why: question.why, yourAnswer: yourAnswer, times: 1
+      why: question.why, yourAnswer: yourAnswer, times: 1, lastAt: Date.now()
     });
     if (!entry) return list;
     for (var i = 0; i < list.length; i++) {
       if (list[i].key === entry.key) {
         list[i].times += 1;
         list[i].yourAnswer = entry.yourAnswer;
+        list[i].q = entry.q; list[i].options = entry.options;
+        list[i].answer = entry.answer; list[i].why = entry.why;
+        list[i].lastAt = entry.lastAt;
         return list;
       }
     }
@@ -738,6 +785,24 @@ var KonozCore = (function () {
 
   function removeMistake(mistakes, questionOrKey) {
     var key = typeof questionOrKey === "string" ? questionOrKey : mistakeKey(questionOrKey);
+    // مفاتيح قديمة قبل v2.7 تتحول لصيغتها الموحدة قبل المقارنة.
+    if (typeof questionOrKey === "string") {
+      var probe = sanitizeMistakes(mistakes).filter(function (m) {
+        return m.key === key;
+      })[0];
+      if (!probe) {
+        var legacy = (mistakes || []).filter(function (m) {
+          return m && m.key === key;
+        })[0];
+        if (legacy) key = canonicalMistakeKey(legacy);
+        else {
+          var lm = key.match(/^vocab:([^:]+)$/);
+          if (lm) key = "vocab:all:" + normalizeAr(lm[1]);
+          lm = key.match(/^station:(\d+):(?:meaning|word):(.+)$/);
+          if (lm) key = "vocab:" + lm[1] + ":" + normalizeAr(lm[2]);
+        }
+      }
+    }
     return sanitizeMistakes(mistakes).filter(function (m) { return m.key !== key; });
   }
 
@@ -2117,6 +2182,193 @@ var KonozCore = (function () {
     };
     return sanitizeTeacherExam(exam);
   }
+
+  // ---- v2.7: نطق مكتوب بالعربي بلهجة مصرية مبسطة ----
+  // تقريبي تعليمي من إملاء الكلمة وقواعد صوتية شائعة، مش بديل عن
+  // التسجيل البشري. الصوت نفسه أمريكي أولًا من الفهرس الموثق،
+  // والبريطاني/غيره بس لو الأمريكي مش متاح أصلًا.
+  var PRON_EXCEPTIONS = {
+    archaeologist:"أركيولوجيست", archaeology:"أركيولوجي", school:"سكول",
+    chemistry:"كيمستري", chemical:"كيميكال", character:"كاركتر",
+    chorus:"كورس", stomach:"ستمك", technique:"تكنيك", machine:"مشين",
+    chef:"شيف", sugar:"شوجر", sure:"شور", busy:"بيزي", business:"بيزنس",
+    women:"ويمين", woman:"وومان", people:"بيبول", enough:"إنف",
+    laugh:"لاف", cough:"كوف", tough:"تف", rough:"رف", through:"ثرو",
+    thought:"ثوت", bought:"بوت", caught:"كوت", taught:"توت",
+    island:"آيلاند", listen:"ليسن", often:"أوفن", answer:"أنسر",
+    sword:"سورد", debt:"ديت", doubt:"داوت", receipt:"ريسيت",
+    psychology:"سايكولوجي", pneumonia:"نومونيا", knowledge:"نوليدج",
+    wednesday:"وينزداي", february:"فيبريواري", comfortable:"كمفتبل",
+    vegetable:"فيجتبل", chocolate:"تشوكلت", favourite:"فيفريت",
+    favorite:"فيفريت", neighbour:"نيبر", neighbor:"نيبر",
+    egypt:"إيجيبت", egyptian:"إيجيبشن", cairo:"كايرو", pharaoh:"فيرو",
+    mosque:"موسك", quran:"قرآن", molokhia:"ملوخية", galabiya:"جلابية",
+    youtube:"يوتيوب", phd:"بي إتش دي", one:"وان", two:"تو",
+    three:"ثري", four:"فور", five:"فايف", six:"سيكس", seven:"سيفن",
+    eight:"إيت", nine:"ناين", ten:"تين", eleven:"إليفن",
+    twelve:"تويلف", twenty:"توينتي", thirty:"ثيرتي", forty:"فورتي",
+    fifty:"فيفتي", hundred:"هندرد", thousand:"ثاوزند", million:"ميليون",
+    the:"ذا", this:"ذيس", that:"ذات", they:"ذاي", them:"ذيم",
+    their:"ذير", there:"ذير", then:"ذين", than:"ذان", with:"ويذ",
+    without:"ويذاوت", mother:"ماذر", father:"فاذر", brother:"براذر",
+    other:"أذر", another:"أناذر", weather:"ويذر", together:"توجيذر",
+    heart:"هارت", learn:"ليرن", early:"إيرلي", earth:"إيرث",
+    world:"ويرلد", work:"ويرك", word:"ويرد", worse:"ويرس",
+    great:"جريت", break:"بريك", steak:"ستيك", bread:"بريد",
+    head:"هيد", dead:"ديد", ready:"ريدي", already:"أولريدي",
+    height:"هايت", weight:"ويت", either:"إيذر", neither:"نيذر",
+    foreign:"فورين", science:"ساينس", scientist:"ساينتست",
+    society:"سوسايتي", ancient:"إينشنت", journey:"جيرني",
+    environment:"إنفايرونمنت", government:"جفرنمنت",
+    development:"ديفيلوبمنت", important:"إمبورتنت",
+    different:"ديفرنت", difficult:"ديفيكلت", beautiful:"بيوتيفل",
+    necessary:"نيسيسري", successful:"سكسيسفل", available:"أفيلبل",
+    experience:"إكسبيرينس", education:"إديوكيشن",
+    information:"إنفورميشن", university:"يونيفيرسيتي",
+    technology:"تكنولوجي", economy:"إيكونومي", history:"هيستوري",
+    geography:"جيوغرافي", literature:"ليترتشر", agriculture:"أجريكلتشر",
+    archaeologists:"أركيولوجيستس", tangible:"تانجيبل",
+    results:"ريزالتس", karate:"كاراتيه", cricket:"كريكيت", build:"بيلد", choose:"تشوز",
+    station:"ستيشن", dictionary:"ديكشنري", examination:"إجزامينيشن",
+    student:"ستيودنت", failure:"فيليير", office:"أوفيس",
+    practice:"براكتيس", question:"كويستشن", answer:"أنسر",
+    lesson:"ليسن", grammar:"جرامر", vocabulary:"فوكابيولري",
+    pronunciation:"برونانسييشن", language:"لانجويج", english:"إنجلش",
+    arabic:"أرابيك", reading:"ريدينج", writing:"رايتينج",
+    listening:"ليسنينج", speaking:"سبيكينج", homework:"هوم ويرك",
+    notebook:"نوت بوك", blackboard:"بلاك بورد", whiteboard:"وايت بورد"
+  };
+  function pronounceToken(raw) {
+    var w = String(raw || "").toLowerCase().replace(/[^a-z0-9']/g, "");
+    if (!w) return "";
+    if (PRON_EXCEPTIONS[w]) return PRON_EXCEPTIONS[w];
+    if (/^\d+$/.test(w)) {
+      var digits = {0:"زيرو",1:"وان",2:"تو",3:"ثري",4:"فور",5:"فايف",
+        6:"سيكس",7:"سيفن",8:"إيت",9:"ناين"};
+      return w.split("").map(function (d) { return digits[d]; }).join(" ");
+    }
+    w = w.replace(/'s$/, "س").replace(/'/g, "");
+    var out = "", i = 0;
+    function peek(n) { return w.slice(i, i + n); }
+    function vowelAt(j) { return "aeiou".indexOf(w[j] || "") !== -1; }
+    while (i < w.length) {
+      var rest = w.slice(i), c = w[i], next = w[i + 1] || "";
+      // نهايات شائعة
+      if (i > 0 && rest === "tionary") { out += "شنري"; break; }
+      if (i > 0 && rest === "tional") { out += "شنال"; break; }
+      if (i > 0 && rest === "tion") { out += "شن"; break; }
+      if (i > 0 && rest === "sion") { out += "جن"; break; }
+      if (i > 0 && rest === "cian") { out += "شن"; break; }
+      if (i > 0 && rest === "ture") { out += "تشر"; break; }
+      if (i > 0 && rest === "sure") { out += "جر"; break; }
+      if (i > 0 && rest === "ous") { out += "س"; break; }
+      if (i > 0 && rest === "ious") { out += "يس"; break; }
+      if (i > 0 && rest === "eous") { out += "يس"; break; }
+      if (i > 0 && rest === "age" && w.length > 5) { out += "يدج"; break; }
+      if (i > 0 && rest === "ate" && w.length > 5) { out += "يت"; break; }
+      if (i > 0 && rest === "ible") { out += "يبل"; break; }
+      if (i > 0 && rest === "able") { out += "بل"; break; }
+      if (i > 0 && rest === "ful") { out += "فل"; break; }
+      if (i > 0 && rest === "less") { out += "ليس"; break; }
+      if (i > 0 && rest === "ness") { out += "نيس"; break; }
+      if (i > 0 && rest === "ment") { out += "منت"; break; }
+      if (i > 0 && rest === "ity") { out += "يتي"; break; }
+      if (i > 0 && rest === "ive") { out += "يف"; break; }
+      if (i > 0 && rest === "ing") { out += "ينج"; break; }
+      if (i > 0 && rest === "ed") {
+        out += /[td]$/.test(w.slice(0, i)) ? "يد" : "د"; break;
+      }
+      if (i > 0 && rest === "ly") { out += "لي"; break; }
+      if (i > 0 && rest === "er") { out += "ر"; break; }
+      if (i > 0 && rest === "or") { out += "ر"; break; }
+      if (i > 0 && rest === "ar") { out += "ر"; break; }
+      if (i > 0 && rest === "y") { out += "ي"; break; }
+      if (i > 0 && rest === "e") break; // e صامتة أخيرة
+      // تراكيب
+      if (peek(3) === "sch") { out += "سك"; i += 3; continue; }
+      if (peek(3) === "tch") { out += "تش"; i += 3; continue; }
+      if (peek(3) === "dge") { out += "دج"; i += 3; continue; }
+      if (peek(3) === "igh") { out += "اي"; i += 3; continue; }
+      if (peek(3) === "eigh") { out += "اي"; i += 4; continue; }
+      if (peek(4) === "ough") { out += "أو"; i += 4; continue; }
+      if (peek(4) === "augh") { out += "أو"; i += 4; continue; }
+      if (peek(2) === "ph") { out += "ف"; i += 2; continue; }
+      if (peek(2) === "ch") { out += "تش"; i += 2; continue; }
+      if (peek(2) === "sh") { out += "ش"; i += 2; continue; }
+      if (peek(2) === "th") { out += "ث"; i += 2; continue; }
+      if (peek(2) === "wh") { out += next === "o" ? "ه" : "و"; i += 2; continue; }
+      if (peek(2) === "ck") { out += "ك"; i += 2; continue; }
+      if (peek(2) === "qu") { out += "كو"; i += 2; continue; }
+      if (peek(2) === "ng") { out += "نج"; i += 2; continue; }
+      if (peek(2) === "kn" && i === 0) { out += "ن"; i += 2; continue; }
+      if (peek(2) === "wr" && i === 0) { out += "ر"; i += 2; continue; }
+      if (peek(2) === "gn" && i === 0) { out += "ن"; i += 2; continue; }
+      if (peek(2) === "mb" && i + 2 === w.length) { out += "م"; i += 2; continue; }
+      // حروف متحركة مركبة
+      var pair = peek(2);
+      if (pair === "ee" || pair === "ea" || pair === "ei" || pair === "ie") {
+        out += "ي"; i += 2; continue;
+      }
+      if (pair === "ai" || pair === "ay" || pair === "ey") {
+        out += "اي"; i += 2; continue;
+      }
+      if (pair === "oa" || pair === "oe") { out += "و"; i += 2; continue; }
+      if (pair === "oo") { out += "و"; i += 2; continue; }
+      if (pair === "ou") { out += "او"; i += 2; continue; }
+      if (pair === "ow") { out += i + 2 === w.length ? "و" : "او"; i += 2; continue; }
+      if (pair === "au" || pair === "aw") { out += "و"; i += 2; continue; }
+      if (pair === "oi" || pair === "oy") { out += "وي"; i += 2; continue; }
+      if (pair === "eu" || pair === "ew") { out += "يو"; i += 2; continue; }
+      if (pair === "ia") { out += "يا"; i += 2; continue; }
+      if (pair === "io") { out += "يو"; i += 2; continue; }
+      if (pair === "iu") { out += "يو"; i += 2; continue; }
+      if ((c === "a" || c === "e" || c === "i" || c === "o" || c === "u") &&
+          next && !vowelAt(i + 1) && w[i + 2] === "e" && i + 3 === w.length) {
+        out += {a:"اي", e:"ي", i:"اي", o:"و", u:"يو"}[c]; i += 1; continue;
+      }
+      if (c === "a") { out += i === 0 ? "أ" : "ا"; i++; continue; }
+      if (c === "e") { out += i === 0 ? "إ" : "ي"; i++; continue; }
+      if (c === "i") { out += i === 0 ? "إ" : "ي"; i++; continue; }
+      if (c === "o") { out += i === 0 ? "أو" : "و"; i++; continue; }
+      if (c === "u") { out += i === 0 ? "أ" : "ا"; i++; continue; }
+      if (c === "y") { out += vowelAt(i + 1) ? "ي" : "ي"; i++; continue; }
+      if (c === "c") { out += "eiy".indexOf(next) !== -1 ? "س" : "ك"; i++; continue; }
+      if (c === "g") { out += "ج"; i++; continue; }
+      if (c === "j") { out += "ج"; i++; continue; }
+      if (c === "x") { out += i === 0 ? "ز" : "كس"; i++; continue; }
+      if (c === "h" && i > 0 && !vowelAt(i + 1)) { i++; continue; }
+      var map = {b:"ب", d:"د", f:"ف", k:"ك", l:"ل", m:"م", n:"ن",
+        p:"ب", r:"ر", s:"س", t:"ت", v:"ف", w:"و", z:"ز", h:"ه"};
+      if (map[c]) {
+        if (!(next === c && "bcdfgklmnprstz".indexOf(c) !== -1)) out += map[c];
+        i++; continue;
+      }
+      i++;
+    }
+    return out.replace(/اا+/g, "ا").replace(/يي+/g, "ي").replace(/وو+/g, "و");
+  }
+  function arabicPronunciation(word) {
+    return String(word || "").trim().split(/[\s\/\-–—+]+/).map(pronounceToken)
+      .filter(Boolean).join(" ");
+  }
+  // امتحان مستر منتظر فعلًا: إعلان ظاهر لم يتسلم بعده محاولة معلم
+  // لنفس المحطة. التسليم من أي مكان (رئيسية/امتحانات/محطة) يخفيه.
+  function waitingTeacherExam(notifications, attempts) {
+    var list = (notifications || []).filter(function (n) {
+      return n && n.kind === "exam" && n.station;
+    }).sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+    for (var i = 0; i < list.length; i++) {
+      var n = list[i];
+      var done = (attempts || []).some(function (a) {
+        return a && a.examType === "teacher" && +a.station === +n.station &&
+          (+a.at || 0) >= (+n.at || 0);
+      });
+      if (!done && !n.read) return n;
+      if (!done && n.read) continue;
+    }
+    return null;
+  }
+
   // ---- v1.5: نطق بشري حقيقي بفهرس موثّق ----
   // audio-index.js فيه خريطة كلمة -> ملف تسجيل بشري حر موجود فعليًا على
   // Wikimedia Commons (Wiktionary/Lingua Libre)، اتبنت واتقاست آليًا على
@@ -3458,6 +3710,9 @@ var KonozCore = (function () {
     buildTeacherExamQuestions: buildTeacherExamQuestions,
     teacherExamFromDoc: teacherExamFromDoc,
     stationAudioUrls: stationAudioUrls, audioPlan: audioPlan,
+    arabicPronunciation: arabicPronunciation,
+    waitingTeacherExam: waitingTeacherExam,
+    canonicalMistakeKey: canonicalMistakeKey,
     audioFileUrl: audioFileUrl,
     accessibleStationNumbers: accessibleStationNumbers,
     accessibleDictionaryWords: accessibleDictionaryWords,

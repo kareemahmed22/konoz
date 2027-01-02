@@ -72,7 +72,7 @@
     theme: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="currentColor" opacity=".28" stroke="none"/><circle cx="12" cy="12" r="8"/><path fill="currentColor" stroke="none" d="M12 4a8 8 0 0 1 0 16z"/></svg>',
     bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" opacity=".28" stroke="none" d="M18 8a6 6 0 1 0-12 0c0 6-2.6 7.6-2.6 7.6h17.2S18 14 18 8z"/><path d="M18 8a6 6 0 1 0-12 0c0 6-2.6 7.6-2.6 7.6h17.2S18 14 18 8z"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/><circle cx="12" cy="4.6" r="1.1" fill="currentColor" stroke="none"/></svg>',
     share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3" fill="currentColor" opacity=".32" stroke="none"/><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3" fill="currentColor" stroke="none"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3" fill="currentColor" opacity=".32" stroke="none"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>',
-    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" opacity=".30" stroke="none" d="M10.3 3.2h3.4l.7 2.7 2.5 1 2.4-1.4 2.4 2.4-1.4 2.4 1 2.5 2.7.7v3.4l-2.7.7-1 2.5 1.4 2.4-2.4 2.4-2.4-1.4-2.5 1-.7 2.7h-3.4l-.7-2.7-2.5-1-2.4 1.4-2.4-2.4 1.4-2.4-1-2.5-2.7-.7V10l2.7-.7 1-2.5-1.4-2.4 2.4-2.4 2.4 1.4 2.5-1z"/><path d="M10.3 3.2h3.4l.7 2.7 2.5 1 2.4-1.4 2.4 2.4-1.4 2.4 1 2.5 2.7.7v3.4l-2.7.7-1 2.5 1.4 2.4-2.4 2.4-2.4-1.4-2.5 1-.7 2.7h-3.4l-.7-2.7-2.5-1-2.4 1.4-2.4-2.4 1.4-2.4-1-2.5-2.7-.7V10l2.7-.7 1-2.5-1.4-2.4 2.4-2.4 2.4 1.4 2.5-1z"/><circle cx="12" cy="12" r="3.1" fill="currentColor" opacity=".35" stroke="none"/><circle cx="12" cy="12" r="3.1"/></svg>',
+    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.8l1.1 2.6 2.8-.7 1 2.7 2.8.7-.7 2.8 2 2.1-2 2.1.7 2.8-2.8.7-1 2.7-2.8-.7L12 21.2l-1.1-2.6-2.8.7-1-2.7-2.8-.7.7-2.8-2-2.1 2-2.1-.7-2.8 2.8-.7 1-2.7 2.8.7z"/><circle cx="12" cy="12" r="3.2"/></svg>',
     practice: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="currentColor" opacity=".18" stroke="none"/><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5.2"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><path d="m12 12 6.5-6.5M15.5 5.5h3v3"/></svg>',
     starFill: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9l-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z"/></svg>'
   };
@@ -391,18 +391,20 @@
           announcements: announcements, grade: state.profile.grade,
           homeworkDefs: DATA.homework || [], homeworkState: state.homework,
           readIds: state.notifReadIds }).forEach(function (n) {
-          if (n.kind === "exam" && !n.read) examUnread++;
+          if (n.kind !== "exam" || n.read) return;
+          var done = ((state.stations && state.stations.attempts) || []).some(function (a) {
+            return a.examType === "teacher" && +a.station === +n.station &&
+              (+a.at || 0) >= (+n.at || 0);
+          });
+          if (!done) examUnread++;
         });
       }
       var exBadge = $("#side-count-exams");
       if (exBadge) { exBadge.hidden = !examUnread; exBadge.textContent = examUnread; }
       var exHome = $("#home-exams-badge");
       if (exHome) { exHome.hidden = !examUnread; exHome.textContent = examUnread; }
-      // v2.0: عدّادات/بادجات الشريط السفلي (تظهر بس لما فيه رقم يستاهل)
-      setSideCount("#nav-count-stations",
-        sum.doneCount ? sum.doneCount + "/100" : "");
-      setSideCount("#nav-count-grammar",
-        lessonsDone ? lessonsDone + "/" + gsum.total : "");
+      // v2.7: البار اللي تحت من غير أرقام تقدم صغيرة ملخبطة؛
+      // البادج الوحيد تنبيه امتحان منتظر فعلًا وبيتحدث بعد التسليم.
       setSideCount("#home-grammar-count",
         lessonsDone + "/" + gsum.total);
       var navEx = $("#nav-badge-exams");
@@ -2042,6 +2044,386 @@
     }
   }
 
+  // ---- v2.7: اختيارات بهوية كنوز بدل عناصر نظام أندرويد ----
+  // العنصر الأصلي يفضل في DOM مخفيًا عشان كل منطق القراءة والأحداث
+  // يفضل زي ما هو، واللي الطالب يشوفه ويدوسه زر/مفتاح كحلي ودهبي
+  // يفتح bottom sheet. لا قائمة رمادية ولا checkbox بني ولا منتقي وقت نظامي.
+  var kzSheetState = null;
+  function kzLabelFor(el) {
+    if (el.id) {
+      var lab = document.querySelector('label[for="' + el.id + '"]');
+      if (lab) return lab.textContent.trim().replace(/\s+/g, " ");
+    }
+    var wrap = el.closest ? el.closest("label") : null;
+    if (wrap) return wrap.textContent.trim().replace(/\s+/g, " ");
+    return el.getAttribute("aria-label") || el.name || "اختر";
+  }
+  function kzFire(el) {
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function kzCloseSheet() {
+    var back = document.getElementById("kz-sheet-backdrop");
+    if (back) back.remove();
+    document.body.classList.remove("kz-sheet-open");
+    kzSheetState = null;
+  }
+  function kzOpenSheet(title, bodyHtml, onMount) {
+    kzCloseSheet();
+    var back = document.createElement("div");
+    back.id = "kz-sheet-backdrop";
+    back.className = "kz-sheet-backdrop";
+    back.innerHTML = '<div class="kz-sheet" role="dialog" aria-modal="true" ' +
+      'aria-label="' + esc(title) + '"><div class="kz-sheet-grab" aria-hidden="true"></div>' +
+      '<div class="kz-sheet-head"><strong>' + esc(title) + '</strong>' +
+      '<button type="button" class="kz-sheet-close" aria-label="إغلاق">✕</button></div>' +
+      '<div class="kz-sheet-body">' + bodyHtml + "</div></div>";
+    document.body.appendChild(back);
+    document.body.classList.add("kz-sheet-open");
+    kzSheetState = { backdrop: back };
+    back.addEventListener("click", function (e) {
+      if (e.target === back || e.target.closest(".kz-sheet-close")) kzCloseSheet();
+    });
+    if (onMount) onMount(back.querySelector(".kz-sheet-body"), back);
+    var first = back.querySelector(".kz-option.selected") ||
+      back.querySelector("button:not(.kz-sheet-close), input");
+    if (first) { try { first.focus({ preventScroll: true }); } catch (e) {} }
+    return back;
+  }
+  function kzEnhanceSelect(sel) {
+    if (!sel || sel.dataset.kzEnhanced) return;
+    sel.dataset.kzEnhanced = "1";
+    sel.classList.add("kz-native-hidden");
+    sel.setAttribute("aria-hidden", "true");
+    sel.tabIndex = -1;
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "kz-select-btn";
+    btn.setAttribute("aria-haspopup", "listbox");
+    if (sel.id) btn.dataset.kzFor = sel.id;
+    sel.parentNode.insertBefore(btn, sel.nextSibling);
+    function sync() {
+      var opt = sel.options[sel.selectedIndex];
+      btn.innerHTML = '<span class="kz-select-text">' +
+        esc(opt ? opt.textContent.trim() : "اختر") +
+        '</span><span class="kz-select-chev" aria-hidden="true">⌄</span>';
+      btn.disabled = !!sel.disabled;
+      btn.setAttribute("aria-label", kzLabelFor(sel) + ": " +
+        (opt ? opt.textContent.trim() : ""));
+    }
+    sel._kzSync = sync;
+    sel.addEventListener("change", sync);
+    new MutationObserver(sync).observe(sel,
+      { childList: true, attributes: true, attributeFilter: ["disabled"] });
+    btn.addEventListener("click", function () {
+      var opts = Array.prototype.slice.call(sel.options);
+      var searchable = opts.length > 8;
+      var html = (searchable
+        ? '<input type="search" class="kz-sheet-search" placeholder="دوّر هنا…" aria-label="بحث في الاختيارات">'
+        : "") + '<div class="kz-options" role="listbox">' + opts.map(function (o, i) {
+          return '<button type="button" class="kz-option' +
+            (i === sel.selectedIndex ? " selected" : "") +
+            '" role="option" aria-selected="' + (i === sel.selectedIndex) +
+            '" data-kz-index="' + i + '"' + (o.disabled ? " disabled" : "") +
+            '><span>' + esc(o.textContent.trim()) + '</span>' +
+            '<span class="kz-option-check" aria-hidden="true">✓</span></button>';
+        }).join("") + "</div>";
+      kzOpenSheet(kzLabelFor(sel), html, function (body) {
+        var search = body.querySelector(".kz-sheet-search");
+        if (search) search.addEventListener("input", function () {
+          var q = search.value.trim();
+          body.querySelectorAll(".kz-option").forEach(function (b) {
+            b.hidden = !!q && b.textContent.indexOf(q) === -1;
+          });
+        });
+        body.querySelectorAll(".kz-option").forEach(function (b) {
+          b.addEventListener("click", function () {
+            sel.selectedIndex = +b.getAttribute("data-kz-index");
+            kzCloseSheet();
+            sync();
+            kzFire(sel);
+            try { btn.focus({ preventScroll: true }); } catch (e) {}
+          });
+        });
+        var selected = body.querySelector(".kz-option.selected");
+        if (selected) selected.scrollIntoView({ block: "center" });
+      });
+    });
+    sync();
+  }
+  function kzEnhanceCheck(input) {
+    if (!input || input.dataset.kzEnhanced) return;
+    input.dataset.kzEnhanced = "1";
+    input.classList.add("kz-native-hidden");
+    input.setAttribute("aria-hidden", "true");
+    input.tabIndex = -1;
+    var label = kzLabelFor(input);
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "kz-check-btn";
+    btn.setAttribute("role", input.type === "radio" ? "radio" : "switch");
+    if (input.id) btn.dataset.kzFor = input.id;
+    input.parentNode.insertBefore(btn, input.nextSibling);
+    function sync() {
+      btn.classList.toggle("on", !!input.checked);
+      btn.setAttribute("aria-checked", String(!!input.checked));
+      btn.setAttribute("aria-label", label);
+      btn.disabled = !!input.disabled;
+      btn.innerHTML = '<span class="kz-check-track" aria-hidden="true">' +
+        '<span class="kz-check-thumb">' + (input.checked ? "✓" : "") +
+        '</span></span><span class="kz-check-label">' + esc(label) + "</span>";
+    }
+    input._kzSync = sync;
+    input.addEventListener("change", sync);
+    btn.addEventListener("click", function () {
+      if (input.type === "radio") {
+        if (input.checked) return;
+        input.checked = true;
+      } else {
+        input.checked = !input.checked;
+      }
+      sync();
+      kzFire(input);
+      if (input.type === "radio" && input.name) {
+        document.querySelectorAll('input[type="radio"][name="' + input.name + '"]')
+          .forEach(function (r) { if (r._kzSync) r._kzSync(); });
+      }
+    });
+    // اللابل الأصلي اللي حوالين العنصر يفضل شغال بالدوس عليه.
+    var wrap = input.closest ? input.closest("label") : null;
+    if (wrap) {
+      wrap.classList.add("kz-check-wrap");
+      wrap.style.fontSize = "0";
+      wrap.addEventListener("click", function (e) {
+        if (e.target === btn || btn.contains(e.target)) return;
+        e.preventDefault();
+        btn.click();
+      });
+    }
+    sync();
+  }
+  function kzFmtTimeValue(v) {
+    var parts = String(v || "").split(":");
+    if (parts.length < 2) return "اختر المعاد";
+    var h = +parts[0], m = +parts[1] || 0;
+    var suffix = h < 12 ? "صباحًا" : "مساءً";
+    var h12 = h % 12 === 0 ? 12 : h % 12;
+    return h12 + ":" + (m < 10 ? "0" : "") + m + " " + suffix;
+  }
+  function kzEnhanceTime(input) {
+    if (!input || input.dataset.kzEnhanced) return;
+    input.dataset.kzEnhanced = "1";
+    input.classList.add("kz-native-hidden");
+    input.setAttribute("aria-hidden", "true");
+    input.tabIndex = -1;
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "kz-select-btn kz-time-btn";
+    if (input.id) btn.dataset.kzFor = input.id;
+    input.parentNode.insertBefore(btn, input.nextSibling);
+    function sync() {
+      btn.innerHTML = '<span class="kz-select-text">' + esc(kzFmtTimeValue(input.value)) +
+        '</span><span class="kz-select-chev" aria-hidden="true">◷</span>';
+      btn.disabled = !!input.disabled;
+    }
+    input._kzSync = sync;
+    input.addEventListener("change", sync);
+    btn.addEventListener("click", function () {
+      var parts = String(input.value || "19:00").split(":");
+      var hour = Math.min(23, Math.max(0, +parts[0] || 0));
+      var minute = Math.min(59, Math.max(0, +parts[1] || 0));
+      function chips(values, current, attr, fmt) {
+        return values.map(function (v) {
+          return '<button type="button" class="kz-chip' + (v === current ? " selected" : "") +
+            '" data-' + attr + '="' + v + '">' + fmt(v) + "</button>";
+        }).join("");
+      }
+      var hours = []; for (var h = 0; h < 24; h++) hours.push(h);
+      var mins = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+      if (mins.indexOf(minute) === -1) { mins.push(minute); mins.sort(function (a, b) { return a - b; }); }
+      kzOpenSheet(kzLabelFor(input) || "اختر المعاد",
+        '<div class="kz-time-preview" id="kz-time-preview"></div>' +
+        '<div class="field-label">الساعة</div><div class="kz-chips" id="kz-hours">' +
+        chips(hours, hour, "hour", function (v) {
+          return (v % 12 === 0 ? 12 : v % 12) + (v < 12 ? " ص" : " م");
+        }) + '</div><div class="field-label">الدقيقة</div><div class="kz-chips" id="kz-mins">' +
+        chips(mins, minute, "minute", function (v) { return v < 10 ? "0" + v : "" + v; }) +
+        '</div><div class="kz-sheet-actions"><button type="button" class="btn-ghost" data-kz-cancel>إلغاء</button>' +
+        '<button type="button" class="btn-primary btn-gold" data-kz-ok>تمام، اختر المعاد</button></div>',
+        function (body) {
+          function preview() {
+            body.querySelector("#kz-time-preview").textContent =
+              kzFmtTimeValue((hour < 10 ? "0" : "") + hour + ":" + (minute < 10 ? "0" : "") + minute);
+          }
+          preview();
+          body.querySelectorAll("[data-hour]").forEach(function (b) {
+            b.addEventListener("click", function () {
+              hour = +b.getAttribute("data-hour");
+              body.querySelectorAll("[data-hour]").forEach(function (x) {
+                x.classList.toggle("selected", x === b);
+              });
+              preview();
+            });
+          });
+          body.querySelectorAll("[data-minute]").forEach(function (b) {
+            b.addEventListener("click", function () {
+              minute = +b.getAttribute("data-minute");
+              body.querySelectorAll("[data-minute]").forEach(function (x) {
+                x.classList.toggle("selected", x === b);
+              });
+              preview();
+            });
+          });
+          body.querySelector("[data-kz-cancel]").addEventListener("click", kzCloseSheet);
+          body.querySelector("[data-kz-ok]").addEventListener("click", function () {
+            input.value = (hour < 10 ? "0" : "") + hour + ":" +
+              (minute < 10 ? "0" : "") + minute;
+            kzCloseSheet();
+            sync();
+            kzFire(input);
+          });
+        });
+    });
+    sync();
+  }
+  function kzFmtDateTimeValue(v) {
+    if (!v) return "اختر التاريخ والساعة";
+    var d = new Date(v);
+    return isNaN(d.getTime()) ? v : fmtDateTime(d.getTime());
+  }
+  function kzEnhanceDateTime(input) {
+    if (!input || input.dataset.kzEnhanced) return;
+    input.dataset.kzEnhanced = "1";
+    input.classList.add("kz-native-hidden");
+    input.setAttribute("aria-hidden", "true");
+    input.tabIndex = -1;
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "kz-select-btn kz-time-btn";
+    if (input.id) btn.dataset.kzFor = input.id;
+    input.parentNode.insertBefore(btn, input.nextSibling);
+    function sync() {
+      btn.innerHTML = '<span class="kz-select-text">' +
+        esc(kzFmtDateTimeValue(input.value)) +
+        '</span><span class="kz-select-chev" aria-hidden="true">◷</span>';
+      btn.disabled = !!input.disabled;
+    }
+    input._kzSync = sync;
+    input.addEventListener("change", sync);
+    btn.addEventListener("click", function () {
+      var base = input.value ? new Date(input.value) : new Date(Date.now() + 3600000);
+      if (isNaN(base.getTime())) base = new Date(Date.now() + 3600000);
+      var day = base.getDate(), month = base.getMonth() + 1,
+          year = base.getFullYear(), hour = base.getHours(),
+          minute = Math.round(base.getMinutes() / 5) * 5 % 60;
+      var months = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو",
+        "أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
+      function numChips(values, current, attr, fmt) {
+        return values.map(function (v) {
+          return '<button type="button" class="kz-chip' + (v === current ? " selected" : "") +
+            '" data-' + attr + '="' + v + '">' + fmt(v) + "</button>";
+        }).join("");
+      }
+      function range(a, b) { var r = []; for (var i = a; i <= b; i++) r.push(i); return r; }
+      kzOpenSheet(kzLabelFor(input) || "اختر وقت الظهور",
+        '<div class="kz-time-preview" id="kz-dt-preview"></div>' +
+        '<div class="field-label">اليوم</div><div class="kz-chips" data-kz-group="day">' +
+        numChips(range(1, 31), day, "day", String) + "</div>" +
+        '<div class="field-label">الشهر</div><div class="kz-chips" data-kz-group="month">' +
+        numChips(range(1, 12), month, "month", function (v) { return months[v - 1]; }) + "</div>" +
+        '<div class="field-label">السنة</div><div class="kz-chips" data-kz-group="year">' +
+        numChips(range(year - 1, year + 2), year, "year", String) + "</div>" +
+        '<div class="field-label">الساعة</div><div class="kz-chips" data-kz-group="hour">' +
+        numChips(range(0, 23), hour, "hour", function (v) {
+          return (v % 12 === 0 ? 12 : v % 12) + (v < 12 ? " ص" : " م");
+        }) + "</div>" +
+        '<div class="field-label">الدقيقة</div><div class="kz-chips" data-kz-group="minute">' +
+        numChips([0,5,10,15,20,25,30,35,40,45,50,55], minute, "minute",
+          function (v) { return v < 10 ? "0" + v : "" + v; }) + "</div>" +
+        '<div class="kz-sheet-actions"><button type="button" class="btn-ghost" data-kz-cancel>إلغاء</button>' +
+        '<button type="button" class="btn-primary btn-gold" data-kz-ok>تمام، اختر الوقت</button></div>',
+        function (body) {
+          function value() {
+            function pad(n) { return (n < 10 ? "0" : "") + n; }
+            return year + "-" + pad(month) + "-" + pad(day) + "T" +
+              pad(hour) + ":" + pad(minute);
+          }
+          function preview() {
+            body.querySelector("#kz-dt-preview").textContent =
+              kzFmtDateTimeValue(value());
+          }
+          preview();
+          ["day", "month", "year", "hour", "minute"].forEach(function (name) {
+            body.querySelectorAll("[data-" + name + "]").forEach(function (b) {
+              b.addEventListener("click", function () {
+                var v = +b.getAttribute("data-" + name);
+                if (name === "day") day = v;
+                if (name === "month") month = v;
+                if (name === "year") year = v;
+                if (name === "hour") hour = v;
+                if (name === "minute") minute = v;
+                body.querySelectorAll("[data-" + name + "]").forEach(function (x) {
+                  x.classList.toggle("selected", x === b);
+                });
+                preview();
+              });
+            });
+          });
+          body.querySelector("[data-kz-cancel]").addEventListener("click", kzCloseSheet);
+          body.querySelector("[data-kz-ok]").addEventListener("click", function () {
+            input.value = value();
+            kzCloseSheet();
+            sync();
+            kzFire(input);
+          });
+        });
+    });
+    sync();
+  }
+  function kzEnhanceControls(scope) {
+    (scope || document).querySelectorAll("[data-kz-enhanced]").forEach(function (el) {
+      if (el._kzSync) el._kzSync();
+    });
+    (scope || document).querySelectorAll(
+      "select, input[type='checkbox'], input[type='radio'], " +
+      "input[type='time'], input[type='datetime-local'], input[type='date']"
+    ).forEach(function (el) {
+      if (el.tagName === "SELECT") kzEnhanceSelect(el);
+      else if (el.type === "checkbox" || el.type === "radio") kzEnhanceCheck(el);
+      else if (el.type === "time") kzEnhanceTime(el);
+      else kzEnhanceDateTime(el);
+    });
+  }
+  // عناصر بتتولد مع كل رسم شاشة: راقب DOM وحوّل أي جديد فورًا.
+  var kzObserver = new MutationObserver(function (mutations) {
+    var needed = false;
+    mutations.forEach(function (m) {
+      m.addedNodes.forEach(function (n) {
+        if (n.nodeType === 1 && (n.matches && n.matches(
+          "select, input[type='checkbox'], input[type='radio'], input[type='time'], input[type='datetime-local']") ||
+          (n.querySelector && n.querySelector(
+            "select, input[type='checkbox'], input[type='radio'], input[type='time'], input[type='datetime-local']")))) {
+          needed = true;
+        }
+      });
+    });
+    if (needed) kzEnhanceControls(document);
+  });
+  kzObserver.observe(document.documentElement, { childList: true, subtree: true });
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () {
+      kzEnhanceControls(document);
+    });
+  } else {
+    kzEnhanceControls(document);
+  }
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && kzSheetState) kzCloseSheet();
+  });
+  window.addEventListener("hashchange", function () {
+    if (kzSheetState) kzCloseSheet();
+  });
+
   // ---- النطق: تسجيل بشري حر بيتنزّل عند الطلب (زي كلمات المحطات) ----
   var audioEl = null;
   function wordById(id) {
@@ -2085,6 +2467,12 @@
     }
     return dictStationStateCache[n] || null;
   }
+  function pronHtml(word, cls) {
+    var pron = Core.arabicPronunciation(word);
+    return pron ? '<div class="word-pron' + (cls ? " " + cls : "") +
+      '" aria-label="النطق بالعربي تقريبًا ' + esc(pron) + '">' +
+      '<span class="word-pron-label">النطق</span> ' + esc(pron) + "</div>" : "";
+  }
   function wordCard(w) {
     var fav = state.favorites.indexOf(w.id) !== -1;
     var st = dictStationState(w.station);
@@ -2097,6 +2485,7 @@
       '" data-station="' + w.station + '">' +
       '<div class="word-head"><div class="word-main">' +
         '<div class="word-en' + wordLenCls + '" dir="ltr">' + esc(w.word) + '</div>' +
+        pronHtml(w.word) +
         '<div class="word-meaning">' + esc(w.meaning) + "</div>" +
         (w.extra ? '<div class="word-extra"><span class="ltr">' + esc(w.extra) +
           "</span></div>" : "") +
@@ -2128,7 +2517,7 @@
         var st = dictStationState(n);
         if (st && st.accessible) location.hash = "station/" + n;
         else {
-          toast("المحطة " + n + " لسه مقفولة — كلماتها هتظهر في القاموس لما تفتحها.");
+          toast("المحطة " + n + " لسه مقفولة للتصفح — بس تقدر تدوّر على أي كلمة منها في بحث القاموس.");
           nav("stations");
         }
       });
@@ -2446,24 +2835,24 @@
     var openWords = accessibleDictWords().length;
     function path(dest, icon, cls, title, sub, done, total) {
       var pct = total ? Math.min(100, Math.round(done * 100 / total)) : 0;
-      return '<button type="button" class="home-path ' + cls + '" data-home-path="' + dest + '">' +
+      return '<button type="button" class="home-path home-path-compact ' + cls +
+        '" data-home-path="' + dest + '" aria-label="افتح ' + title + '">' +
         '<span class="home-path-ic">' + icon + '</span>' +
-        '<span class="home-path-main"><strong>' + title + '</strong><small>' + sub + '</small>' +
-        '<span class="home-path-bar"><i style="width:' + pct + '%"></i></span></span>' +
-        '<span class="home-path-num">' + done + '<small>/' + total + '</small></span></button>';
+        '<span class="home-path-main"><strong>' + title + '</strong><small>' + sub + '</small></span>' +
+        '<span class="home-path-num">' + done + '<small>/' + total + '</small></span>' +
+        '<span class="cell-chev" aria-hidden="true">‹</span></button>';
     }
     el.innerHTML =
-      '<div class="home-paths-head"><h2>مساراتك</h2><small>' + openWords +
-        ' كلمة متاحة في قاموس محطاتك المفتوحة</small></div>' +
+      '<div class="home-paths-head"><h2>مساراتك</h2></div>' +
       '<div class="home-paths-grid">' +
       path("stations", ICONS.stations, "path-stations", "محطات القاموس",
-        "الحالية " + sum.current + " · كلمات المقفولة لا تظهر", sum.doneCount, 100) +
+        "المحطة الحالية " + sum.current, sum.doneCount, 100) +
       path("grammar", ICONS.grammar, "path-grammar", "دروس القواعد",
         "الحالية درس " + g.current, g.lessonsDoneCount, g.lessonsTotal) +
       path("practice", ICONS.practice || ICONS.flashcards, "path-practice", "Practise",
         "الحالية محطة " + g.practiceCurrent, g.practiceDoneCount, g.practiceTotal) +
       path("exams", ICONS.exams, "path-exams", "امتحانات المستر",
-        "المنشورة لمرحلتك ونتائجك", Math.min(100, state.examResults.length), 100) +
+        "امتحانات المستر ونتائجك", ((state.stations && state.stations.attempts) || []).filter(function (a) { return a.examType === "teacher"; }).length, Math.max(1, ((state.stations && state.stations.attempts) || []).filter(function (a) { return a.examType === "teacher"; }).length)) +
       '</div>';
     el.querySelectorAll("[data-home-path]").forEach(function (b) {
       b.addEventListener("click", function () { nav(b.getAttribute("data-home-path")); });
@@ -2499,7 +2888,7 @@
     var q = input.value.trim();
     if (clear) clear.hidden = !q;
     if (q.length < 2) { box.hidden = true; box.innerHTML = ""; return; }
-    var res = Core.homeSearch(DATA, accessibleDictWords(), q, 8);
+    var res = Core.homeSearch(DATA, DICT_WORDS, q, 8);
     var html = "";
     if (res.words.length) {
       html += '<div class="home-search-group">كلمات القاموس</div>' +
@@ -2507,8 +2896,11 @@
           return '<button type="button" class="home-search-row" data-search-word="' +
             esc(w.id) + '" data-search-station="' + w.station + '">' +
             '<span class="ltr"><strong>' + esc(w.word) + "</strong></span>" +
+            '<span class="home-search-pron">' + esc(Core.arabicPronunciation(w.word)) + "</span>" +
             "<span>" + esc(w.meaning) + "</span>" +
-            '<span class="home-search-meta">المحطة ' + w.station + "</span>" +
+            '<span class="home-search-meta">المحطة ' + w.station +
+            (dictStationState(w.station) && !dictStationState(w.station).accessible
+              ? " · مقفولة 🔒" : "") + "</span>" +
             '<span class="search-speak" role="button" tabindex="0" ' +
             'data-search-speak="' + esc(w.word) + '" aria-label="اسمع نطق ' +
             esc(w.word) + ' بصوت بشري">' + ICONS.speaker + "</span></button>";
@@ -3119,7 +3511,7 @@
     var timeVal = (reminder.hour < 10 ? "0" : "") + reminder.hour + ":" +
       (reminder.minute < 10 ? "0" : "") + reminder.minute;
     var prof = state.profile || {};
-    var v = "2.6";
+    var v = "2.7";
     if (window.KonozAndroid && typeof window.KonozAndroid.getVersionName === "function") {
       try { v = window.KonozAndroid.getVersionName() || v; } catch (e) { /* الافتراضي */ }
     }
@@ -3208,8 +3600,9 @@
       '<div class="dict-locked-main"><strong>المحطة ' + st.n + ' — ' + esc(st.titleAr) + '</strong>' +
       '<small><span class="ltr">' + esc(st.titleEn) + '</span> · ' + st.wordCount +
       ' كلمة · ' + esc(st.group) + '</small>' +
-      '<p>كلمات المحطة دي مقفولة ومش هتظهر في القاموس لحد ما تفتحها. ' +
-      'محطتك الحالية ' + sum.current + '، كمّلها وامتحن عليها عشان تقرب منها.</p></div>' +
+      '<p>قائمة كلمات المحطة دي مقفولة للتصفح لحد ما تفتحها، ' +
+      'بس بحث القاموس بيدوّر فيها ويعرض الكلمة ومعناها ونطقها. ' +
+      'محطتك الحالية ' + sum.current + '.</p></div>' +
       '<button type="button" class="btn-primary btn-gold" data-locked-map>روح لخريطة المحطات</button></div>';
   }
   function renderDictionary() {
@@ -3224,15 +3617,16 @@
       var wod = Core.dictionaryWordOfDay(DATA, new Date(), wordEdits, progress);
       hero.innerHTML = '<div class="dict-hero dict-hero-v26">' +
         '<div class="dict-hero-main"><div class="dict-hero-title">📖 قاموس محطاتك</div>' +
-        '<div class="dict-hero-sub">تصفح ودوّر في كلمات محطاتك المفتوحة والمخلّصة بس. ' +
-          'المقفولة باينة بعدد كلماتها، وكلماتها تظهر لما تفتحها.</div>' +
+        '<div class="dict-hero-sub">التصفح من محطاتك المفتوحة، والبحث بيدوّر في القاموس كله ' +
+          'حتى كلمات المحطات المقفولة — بمعناها ونطقها ووسم محطتها.</div>' +
         '<div class="dict-hero-stats">' +
           '<span><strong>' + openWords.length + '</strong> كلمة متاحة</span>' +
           '<span><strong>' + browse.openStations + '</strong> محطة مفتوحة</span>' +
           '<span><strong>' + browse.lockedStations + '</strong> مقفولة 🔒</span>' +
           '<span><strong>' + favVisible.length + '</strong> مفضلة ظاهرة</span></div>' +
         (wod ? '<div class="dict-wod"><span class="dict-wod-label">كلمة اليوم من محطة مفتوحة</span>' +
-          '<strong class="ltr">' + esc(wod.word) + '</strong><span>' + esc(wod.meaning) + '</span>' +
+          '<strong class="ltr">' + esc(wod.word) + '</strong><span class="word-pron-inline">' +
+          esc(Core.arabicPronunciation(wod.word)) + '</span><span>' + esc(wod.meaning) + '</span>' +
           '<button type="button" class="icon-btn speak-btn" data-station-speak="' + esc(wod.word) +
           '" data-rate="1" aria-label="اسمع كلمة اليوم">' + ICONS.speaker + '</button>' +
           '<button type="button" class="dict-go-station" data-go-station="' + wod.station +
@@ -3277,7 +3671,7 @@
           (dictFilter.group === "all" && dictFilter.station === "all" && !dictFilter.lockedStation ? " active" : "") +
           '" data-dict-browse-all>كل المتاح</button></div>' +
         '<div class="dict-group-grid">' + groupCards + '</div>' +
-        '<div class="dict-browse-head"><h2>محطات القسم</h2><small>المقفولة للعرض بس، من غير كلماتها</small></div>' +
+        '<div class="dict-browse-head"><h2>محطات القسم</h2><small>المقفولة بلا قائمة كلمات، والبحث يكشف كلماتها</small></div>' +
         '<div class="dict-station-rail">' + stationCards + '</div>';
       browseEl.querySelector("[data-dict-browse-all]").addEventListener("click", function () {
         dictFilter.group = "all"; dictFilter.station = "all";
@@ -3354,7 +3748,7 @@
     var query = $("#dict-search").value;
     var favOnly = $("#dict-fav-only").checked;
     var list = $("#word-list");
-    if (dictFilter.lockedStation) {
+    if (dictFilter.lockedStation && !String(query || "").trim()) {
       var locked = null;
       browse.stations.forEach(function (x) {
         if (x.n === dictFilter.lockedStation) locked = x;
@@ -3367,22 +3761,27 @@
       if (mapBtn) mapBtn.addEventListener("click", function () { nav("stations"); });
       return;
     }
-    var words = Core.filterDictionaryWords(openWords, {
-      group: dictFilter.group, station: dictFilter.station,
+    var searching = !!String(query || "").trim();
+    var words = Core.filterDictionaryWords(searching ? DICT_WORDS : openWords, {
+      group: searching ? "all" : dictFilter.group,
+      station: searching ? "all" : dictFilter.station,
       favOnly: favOnly, favorites: state.favorites, query: query
     });
     var shownWords = words.slice(0, dictFilter.shown);
     $("#dict-count").textContent = words.length
-      ? "الظاهر " + shownWords.length + " من " + words.length +
-        " كلمة من محطاتك المفتوحة والمخلّصة (" + openWords.length +
-        " كلمة متاحة من " + browse.openStations + " محطة)" +
-        (!query && dictFilter.station === "all" && !favOnly
-          ? " · العرض متنوع من محطاتك المتاحة" : "")
+      ? (searching
+          ? "نتائج البحث في القاموس كله: الظاهر " + shownWords.length +
+            " من " + words.length + " كلمة (المقفولة موسومة 🔒)"
+          : "الظاهر " + shownWords.length + " من " + words.length +
+            " كلمة من محطاتك المفتوحة والمخلّصة (" + openWords.length +
+            " كلمة متاحة من " + browse.openStations + " محطة)" +
+            (dictFilter.station === "all" && !favOnly
+              ? " · العرض متنوع من محطاتك المتاحة" : ""))
       : "";
     if (!words.length) {
       list.innerHTML = favOnly
         ? '<div class="empty-state"><div class="big">مفيش مفضلة ظاهرة من محطاتك المفتوحة</div>مفضلة المحطات المقفولة هتظهر لما محطتها تفتح، ومش هتضيع.</div>'
-        : '<div class="empty-state"><div class="big">مفيش نتائج في محطاتك المفتوحة</div>الكلمة ممكن تكون في محطة لسه مقفولة، وهتظهر هنا لما تفتحها. جرّب كلمة تانية أو غيّر الفلتر.</div>';
+        : '<div class="empty-state"><div class="big">مفيش نتائج في القاموس كله</div>جرّب إملاء تاني بالإنجليزي أو معنى بالعربي.</div>';
       return;
     }
     list.innerHTML = shownWords.map(wordCard).join("") +
@@ -4007,6 +4406,7 @@
     var pct = Math.round((flash.idx / flash.queue.length) * 100);
     var front =
       '<div class="flash-word">' + esc(w.word) + "</div>" +
+      pronHtml(w.word, "word-pron-center") +
       '<div class="flash-pos">' + esc(wordSourceTag(w)) + "</div>" +
       '<div class="flash-hint">افتكر معناها، واسمع نطقها، وبعدين دوس على البطاقة لقلبها</div>' +
       '<span class="meta-tag">' + esc(w.group) + "</span>";
@@ -4186,11 +4586,8 @@
     // وبعده محطته الحالية.
     var waitingExam = null;
     if (!isOwnerMode() && state.profile) {
-      studentNotifications().forEach(function (n) {
-        if (!waitingExam && n.kind === "exam" && !n.read && n.station) {
-          waitingExam = n;
-        }
-      });
+      waitingExam = Core.waitingTeacherExam(studentNotifications(),
+        (state.stations && state.stations.attempts) || []);
     }
     var nextTitle = $("#home-next-title");
     if (nextTitle) nextTitle.textContent =
@@ -4205,13 +4602,9 @@
         '<span class="streak-flame" style="color:var(--gold-soft)">جديد</span></div>' +
         (waitingExam.body
           ? '<p class="muted-note">' + esc(waitingExam.body) + "</p>" : "") +
-        '<button class="btn-primary btn-gold" id="home-exam-open">ابدأ الامتحان دلوقتي</button>' +
-        '<button class="btn-ghost home-exam-later" id="home-exam-all" style="width:100%;margin-top:10px">كل امتحانات المستر وسجلّي</button></div>';
+        '<button class="btn-primary btn-gold" id="home-exam-open">ابدأ الامتحان دلوقتي</button></div>';
       $("#home-exam-open").addEventListener("click", function () {
         openStudentNotification(waitingExam);
-      });
-      $("#home-exam-all").addEventListener("click", function () {
-        nav("exams");
       });
       var examHero = el.querySelector(".home-exam-waiting");
       if (examHero) {
@@ -4227,29 +4620,22 @@
     var cur = stationMeta(sum.current);
     var curState = stationStateOf(sum.current);
     el.innerHTML =
-      '<div class="progress-hero"><div class="card-head-row"><div>' +
+      '<div class="progress-hero home-next-compact"><div class="home-next-main">' +
       '<div class="big-num">المحطة ' + sum.current + '</div>' +
-      "<div>" + esc(cur ? cur.titleAr : "") +
+      '<div class="home-next-sub">' + esc(cur ? cur.titleAr : "") +
       (cur ? ' · <span class="ltr">' + esc(cur.titleEn) + "</span>" : "") +
-      "</div></div>" +
-      '<div class="streak-flame" style="color:var(--gold-soft)">خلّصت ' +
-      sum.doneCount + " من 100 محطة</div></div>" +
-      '<div class="bar-track"><div class="bar-fill" data-w="' +
-      Math.min(100, sum.doneCount) + '"></div></div>' +
+      "</div>" +
       '<p class="muted-note">' +
       (isOwnerMode()
-        ? "معاينة مالك: كل المحطات المستوردة مفتوحة لك للتصفح، ونتائج معاينتك مش بتترفع كطالب."
+        ? "معاينة مالك: كل المحطات مفتوحة للتصفح."
         : curState && !curState.imported
-          ? "المحطة دي كلماتها لسه بتتجهز وهتنزل قريبًا. راجع محطاتك اللي خلّصتها لحد ما تنزل."
-          : "ذاكر كلمات المحطة وبعدين امتحن عليها. النجاح من " +
-            sum.passPercent + "٪ بيفتح لك المحطة اللي بعدها.") +
-      (sum.attempts ? " آخر محاولة: المحطة " + sum.lastStation + " — " +
-        sum.lastPercent + "٪ (" + (sum.lastPassed ? "ناجح" : "لسه") + ")." : "") +
-      "</p>" +
+          ? "كلماتها لسه بتتجهز وهتنزل قريبًا."
+          : "ذاكر كلماتها وامتحن عليها؛ النجاح من " + sum.passPercent +
+            "٪ يفتح اللي بعدها.") +
+      "</p></div>" +
       '<button class="btn-primary btn-gold" id="home-stations-open">' +
-      (curState && curState.imported ? "كمّل محطتك الحالية" : "افتح خريطة المحطات") +
+      (curState && curState.imported ? "كمّل دلوقتي" : "خريطة المحطات") +
       "</button></div>";
-    animateBars(el);
     function openCurrentStation() {
       if (curState && curState.imported) location.hash = "station/" + sum.current;
       else nav("stations");
@@ -4723,6 +5109,7 @@
       '<div class="study-card-top"><span class="study-pos">' + esc(posLabel) +
       "</span>" + studyStatusPill(w) + "</div>" +
       '<div class="study-word">' + esc(w.word) + "</div>" +
+      pronHtml(w.word, "word-pron-center") +
       '<div class="flash-pos">' + esc(wordSourceTag(w)) + "</div>" +
       '<div class="study-audio-row">' +
       '<button class="study-listen" data-station-speak="' + esc(w.word) +
@@ -4805,7 +5192,7 @@
       "</span>" + studyStatusPill(w) +
       '<button class="study-jump" data-study-jump="' + esc(w.id) +
       '">ذاكرها بطاقة</button></div>' +
-      '<div class="word-en">' + esc(w.word) + "</div>" +
+      '<div class="word-en">' + esc(w.word) + "</div>" + pronHtml(w.word) +
       (revealed
         ? '<div class="word-meaning">' + esc(w.meaning) + "</div>" +
           (w.extra ? '<div class="word-extra"><span class="ltr">' + esc(w.extra) +
@@ -5080,7 +5467,8 @@
       '" id="station-flash-card" role="button" tabindex="0" aria-label="بطاقة ' +
       esc(w.word) + '، دوس لقلبها">' +
       '<div class="flash-face front"><div class="flash-word">' + esc(w.word) +
-      '</div><div class="flash-hint">افتكر معناها واسمع نطقها، وبعدين دوس لقلب البطاقة</div>' +
+      "</div>" + pronHtml(w.word, "word-pron-center") +
+      '<div class="flash-hint">افتكر معناها واسمع نطقها، وبعدين دوس لقلب البطاقة</div>' +
       (mark ? '<span class="meta-tag">' +
         (mark === "known" ? "حفظتها ✓" : "لسه بحفظها") + "</span>" : "") +
       '</div>' +
@@ -5637,9 +6025,19 @@
       syncPending: !!isGoogleStudent,
       wrongWords: wrongWords, wrongDetails: wrongDetails
     });
+    if (run.examType === "teacher" && !isOwnerMode() && state.profile) {
+      // التسليم من أي مكان يقفل بطاقة «امتحان منتظرك» والبادجات فورًا.
+      studentNotifications().forEach(function (n) {
+        if (n.kind === "exam" && +n.station === +run.n &&
+            state.notifReadIds.indexOf(n.id) === -1) {
+          state.notifReadIds.push(n.id);
+        }
+      });
+    }
     saveState();
     touchActivity(res.total);
     renderStudentCards();
+    renderHomeStations();
     syncProfileToCloud();
     var attempts = Core.stationAttemptsFor(state.stations, run.n);
     var nextState = run.n < 100 ? stationStateOf(run.n + 1) : null;
@@ -7996,7 +8394,7 @@
     if (gradeNote) gradeNote.textContent = STAGE_LOCK_NOTE;
     renderProgress($("#account-progress"));
     renderReviewSummary("account");
-    var v = "2.6";
+    var v = "2.7";
     if (window.KonozAndroid && typeof window.KonozAndroid.getVersionName === "function") {
       try { v = window.KonozAndroid.getVersionName() || v; } catch (e) { /* الافتراضي */ }
     }
