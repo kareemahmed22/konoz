@@ -67,8 +67,50 @@
     if (!s.uid) s.uid = uid;
     s.studentCode = normalizeCode(s.studentCode);
     s.blocked = s.blocked === true;
+    s.photo = safePhotoUrl(s.photo);
     s.gradeLabel = s.gradeLabel || stageLabel(s.grade);
+    // v2.8 أمان: تحويل رقمي صارم قبل innerHTML (XSS مخزّن من طالب).
+    ["examAttempts","bestExamPercent","lastExamPercent","lastExamScore",
+     "lastExamTotal","lastExamAt","homeworkSubmitted","homeworkTotal",
+     "wordsKnown","wordsTotal","masteryPercent","lessonsDone",
+     "lessonsTotal","streakDays","dailyGoal","todayActivity",
+     "mistakesCount","favoritesCount","stationCurrent","stationDoneCount",
+     "stationAttemptsCount","stationLastPercent","stationLastAt",
+     "grammarCurrent","grammarDoneCount","grammarTotal",
+     "grammarAttemptsCount","grammarLastPercent","grammarPracticeCurrent",
+     "grammarPracticeDoneCount","grammarPracticeTotal",
+     "grammarLessonsDoneCount","grammarLessonsTotal","registeredAt",
+     "lastLoginAt"].forEach(function (k) {
+      s[k] = Math.max(0, Math.floor(+s[k] || 0));
+    });
+    ["stationAttempts","grammarAttempts","examResults"].forEach(function (k) {
+      s[k] = (Array.isArray(s[k]) ? s[k] : []).map(function (a) {
+        if (!a || typeof a !== "object") return null;
+        ["station","score","total","percent","passPercent","attemptNo",
+         "at","durationSec","awayMs"].forEach(function (f) {
+          if (f in a) a[f] = Math.max(0, Math.floor(+a[f] || 0));
+        });
+        a.passed = a.passed === true;
+        return a;
+      }).filter(Boolean);
+    });
+    ["stationDone","grammarDone"].forEach(function (k) {
+      s[k] = (Array.isArray(s[k]) ? s[k] : []).map(function (d) {
+        if (!d || typeof d !== "object") return null;
+        ["station","bestPercent","attempts","passedAt"].forEach(function (f) {
+          if (f in d) d[f] = Math.max(0, Math.floor(+d[f] || 0));
+        });
+        return d;
+      }).filter(Boolean);
+    });
     return s;
+  }
+  // v2.8 أمان: صورة https بس بلا مسافات/اقتباس (لا javascript:/data:).
+  function safePhotoUrl(raw) {
+    var v = typeof raw === "string" ? raw.trim() : "";
+    if (v.length > 500 ||
+        !/^https:\/\/[A-Za-z0-9.-]+\.googleusercontent\.com(?:\/[^\s"'<>]*)?$/.test(v)) return "";
+    return v;
   }
   function normalizeAr(s) {
     return String(s || "").replace(/[ً-ٰٟ]/g, "")
@@ -128,6 +170,8 @@
   }
   function csvCell(v) {
     var s = String(v == null ? "" : v);
+    // v2.8: تحييد حقن صيغ CSV عند فتح الملف في Excel/Sheets.
+    if (/^[\s]*[=+\-@\t\r]/.test(s)) s = "'" + s;
     return '"' + s.replace(/"/g, '""') + '"';
   }
   function studentsToCsv(students) {
@@ -669,12 +713,112 @@
   // درجة الطالب للترتيب العام: متوسط أفضل نسبة في كل محطة امتحنها
   // (درجة = مجموع أفضل درجات المحطات / مجموع أسئلتها). اللي ما امتحنش
   // محطات يترتب بدرجة امتحان المرحلة لو عنده، واللي ما امتحنش خالص آخر.
+  // v2.8 إعادة حساب درجة محاولة من إجابات الطالب المرسلة معها:
+  // يدوي يقارن بمفتاح الامتحان، وكلمات تقارن بقاموس المحطة.
+  function verifyAttempt(attempt, exam, words) {
+    var a = attempt || {};
+    var total = Math.floor(+a.total || 0), score = Math.floor(+a.score || 0);
+    var detail = Array.isArray(a.answersDetail) ? a.answersDetail : [];
+    if (!detail.length) return { status: "legacy", recomputed: null,
+      reason: "محاولة قبل نظام التحقق بالإجابات" };
+    if (detail.length !== total) return { status: "suspicious",
+      recomputed: null, reason: "عدد الإجابات لا يطابق عدد الأسئلة" };
+    var manual = {};
+    if (exam && exam.mode === "manual" && Array.isArray(exam.questions)) {
+      exam.questions.forEach(function (q) {
+        var k = normalizeAr(q.q);
+        var correct = q.options && q.options[q.answer];
+        if (manual[k] && manual[k] !== correct) manual[k] = null;
+        else manual[k] = correct;
+      });
+    }
+    var byWord = {};
+    (words || []).forEach(function (w) {
+      if (!w || !w.word) return;
+      byWord[normalizeAr(w.word)] = w;
+      if (w.original && w.original.word) byWord[normalizeAr(w.original.word)] = w;
+    });
+    var recomputed = 0, unverifiable = 0;
+    detail.forEach(function (d) {
+      var correct = null;
+      if (String(d.key || "").indexOf("teacher:") === 0) {
+        correct = manual[normalizeAr(d.q)];
+      } else {
+        var w = byWord[normalizeAr(d.word)];
+        if (w) {
+          var dirWord = /:(word):/.test(d.key || "") ||
+            String(d.q || "").indexOf("الكلمة الإنجليزية") !== -1;
+          correct = dirWord ? w.word : w.meaning;
+        }
+      }
+      if (correct == null || correct === "") { unverifiable++; return; }
+      if (normalizeAr(d.chosen) === normalizeAr(correct)) recomputed++;
+    });
+    if (unverifiable) return { status: "unverifiable",
+      recomputed: recomputed, reason: unverifiable + " سؤال لا يمكن التحقق منه" };
+    if (recomputed !== score) return { status: "suspicious",
+      recomputed: recomputed,
+      reason: "الدرجة لا تطابق الإجابات: المرسلة " + score +
+        " والمعاد حسابها " + recomputed };
+    return { status: "verified", recomputed: recomputed,
+      reason: "متحقق ✓ الدرجة تطابق الإجابات" };
+  }
+  function parseAttemptDoc(doc) {
+    if (!doc || !doc.fields) return null;
+    var parts = String(doc.name || "").split("/");
+    var a = { id: parts.pop() || "" };
+    a.uid = parts.length >= 2 ? parts[parts.length - 2] : "";
+    Object.keys(doc.fields).forEach(function (k) {
+      a[k] = parseValue(doc.fields[k]);
+    });
+    if (!a.uid) a.uid = parts.length >= 2 ? parts[parts.length - 2] : "";
+    return a;
+  }
+  // دمج محاولات append-only في الطلاب مع وسم التحقق؛ المشبوهة بره
+  // الترتيب والمتوسط، والقديمة بلا إجابات محسوبة بوسم legacy.
+  function mergeAttemptDocs(students, attemptDocs, exams, words) {
+    var examByStation = {};
+    (exams || []).forEach(function (e) { if (e) examByStation[e.station] = e; });
+    var byUid = {};
+    (attemptDocs || []).forEach(function (doc) {
+      var a = (doc && doc.fields) ? parseAttemptDoc(doc) : doc;
+      if (!a || !a.uid) return;
+      (byUid[a.uid] = byUid[a.uid] || []).push(a);
+    });
+    (students || []).forEach(function (student) {
+      var merged = (Array.isArray(student.stationAttempts)
+        ? student.stationAttempts.slice() : []);
+      (byUid[student.uid] || []).forEach(function (a) {
+        var dupIdx = -1;
+        merged.forEach(function (m, i) {
+          if ((a.id && m.id === a.id) ||
+              (m.station === a.station && m.at === a.at &&
+               m.score === a.score && m.total === a.total)) dupIdx = i;
+        });
+        if (dupIdx >= 0) merged[dupIdx] = a; else merged.push(a);
+      });
+      merged.sort(function (x, y) { return (x.at || 0) - (y.at || 0); });
+      student.suspiciousAttempts = 0;
+      merged.forEach(function (a) {
+        var v = verifyAttempt(a, examByStation[a.station],
+          (words || []).filter(function (w) { return w.station === a.station; }));
+        a.verifyStatus = v.status; a.verifyReason = v.reason;
+        a.recomputedScore = v.recomputed;
+        a.suspicious = v.status === "suspicious";
+        if (a.suspicious) student.suspiciousAttempts++;
+      });
+      student.stationAttempts = merged;
+      student.stationAttemptsCount = Math.max(
+        student.stationAttemptsCount || 0, merged.length);
+    });
+    return students;
+  }
   function studentScoreSummary(student) {
     var s = student || {};
     var bestByStation = {};
     (Array.isArray(s.stationAttempts) ? s.stationAttempts : [])
       .forEach(function (a) {
-        if (!a || !(+a.total > 0)) return;
+        if (!a || !(+a.total > 0) || a.suspicious === true) return;
         var station = Math.floor(+a.station || 0);
         if (station < 1 || station > 100) return;
         var percent = (typeof a.percent === "number")
@@ -771,7 +915,7 @@
       ? exam.publishedAt : 0;
     return (Array.isArray(student.stationAttempts)
       ? student.stationAttempts : []).filter(function (a) {
-      return a && a.examType === "teacher" &&
+      return a && a.suspicious !== true && a.examType === "teacher" &&
         Math.floor(+a.station || 0) === exam.station &&
         (!a.examId || a.examId === "station-" + exam.station) &&
         (+a.at || 0) >= since && +a.total > 0;
@@ -972,6 +1116,8 @@
     stageLabel: stageLabel, normalizeCode: normalizeCode,
     adminEmails: adminEmails, isAdminEmail: isAdminEmail,
     parseValue: parseValue, parseStudentDoc: parseStudentDoc,
+    safePhotoUrl: safePhotoUrl, verifyAttempt: verifyAttempt,
+    parseAttemptDoc: parseAttemptDoc, mergeAttemptDocs: mergeAttemptDocs,
     filterStudents: filterStudents, computeStats: computeStats,
     studentsToCsv: studentsToCsv,
     parseManualQuestions: parseManualQuestions,
@@ -1819,11 +1965,27 @@
       encodeURIComponent(CONFIG.firebase.projectId) +
       "/databases/(default)/documents";
   }
+  // v2.8: توكن جديد من Firebase SDK عند كل طلب (بيتجدد لوحده قبل
+  // انتهائه)، وإعادة محاولة واحدة بتوكن قسري عند 401 بدل ما المدير
+  // يعيد تحميل الداشبورد. 403 تفضل خطأ صلاحية واضح للمستدعي.
   function fsFetch(path, opts) {
     opts = opts || {};
-    opts.headers = Object.assign({ "Authorization": "Bearer " + idToken },
-                                 opts.headers || {});
-    return fetch(fsBase() + path, opts);
+    function attempt(forceRefresh) {
+      var tokenPromise = (authUser && authUser.getIdToken)
+        ? authUser.getIdToken(forceRefresh === true)
+        : Promise.resolve(idToken);
+      return tokenPromise.then(function (token) {
+        idToken = token || idToken;
+        var o = Object.assign({}, opts);
+        o.headers = Object.assign(
+          { "Authorization": "Bearer " + idToken }, opts.headers || {});
+        return fetch(fsBase() + path, o);
+      });
+    }
+    return attempt(false).then(function (r) {
+      if (r.status === 401 && authUser) return attempt(true);
+      return r;
+    });
   }
   function loadStudents() {
     $("#students-status").innerHTML =
@@ -1851,6 +2013,8 @@
       $("#students-status").textContent =
         "اتحمّل " + students.length + " طالب من المنصة.";
       studentsLoaded = true;
+      mergeAttemptDocs(students, attemptDocs, stationExams,
+        catalogWords(stationCatalog(), wordEdits));
       renderAll();
       renderStationExams();
       renderExamResults();
@@ -2263,6 +2427,12 @@
           (attemptSubmitLabel(a)
             ? '<div class="muted small">' +
               esc(attemptSubmitLabel(a)) + "</div>" : "") +
+          (a.verifyStatus === "verified"
+            ? '<div class="muted small">متحقق ✓</div>'
+            : a.suspicious
+              ? '<div class="muted small">مشبوهة: الدرجة لا تطابق الإجابات</div>'
+              : a.verifyStatus === "legacy"
+                ? '<div class="muted small">قبل نظام التحقق</div>' : "") +
           "</td><td>" +
           esc((a.wrongWords || []).join("، ") || "—") +
           ((a.wrongDetails || []).length
@@ -2302,7 +2472,16 @@
         " هيمسح محاولاته ودرجات محطاته ويرجع للمحطة الأولى أول ما يفتح التطبيق.",
       confirmLabel: "أيوه، صفّر التقدم" }).then(function (ok) {
       if (!ok) return;
-    patchStudent(s.uid, {
+    // v2.8 تصفير حقيقي يمسح محاولات append-only كمان (للمدير بس).
+    var delChain = Promise.resolve();
+    (s.stationAttempts || []).forEach(function (a) {
+      if (!a.id) return;
+      delChain = delChain.then(function () {
+        return fsFetch("/students/" + encodeURIComponent(s.uid) +
+          "/attempts/" + encodeURIComponent(a.id), { method: "DELETE" });
+      });
+    });
+    delChain.then(function () { return patchStudent(s.uid, {
       stationResetAt: { timestampValue: new Date().toISOString() },
       stationAdminUnlock: { integerValue: "0" },
       stationCurrent: { integerValue: "1" },
@@ -2311,7 +2490,7 @@
       stationLastPercent: { integerValue: "0" },
       stationDone: { arrayValue: { values: [] } },
       stationAttempts: { arrayValue: { values: [] } }
-    }).then(function () {
+    }); }).then(function () {
       toast("اتصفّر تقدم محطات " + (s.fullName || "الطالب") + ".");
       return loadStudents();
     }).then(function () { selectStudent(s.uid); })
@@ -2627,6 +2806,30 @@
       fail("معرفناش ننشر الإعلان. اتأكد إن قواعد Firestore الجديدة (announcements) منشورة وجرّب تاني.");
     });
   }
+  var attemptDocs = [];
+  function mergeAndRenderAttempts() {
+    if (!studentsLoaded) return;
+    mergeAttemptDocs(students, attemptDocs, stationExams,
+      catalogWords(stationCatalog(), wordEdits));
+    renderAll(); renderStationExams(); renderExamResults();
+    processNotifications();
+  }
+  function loadAttempts() {
+    return fsFetch(":runQuery", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ structuredQuery: {
+        from: [{ collectionId: "attempts", allDescendants: true }],
+        limit: 5000 } })
+    }).then(function (r) {
+      if (!r.ok) throw new Error("http " + r.status);
+      return r.json();
+    }).then(function (rows) {
+      attemptDocs = (rows || []).map(function (row) {
+        return row.document;
+      }).filter(Boolean);
+      mergeAndRenderAttempts();
+    }).catch(function () { attemptDocs = []; });
+  }
   function loadStationExams() {
     return fsFetch("/stationExams?pageSize=200").then(function (r) {
       if (!r.ok) throw new Error("http " + r.status);
@@ -2636,6 +2839,7 @@
         .filter(Boolean)
         .sort(function (a, b) { return a.station - b.station; });
       examsLoaded = true;
+      mergeAndRenderAttempts();
       renderStationExams();
       renderExamResults();
       processNotifications();
@@ -3433,6 +3637,7 @@
     $("#app").hidden = false;
     loadStudents();
     loadStationExams();
+    loadAttempts();
     loadWordEdits();
     loadAnnouncements();
   }
