@@ -1327,6 +1327,386 @@
           hour: "numeric", minute: "2-digit" });
     } catch (e) { return new Date(ms).toDateString(); }
   }
+  // ---- v2.7: اختيارات بهوية كنوز بدل عناصر نظام أندرويد ----
+  // العنصر الأصلي يفضل في DOM مخفيًا عشان كل منطق القراءة والأحداث
+  // يفضل زي ما هو، واللي الطالب يشوفه ويدوسه زر/مفتاح كحلي ودهبي
+  // يفتح bottom sheet. لا قائمة رمادية ولا checkbox بني ولا منتقي وقت نظامي.
+  var kzSheetState = null;
+  function kzLabelFor(el) {
+    if (el.id) {
+      var lab = document.querySelector('label[for="' + el.id + '"]');
+      if (lab) return lab.textContent.trim().replace(/\s+/g, " ");
+    }
+    var wrap = el.closest ? el.closest("label") : null;
+    if (wrap) return wrap.textContent.trim().replace(/\s+/g, " ");
+    return el.getAttribute("aria-label") || el.name || "اختر";
+  }
+  function kzFire(el) {
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function kzCloseSheet() {
+    var back = document.getElementById("kz-sheet-backdrop");
+    if (back) back.remove();
+    document.body.classList.remove("kz-sheet-open");
+    kzSheetState = null;
+  }
+  function kzOpenSheet(title, bodyHtml, onMount) {
+    kzCloseSheet();
+    var back = document.createElement("div");
+    back.id = "kz-sheet-backdrop";
+    back.className = "kz-sheet-backdrop";
+    back.innerHTML = '<div class="kz-sheet" role="dialog" aria-modal="true" ' +
+      'aria-label="' + esc(title) + '"><div class="kz-sheet-grab" aria-hidden="true"></div>' +
+      '<div class="kz-sheet-head"><strong>' + esc(title) + '</strong>' +
+      '<button type="button" class="kz-sheet-close" aria-label="إغلاق">✕</button></div>' +
+      '<div class="kz-sheet-body">' + bodyHtml + "</div></div>";
+    document.body.appendChild(back);
+    document.body.classList.add("kz-sheet-open");
+    kzSheetState = { backdrop: back };
+    back.addEventListener("click", function (e) {
+      if (e.target === back || e.target.closest(".kz-sheet-close")) kzCloseSheet();
+    });
+    if (onMount) onMount(back.querySelector(".kz-sheet-body"), back);
+    var first = back.querySelector(".kz-option.selected") ||
+      back.querySelector("button:not(.kz-sheet-close), input");
+    if (first) { try { first.focus({ preventScroll: true }); } catch (e) {} }
+    return back;
+  }
+  function kzEnhanceSelect(sel) {
+    if (!sel || sel.dataset.kzEnhanced) return;
+    sel.dataset.kzEnhanced = "1";
+    sel.classList.add("kz-native-hidden");
+    sel.setAttribute("aria-hidden", "true");
+    sel.tabIndex = -1;
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "kz-select-btn";
+    btn.setAttribute("aria-haspopup", "listbox");
+    if (sel.id) btn.dataset.kzFor = sel.id;
+    sel.parentNode.insertBefore(btn, sel.nextSibling);
+    function sync() {
+      var opt = sel.options[sel.selectedIndex];
+      btn.innerHTML = '<span class="kz-select-text">' +
+        esc(opt ? opt.textContent.trim() : "اختر") +
+        '</span><span class="kz-select-chev" aria-hidden="true">⌄</span>';
+      btn.disabled = !!sel.disabled;
+      btn.setAttribute("aria-label", kzLabelFor(sel) + ": " +
+        (opt ? opt.textContent.trim() : ""));
+    }
+    sel._kzSync = sync;
+    sel.addEventListener("change", sync);
+    new MutationObserver(sync).observe(sel,
+      { childList: true, attributes: true, attributeFilter: ["disabled"] });
+    btn.addEventListener("click", function () {
+      var opts = Array.prototype.slice.call(sel.options);
+      var searchable = opts.length > 8;
+      var html = (searchable
+        ? '<input type="search" class="kz-sheet-search" placeholder="دوّر هنا…" aria-label="بحث في الاختيارات">'
+        : "") + '<div class="kz-options" role="listbox">' + opts.map(function (o, i) {
+          return '<button type="button" class="kz-option' +
+            (i === sel.selectedIndex ? " selected" : "") +
+            '" role="option" aria-selected="' + (i === sel.selectedIndex) +
+            '" data-kz-index="' + i + '"' + (o.disabled ? " disabled" : "") +
+            '><span>' + esc(o.textContent.trim()) + '</span>' +
+            '<span class="kz-option-check" aria-hidden="true">✓</span></button>';
+        }).join("") + "</div>";
+      kzOpenSheet(kzLabelFor(sel), html, function (body) {
+        var search = body.querySelector(".kz-sheet-search");
+        if (search) search.addEventListener("input", function () {
+          var q = search.value.trim();
+          body.querySelectorAll(".kz-option").forEach(function (b) {
+            b.hidden = !!q && b.textContent.indexOf(q) === -1;
+          });
+        });
+        body.querySelectorAll(".kz-option").forEach(function (b) {
+          b.addEventListener("click", function () {
+            sel.selectedIndex = +b.getAttribute("data-kz-index");
+            kzCloseSheet();
+            sync();
+            kzFire(sel);
+            try { btn.focus({ preventScroll: true }); } catch (e) {}
+          });
+        });
+        var selected = body.querySelector(".kz-option.selected");
+        if (selected) selected.scrollIntoView({ block: "center" });
+      });
+    });
+    sync();
+  }
+  function kzEnhanceCheck(input) {
+    if (!input || input.dataset.kzEnhanced) return;
+    input.dataset.kzEnhanced = "1";
+    input.classList.add("kz-native-hidden");
+    input.setAttribute("aria-hidden", "true");
+    input.tabIndex = -1;
+    var label = kzLabelFor(input);
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "kz-check-btn";
+    btn.setAttribute("role", input.type === "radio" ? "radio" : "switch");
+    if (input.id) btn.dataset.kzFor = input.id;
+    input.parentNode.insertBefore(btn, input.nextSibling);
+    function sync() {
+      btn.classList.toggle("on", !!input.checked);
+      btn.setAttribute("aria-checked", String(!!input.checked));
+      btn.setAttribute("aria-label", label);
+      btn.disabled = !!input.disabled;
+      btn.innerHTML = '<span class="kz-check-track" aria-hidden="true">' +
+        '<span class="kz-check-thumb">' + (input.checked ? "✓" : "") +
+        '</span></span><span class="kz-check-label">' + esc(label) + "</span>";
+    }
+    input._kzSync = sync;
+    input.addEventListener("change", sync);
+    btn.addEventListener("click", function () {
+      if (input.type === "radio") {
+        if (input.checked) return;
+        input.checked = true;
+      } else {
+        input.checked = !input.checked;
+      }
+      sync();
+      kzFire(input);
+      if (input.type === "radio" && input.name) {
+        document.querySelectorAll('input[type="radio"][name="' + input.name + '"]')
+          .forEach(function (r) { if (r._kzSync) r._kzSync(); });
+      }
+    });
+    // اللابل الأصلي اللي حوالين العنصر يفضل شغال بالدوس عليه.
+    var wrap = input.closest ? input.closest("label") : null;
+    if (wrap) {
+      wrap.classList.add("kz-check-wrap");
+      wrap.style.fontSize = "0";
+      wrap.addEventListener("click", function (e) {
+        if (e.target === btn || btn.contains(e.target)) return;
+        e.preventDefault();
+        btn.click();
+      });
+    }
+    sync();
+  }
+  function kzFmtTimeValue(v) {
+    var parts = String(v || "").split(":");
+    if (parts.length < 2) return "اختر المعاد";
+    var h = +parts[0], m = +parts[1] || 0;
+    var suffix = h < 12 ? "صباحًا" : "مساءً";
+    var h12 = h % 12 === 0 ? 12 : h % 12;
+    return h12 + ":" + (m < 10 ? "0" : "") + m + " " + suffix;
+  }
+  function kzEnhanceTime(input) {
+    if (!input || input.dataset.kzEnhanced) return;
+    input.dataset.kzEnhanced = "1";
+    input.classList.add("kz-native-hidden");
+    input.setAttribute("aria-hidden", "true");
+    input.tabIndex = -1;
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "kz-select-btn kz-time-btn";
+    if (input.id) btn.dataset.kzFor = input.id;
+    input.parentNode.insertBefore(btn, input.nextSibling);
+    function sync() {
+      btn.innerHTML = '<span class="kz-select-text">' + esc(kzFmtTimeValue(input.value)) +
+        '</span><span class="kz-select-chev" aria-hidden="true">◷</span>';
+      btn.disabled = !!input.disabled;
+    }
+    input._kzSync = sync;
+    input.addEventListener("change", sync);
+    btn.addEventListener("click", function () {
+      var parts = String(input.value || "19:00").split(":");
+      var hour = Math.min(23, Math.max(0, +parts[0] || 0));
+      var minute = Math.min(59, Math.max(0, +parts[1] || 0));
+      function chips(values, current, attr, fmt) {
+        return values.map(function (v) {
+          return '<button type="button" class="kz-chip' + (v === current ? " selected" : "") +
+            '" data-' + attr + '="' + v + '">' + fmt(v) + "</button>";
+        }).join("");
+      }
+      var hours = []; for (var h = 0; h < 24; h++) hours.push(h);
+      var mins = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+      if (mins.indexOf(minute) === -1) { mins.push(minute); mins.sort(function (a, b) { return a - b; }); }
+      kzOpenSheet(kzLabelFor(input) || "اختر المعاد",
+        '<div class="kz-time-preview" id="kz-time-preview"></div>' +
+        '<div class="field-label">الساعة</div><div class="kz-chips" id="kz-hours">' +
+        chips(hours, hour, "hour", function (v) {
+          return (v % 12 === 0 ? 12 : v % 12) + (v < 12 ? " ص" : " م");
+        }) + '</div><div class="field-label">الدقيقة</div><div class="kz-chips" id="kz-mins">' +
+        chips(mins, minute, "minute", function (v) { return v < 10 ? "0" + v : "" + v; }) +
+        '</div><div class="kz-sheet-actions"><button type="button" class="btn-ghost" data-kz-cancel>إلغاء</button>' +
+        '<button type="button" class="btn-primary btn-gold" data-kz-ok>تمام، اختر المعاد</button></div>',
+        function (body) {
+          function preview() {
+            body.querySelector("#kz-time-preview").textContent =
+              kzFmtTimeValue((hour < 10 ? "0" : "") + hour + ":" + (minute < 10 ? "0" : "") + minute);
+          }
+          preview();
+          body.querySelectorAll("[data-hour]").forEach(function (b) {
+            b.addEventListener("click", function () {
+              hour = +b.getAttribute("data-hour");
+              body.querySelectorAll("[data-hour]").forEach(function (x) {
+                x.classList.toggle("selected", x === b);
+              });
+              preview();
+            });
+          });
+          body.querySelectorAll("[data-minute]").forEach(function (b) {
+            b.addEventListener("click", function () {
+              minute = +b.getAttribute("data-minute");
+              body.querySelectorAll("[data-minute]").forEach(function (x) {
+                x.classList.toggle("selected", x === b);
+              });
+              preview();
+            });
+          });
+          body.querySelector("[data-kz-cancel]").addEventListener("click", kzCloseSheet);
+          body.querySelector("[data-kz-ok]").addEventListener("click", function () {
+            input.value = (hour < 10 ? "0" : "") + hour + ":" +
+              (minute < 10 ? "0" : "") + minute;
+            kzCloseSheet();
+            sync();
+            kzFire(input);
+          });
+        });
+    });
+    sync();
+  }
+  function kzFmtDateTimeValue(v) {
+    if (!v) return "اختر التاريخ والساعة";
+    var d = new Date(v);
+    return isNaN(d.getTime()) ? v : d.toLocaleString('ar-EG',{day:'numeric',month:'long',hour:'numeric',minute:'2-digit'});
+  }
+  function kzEnhanceDateTime(input) {
+    if (!input || input.dataset.kzEnhanced) return;
+    input.dataset.kzEnhanced = "1";
+    input.classList.add("kz-native-hidden");
+    input.setAttribute("aria-hidden", "true");
+    input.tabIndex = -1;
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "kz-select-btn kz-time-btn";
+    if (input.id) btn.dataset.kzFor = input.id;
+    input.parentNode.insertBefore(btn, input.nextSibling);
+    function sync() {
+      btn.innerHTML = '<span class="kz-select-text">' +
+        esc(kzFmtDateTimeValue(input.value)) +
+        '</span><span class="kz-select-chev" aria-hidden="true">◷</span>';
+      btn.disabled = !!input.disabled;
+    }
+    input._kzSync = sync;
+    input.addEventListener("change", sync);
+    btn.addEventListener("click", function () {
+      var base = input.value ? new Date(input.value) : new Date(Date.now() + 3600000);
+      if (isNaN(base.getTime())) base = new Date(Date.now() + 3600000);
+      var day = base.getDate(), month = base.getMonth() + 1,
+          year = base.getFullYear(), hour = base.getHours(),
+          minute = Math.round(base.getMinutes() / 5) * 5 % 60;
+      var months = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو",
+        "أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
+      function numChips(values, current, attr, fmt) {
+        return values.map(function (v) {
+          return '<button type="button" class="kz-chip' + (v === current ? " selected" : "") +
+            '" data-' + attr + '="' + v + '">' + fmt(v) + "</button>";
+        }).join("");
+      }
+      function range(a, b) { var r = []; for (var i = a; i <= b; i++) r.push(i); return r; }
+      kzOpenSheet(kzLabelFor(input) || "اختر وقت الظهور",
+        '<div class="kz-time-preview" id="kz-dt-preview"></div>' +
+        '<div class="field-label">اليوم</div><div class="kz-chips" data-kz-group="day">' +
+        numChips(range(1, 31), day, "day", String) + "</div>" +
+        '<div class="field-label">الشهر</div><div class="kz-chips" data-kz-group="month">' +
+        numChips(range(1, 12), month, "month", function (v) { return months[v - 1]; }) + "</div>" +
+        '<div class="field-label">السنة</div><div class="kz-chips" data-kz-group="year">' +
+        numChips(range(year - 1, year + 2), year, "year", String) + "</div>" +
+        '<div class="field-label">الساعة</div><div class="kz-chips" data-kz-group="hour">' +
+        numChips(range(0, 23), hour, "hour", function (v) {
+          return (v % 12 === 0 ? 12 : v % 12) + (v < 12 ? " ص" : " م");
+        }) + "</div>" +
+        '<div class="field-label">الدقيقة</div><div class="kz-chips" data-kz-group="minute">' +
+        numChips([0,5,10,15,20,25,30,35,40,45,50,55], minute, "minute",
+          function (v) { return v < 10 ? "0" + v : "" + v; }) + "</div>" +
+        '<div class="kz-sheet-actions"><button type="button" class="btn-ghost" data-kz-cancel>إلغاء</button>' +
+        '<button type="button" class="btn-primary btn-gold" data-kz-ok>تمام، اختر الوقت</button></div>',
+        function (body) {
+          function value() {
+            function pad(n) { return (n < 10 ? "0" : "") + n; }
+            return year + "-" + pad(month) + "-" + pad(day) + "T" +
+              pad(hour) + ":" + pad(minute);
+          }
+          function preview() {
+            body.querySelector("#kz-dt-preview").textContent =
+              kzFmtDateTimeValue(value());
+          }
+          preview();
+          ["day", "month", "year", "hour", "minute"].forEach(function (name) {
+            body.querySelectorAll("[data-" + name + "]").forEach(function (b) {
+              b.addEventListener("click", function () {
+                var v = +b.getAttribute("data-" + name);
+                if (name === "day") day = v;
+                if (name === "month") month = v;
+                if (name === "year") year = v;
+                if (name === "hour") hour = v;
+                if (name === "minute") minute = v;
+                body.querySelectorAll("[data-" + name + "]").forEach(function (x) {
+                  x.classList.toggle("selected", x === b);
+                });
+                preview();
+              });
+            });
+          });
+          body.querySelector("[data-kz-cancel]").addEventListener("click", kzCloseSheet);
+          body.querySelector("[data-kz-ok]").addEventListener("click", function () {
+            input.value = value();
+            kzCloseSheet();
+            sync();
+            kzFire(input);
+          });
+        });
+    });
+    sync();
+  }
+  function kzEnhanceControls(scope) {
+    (scope || document).querySelectorAll("[data-kz-enhanced]").forEach(function (el) {
+      if (el._kzSync) el._kzSync();
+    });
+    (scope || document).querySelectorAll(
+      "select, input[type='checkbox'], input[type='radio'], " +
+      "input[type='time'], input[type='datetime-local'], input[type='date']"
+    ).forEach(function (el) {
+      if (el.tagName === "SELECT") kzEnhanceSelect(el);
+      else if (el.type === "checkbox" || el.type === "radio") kzEnhanceCheck(el);
+      else if (el.type === "time") kzEnhanceTime(el);
+      else kzEnhanceDateTime(el);
+    });
+  }
+  // عناصر بتتولد مع كل رسم شاشة: راقب DOM وحوّل أي جديد فورًا.
+  var kzObserver = new MutationObserver(function (mutations) {
+    var needed = false;
+    mutations.forEach(function (m) {
+      m.addedNodes.forEach(function (n) {
+        if (n.nodeType === 1 && (n.matches && n.matches(
+          "select, input[type='checkbox'], input[type='radio'], input[type='time'], input[type='datetime-local']") ||
+          (n.querySelector && n.querySelector(
+            "select, input[type='checkbox'], input[type='radio'], input[type='time'], input[type='datetime-local']")))) {
+          needed = true;
+        }
+      });
+    });
+    if (needed) kzEnhanceControls(document);
+  });
+  kzObserver.observe(document.documentElement, { childList: true, subtree: true });
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () {
+      kzEnhanceControls(document);
+    });
+  } else {
+    kzEnhanceControls(document);
+  }
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && kzSheetState) kzCloseSheet();
+  });
+  window.addEventListener("hashchange", function () {
+    if (kzSheetState) kzCloseSheet();
+  });
+
   function toast(msg, type) {
     var t = $("#toast");
     if (!type) {
