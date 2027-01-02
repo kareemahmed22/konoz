@@ -217,6 +217,13 @@ var KonozCore = (function () {
   // تنقية ملف محفوظ: طالب قديم اسمه مش عربي ثلاثي يفضل ملفه وتقدمه
   // زي ما هما (التطبيق يطلب استكمال الاسم مرة واحدة)، فالاسم هنا
   // ما يبوّظش الملف كله. التحقق الصارم في validateRegistration بس.
+  // v2.8 أمان: صورة البروفايل https بس وبلا مسافات/علامات اقتباس،
+  // فما تبقاش javascript:/data: ولا تكسر attribute في innerHTML.
+  function safePhotoUrl(raw) {
+    var v = typeof raw === "string" ? raw.trim() : "";
+    if (v.length > 500 || !/^https:\/\/[A-Za-z0-9.-]+\.googleusercontent\.com(?:\/[^\s"'<>]*)?$/.test(v)) return "";
+    return v;
+  }
   function sanitizeProfile(raw) {
     if (!raw || typeof raw !== "object") return null;
     var email = validateEmail(raw.email);
@@ -225,7 +232,7 @@ var KonozCore = (function () {
       ? raw.fullName.trim().replace(/\s+/g, " ").slice(0, 120) : "";
     if (!name) return null;
     return { fullName: name, email: email.value, grade: raw.grade,
-      photo: typeof raw.photo === "string" ? raw.photo : "",
+      photo: safePhotoUrl(raw.photo),
       provider: raw.provider === "google" ? "google" : "local",
       uid: typeof raw.uid === "string" ? raw.uid : "",
       registeredAt: typeof raw.registeredAt === "number" ? raw.registeredAt : 0,
@@ -1201,7 +1208,12 @@ var KonozCore = (function () {
     if (station < 1 || station > 100 || total <= 0 || score < 0 || score > total) return null;
     var passPercent = sanitizePassPercent(a.passPercent, STATION_PASS_DEFAULT);
     var percent = percentOf(score, total);
-    return { station: station,
+    return { id: (typeof a.id === "string" &&
+        /^[A-Za-z0-9][A-Za-z0-9_-]{7,79}$/.test(a.id)) ? a.id
+        : ((typeof a.at === "number" && a.at > 0)
+          ? "att-legacy-" + Math.floor(a.at).toString(36) + "-" + station +
+            "-" + Math.max(1, Math.floor(+a.attemptNo || 1)) : ""),
+      station: station,
       title: typeof a.title === "string" ? a.title.slice(0, 120) : "",
       score: score, total: total, percent: percent,
       passed: percent >= passPercent, passPercent: passPercent,
@@ -1225,7 +1237,123 @@ var KonozCore = (function () {
       wrongWords: Array.isArray(a.wrongWords)
         ? a.wrongWords.filter(function (w) { return typeof w === "string"; })
             .slice(0, 40).map(function (w) { return w.slice(0, 80); }) : [],
-      wrongDetails: sanitizeWrongDetails(a.wrongDetails) };
+      wrongDetails: sanitizeWrongDetails(a.wrongDetails),
+      // v2.8: إجابات الطالب نفسها (نص المختار لكل سؤال) عشان المالك
+      // يعيد حساب الدرجة من مفتاح الامتحان/القاموس ويكشف أي تزوير.
+      answersDetail: sanitizeAnswersDetail(a.answersDetail) };
+  }
+  function sanitizeAnswersDetail(raw) {
+    if (!Array.isArray(raw)) return [];
+    var out = [];
+    raw.slice(0, 60).forEach(function (d) {
+      if (!d || typeof d !== "object") return;
+      out.push({
+        key: typeof d.key === "string" ? d.key.slice(0, 600) : "",
+        q: typeof d.q === "string" ? d.q.slice(0, 500) : "",
+        word: typeof d.word === "string" ? d.word.slice(0, 80) : "",
+        chosen: typeof d.chosen === "string" ? d.chosen.slice(0, 300) : ""
+      });
+    });
+    return out;
+  }
+  // إجابات جولة امتحان كما اختارها الطالب فعلًا (نص الخيار، لأن
+  // ترتيب الخيارات بيتخلط لكل طالب فالرقم وحده لا يتحقق منه).
+  function attemptAnswersDetail(questions, answers) {
+    return (questions || []).slice(0, 60).map(function (q, i) {
+      var idx = answers ? answers[i] : null;
+      return { key: q.key || "", q: q.q || "", word: q.word || "",
+        chosen: (idx == null || !q.options || q.options[idx] == null)
+          ? "" : String(q.options[idx]) };
+    });
+  }
+  function newAttemptId(now, rand) {
+    var r = rand || Math.random;
+    var part = Math.floor(r() * 0xffffffff).toString(36) +
+      Math.floor(r() * 0xffffffff).toString(36);
+    return "att-" + Math.floor(now || Date.now()).toString(36) + "-" + part;
+  }
+  // v2.8 إعادة حساب درجة محاولة من إجاباتها: امتحان مستر يدوي يقارن
+  // بمفتاح الامتحان نفسه، وكلمات المحطة/الذكي تقارن بقاموس المحطة.
+  // legacy = محاولة قبل نظام الإجابات (تتحسب بوسمها)، suspicious =
+  // الدرجة لا تطابق الإجابات (لا تدخل ترتيب ولا متوسط).
+  function verifyAttempt(attempt, exam, words) {
+    var a = attempt || {};
+    var total = Math.floor(+a.total || 0), score = Math.floor(+a.score || 0);
+    var detail = sanitizeAnswersDetail(a.answersDetail);
+    if (!detail.length) return { status: "legacy", recomputed: null,
+      total: total, reason: "محاولة قبل نظام التحقق بالإجابات" };
+    if (detail.length !== total) return { status: "suspicious",
+      recomputed: null, total: total,
+      reason: "عدد الإجابات لا يطابق عدد الأسئلة" };
+    var manual = {};
+    if (exam && exam.mode === "manual" && Array.isArray(exam.questions)) {
+      exam.questions.forEach(function (q) {
+        var k = normalizeAr(q.q);
+        var correct = q.options && q.options[q.answer];
+        if (manual[k] && manual[k] !== correct) manual[k] = null;
+        else manual[k] = correct;
+      });
+    }
+    var byWord = {};
+    (words || []).forEach(function (w) {
+      if (!w || !w.word) return;
+      byWord[normalizeAr(w.word)] = w;
+      if (w.original && w.original.word) byWord[normalizeAr(w.original.word)] = w;
+    });
+    var recomputed = 0, unverifiable = 0;
+    detail.forEach(function (d) {
+      var correct = null;
+      if (d.key.indexOf("teacher:") === 0) {
+        correct = manual[normalizeAr(d.q)];
+      } else {
+        var w = byWord[normalizeAr(d.word)];
+        if (w) {
+          var dirWord = /:(word):/.test(d.key) ||
+            d.q.indexOf("الكلمة الإنجليزية") !== -1;
+          correct = dirWord ? w.word : w.meaning;
+        }
+      }
+      if (correct == null || correct === "") { unverifiable++; return; }
+      if (normalizeAr(d.chosen) === normalizeAr(correct)) recomputed++;
+    });
+    if (unverifiable) return { status: "unverifiable",
+      recomputed: recomputed, total: total,
+      reason: unverifiable + " سؤال لا يمكن التحقق منه (امتحان/كلمة تغيرت)" };
+    if (recomputed !== score) return { status: "suspicious",
+      recomputed: recomputed, total: total,
+      reason: "الدرجة لا تطابق الإجابات: المرسلة " + score +
+        " والمعاد حسابها " + recomputed };
+    return { status: "verified", recomputed: recomputed, total: total,
+      reason: "متحقق ✓ الدرجة تطابق الإجابات" };
+  }
+  // مستند محاولة append-only في students/{uid}/attempts/{id} (REST).
+  function attemptDocFields(attempt, uid) {
+    var a = sanitizeStationAttempt(attempt);
+    if (!a || !a.id) return null;
+    function str(v) { return { stringValue: String(v || "") }; }
+    function num(v) { return { integerValue: String(Math.floor(+v || 0)) }; }
+    function ts(ms) { return { timestampValue:
+      new Date((typeof ms === "number" && ms > 0) ? ms : Date.now()).toISOString() }; }
+    return { fields: {
+      uid: str(uid), station: num(a.station), title: str(a.title),
+      score: num(a.score), total: num(a.total), percent: num(a.percent),
+      passed: { booleanValue: a.passed === true },
+      passPercent: num(a.passPercent), examType: str(a.examType),
+      examId: str(a.examId), attemptNo: num(a.attemptNo), at: ts(a.at),
+      durationSec: num(a.durationSec),
+      forcedSubmit: { booleanValue: a.forcedSubmit === true },
+      submitReason: str(a.submitReason), awayMs: num(a.awayMs),
+      submittedOffline: { booleanValue: a.submittedOffline === true },
+      answersDetail: { arrayValue: { values: a.answersDetail.map(function (d) {
+        return { mapValue: { fields: { key: str(d.key), q: str(d.q),
+          word: str(d.word), chosen: str(d.chosen) } } };
+      }) } },
+      wrongWords: { arrayValue: { values: a.wrongWords.map(str) } },
+      wrongDetails: { arrayValue: { values: a.wrongDetails.map(function (d) {
+        return { mapValue: { fields: { q: str(d.q), your: str(d.your),
+          correct: str(d.correct), why: str(d.why), word: str(d.word) } } };
+      }) } }
+    } };
   }
   function sanitizeStationProgress(raw) {
     var out = defaultStationProgress();
@@ -1316,6 +1444,7 @@ var KonozCore = (function () {
     var clean = sanitizeStationAttempt(attempt);
     if (!clean) return p;
     clean.attemptNo = stationAttemptsFor(p, clean.station).length + 1;
+    if (!clean.id) clean.id = newAttemptId(clean.at || Date.now());
     p.attempts.push(clean);
     p.attempts = p.attempts.slice(-200);
     return p;
@@ -2360,7 +2489,7 @@ var KonozCore = (function () {
     for (var i = 0; i < list.length; i++) {
       var n = list[i];
       var done = (attempts || []).some(function (a) {
-        return a && a.examType === "teacher" && +a.station === +n.station &&
+        return a && a.suspicious !== true && a.examType === "teacher" && +a.station === +n.station &&
           (+a.at || 0) >= (+n.at || 0);
       });
       if (!done && !n.read) return n;
@@ -2689,6 +2818,7 @@ var KonozCore = (function () {
     if (!student.uid) student.uid = uid;
     student.studentCode = normalizeStudentCode(student.studentCode);
     student.blocked = student.blocked === true;
+    student.photo = safePhotoUrl(student.photo);
     student.gradeLabel = student.gradeLabel || stageLabel(student.grade);
     student.stationCurrent = Math.max(1, Math.min(100,
       Math.floor(+student.stationCurrent || 1)));
@@ -2713,7 +2843,114 @@ var KonozCore = (function () {
     if (!student.homeworkStatus || typeof student.homeworkStatus !== "object") {
       student.homeworkStatus = {};
     }
+    // v2.8 أمان: كل حقل رقمي يتحول رقمًا فعلًا قبل أي innerHTML، فطالب
+    // يكتب HTML في حقل «رقمي» بمستنده ما يقدرش ينفذه في شاشة المالك.
+    ["examAttempts","bestExamPercent","lastExamPercent","lastExamScore",
+     "lastExamTotal","lastExamAt","homeworkSubmitted","homeworkTotal",
+     "wordsKnown","wordsTotal","masteryPercent","lessonsDone",
+     "lessonsTotal","streakDays","dailyGoal","todayActivity",
+     "mistakesCount","favoritesCount","stationLastPercent","stationLastAt",
+     "grammarLastPercent","grammarLastAt","registeredAt","lastLoginAt",
+     "stationAdminUnlock","stationPassPercent","grammarAdminUnlock",
+     "grammarPassPercent"].forEach(function (k) {
+      student[k] = Math.max(0, Math.floor(+student[k] || 0));
+    });
+    ["stationAttempts","grammarAttempts","examResults"].forEach(function (k) {
+      student[k] = student[k].map(function (a) {
+        if (!a || typeof a !== "object") return null;
+        ["station","score","total","percent","passPercent","attemptNo",
+         "at","durationSec","awayMs"].forEach(function (f) {
+          if (f in a) a[f] = Math.max(0, Math.floor(+a[f] || 0));
+        });
+        a.passed = a.passed === true;
+        a.forcedSubmit = a.forcedSubmit === true;
+        a.submittedOffline = a.submittedOffline === true;
+        return a;
+      }).filter(Boolean);
+    });
+    ["stationDone","grammarDone"].forEach(function (k) {
+      student[k] = student[k].map(function (d) {
+        if (!d || typeof d !== "object") return null;
+        ["station","bestPercent","attempts","passedAt"].forEach(function (f) {
+          if (f in d) d[f] = Math.max(0, Math.floor(+d[f] || 0));
+        });
+        return d;
+      }).filter(Boolean);
+    });
     return student;
+  }
+  // v2.8: دمج محاولات append-only (students/{uid}/attempts) في ملف
+  // الطالب عند المالك مع إعادة حساب كل درجة من إجاباتها. المحاولة
+  // المشبوهة تتوسم وتخرج من الترتيب والمتوسط، والقديمة بلا إجابات
+  // تفضل محسوبة بوسم legacy عشان نتائج قبل v2.8 ما تختفيش.
+  function parseAttemptDoc(doc) {
+    if (!doc || !doc.fields) return null;
+    var parts = String(doc.name || "").split("/");
+    var a = { id: parts.pop() || "" };
+    // .../students/{uid}/attempts/{id}
+    a.uid = parts.length >= 2 ? parts[parts.length - 2] : "";
+    Object.keys(doc.fields).forEach(function (k) {
+      a[k] = parseFirestoreValue(doc.fields[k]);
+    });
+    if (!a.uid) a.uid = parts.length >= 2 ? parts[parts.length - 2] : "";
+    var clean = sanitizeStationAttempt(a);
+    if (!clean) return null;
+    clean.id = a.id; clean.uid = a.uid;
+    return clean;
+  }
+  function mergeAttemptDocs(students, attemptDocs, exams, data, edits) {
+    var examByStation = {};
+    (exams || []).forEach(function (e) { if (e) examByStation[e.station] = e; });
+    var wordsCache = {};
+    function wordsFor(n) {
+      if (!wordsCache[n]) wordsCache[n] = stationWords(data, n, edits);
+      return wordsCache[n];
+    }
+    var byUid = {};
+    (attemptDocs || []).forEach(function (doc) {
+      var a = (doc && doc.fields) ? parseAttemptDoc(doc) : doc;
+      if (!a || !a.uid) return;
+      (byUid[a.uid] = byUid[a.uid] || []).push(a);
+    });
+    (students || []).forEach(function (student) {
+      var legacy = (Array.isArray(student.stationAttempts)
+        ? student.stationAttempts : []).map(function (a) {
+          var c = sanitizeStationAttempt(a);
+          if (!c) return null;
+          c.verifyStatus = c.answersDetail.length ? "" : "legacy";
+          return c;
+        }).filter(Boolean);
+      var seen = {};
+      legacy.forEach(function (a) {
+        seen[(a.id || "") + "|" + a.station + "|" + a.at + "|" + a.score] = true;
+      });
+      var merged = legacy.slice();
+      (byUid[student.uid] || []).forEach(function (a) {
+        var key = (a.id || "") + "|" + a.station + "|" + a.at + "|" + a.score;
+        var dupIdx = -1;
+        merged.forEach(function (m, i) {
+          if ((a.id && m.id === a.id) ||
+              (m.station === a.station && m.at === a.at && m.score === a.score &&
+               m.total === a.total)) dupIdx = i;
+        });
+        if (dupIdx >= 0) merged[dupIdx] = a; else merged.push(a);
+        seen[key] = true;
+      });
+      merged.sort(function (x, y) { return (x.at || 0) - (y.at || 0); });
+      student.suspiciousAttempts = 0;
+      merged.forEach(function (a) {
+        var v = verifyAttempt(a, examByStation[a.station], wordsFor(a.station));
+        a.verifyStatus = v.status;
+        a.verifyReason = v.reason;
+        a.recomputedScore = v.recomputed;
+        a.suspicious = v.status === "suspicious";
+        if (a.suspicious) student.suspiciousAttempts++;
+      });
+      student.stationAttempts = merged;
+      student.stationAttemptsCount = Math.max(
+        student.stationAttemptsCount || 0, merged.length);
+    });
+    return students;
   }
   function filterOwnerStudents(students, opts) {
     opts = opts || {};
@@ -2762,7 +2999,7 @@ var KonozCore = (function () {
         lastSum += student.lastExamPercent || 0; lastCount++;
       }
       (student.stationAttempts || []).forEach(function (a) {
-        if (a && typeof a.percent === "number") {
+        if (a && a.suspicious !== true && typeof a.percent === "number") {
           stationPercentSum += a.percent; stationPercentCount++;
         }
       });
@@ -3111,7 +3348,7 @@ var KonozCore = (function () {
     var bestByStation = {};
     (Array.isArray(s.stationAttempts) ? s.stationAttempts : [])
       .forEach(function (a) {
-        if (!a || !(+a.total > 0)) return;
+        if (!a || !(+a.total > 0) || a.suspicious === true) return;
         var station = Math.floor(+a.station || 0);
         if (station < 1 || station > 100) return;
         var percent = (typeof a.percent === "number")
@@ -3208,7 +3445,7 @@ var KonozCore = (function () {
       ? exam.publishedAt : 0;
     return (Array.isArray(student.stationAttempts)
       ? student.stationAttempts : []).filter(function (a) {
-      return a && a.examType === "teacher" &&
+      return a && a.suspicious !== true && a.examType === "teacher" &&
         Math.floor(+a.station || 0) === exam.station &&
         (!a.examId || a.examId === "station-" + exam.station) &&
         (+a.at || 0) >= since && +a.total > 0;
@@ -3224,7 +3461,9 @@ var KonozCore = (function () {
           ? a.submitReason : "",
         awayMs: Math.max(0, Math.floor(+a.awayMs || 0)),
         submittedOffline: a.submittedOffline === true,
-        attemptNo: Math.max(1, Math.floor(+a.attemptNo || 1)) };
+        attemptNo: Math.max(1, Math.floor(+a.attemptNo || 1)),
+        id: a.id || "", answersDetail: a.answersDetail || [],
+        verifyStatus: a.verifyStatus || "", suspicious: a.suspicious === true };
     }).sort(function (a, b) { return a.at - b.at; });
   }
   function isCountedStudent(s, excludeEmails) {
@@ -3762,6 +4001,13 @@ var KonozCore = (function () {
     googleSignInMode: googleSignInMode,
     SHARE_URL: SHARE_URL, shareAppText: shareAppText,
     sanitizeWrongDetails: sanitizeWrongDetails,
+    safePhotoUrl: safePhotoUrl,
+    sanitizeAnswersDetail: sanitizeAnswersDetail,
+    attemptAnswersDetail: attemptAnswersDetail,
+    newAttemptId: newAttemptId, verifyAttempt: verifyAttempt,
+    attemptDocFields: attemptDocFields,
+    parseAttemptDoc: parseAttemptDoc,
+    mergeAttemptDocs: mergeAttemptDocs,
     sanitizeAnnouncement: sanitizeAnnouncement,
     sanitizeAnnouncements: sanitizeAnnouncements,
     announcementVisibleToStage: announcementVisibleToStage,

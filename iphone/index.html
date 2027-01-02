@@ -6,6 +6,7 @@
 <title>KONOZ | كنوز — No Pain No Gain</title>
 <link rel="icon" type="image/jpeg" href="logo-mark.jpg">
 <link rel="stylesheet" href="style.css">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' https://*.googleusercontent.com data: blob:; media-src 'self' https://commons.wikimedia.org https://upload.wikimedia.org blob:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://commons.wikimedia.org https://upload.wikimedia.org https://kareemahmed22.github.io https://www.googleapis.com; frame-src https://konoz-cec26.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'self'">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#091426">
 <meta name="mobile-web-app-capable" content="yes">
@@ -526,46 +527,5 @@
 <script src="audio-index.js"></script>
 <script src="core.js"></script>
 <script src="app.js"></script>
-<script>
-// KONOZ iPhone PWA: service worker + update banner (no reload loop).
-(function () {
-  if (!("serviceWorker" in navigator)) return;
-  var reloading = false;
-  function notifyUpdate() {
-    if (window.onKonozPwaUpdateAvailable) window.onKonozPwaUpdateAvailable("");
-  }
-  navigator.serviceWorker.addEventListener("controllerchange", function () {
-    if (reloading) return;
-    try {
-      if (sessionStorage.getItem("konoz_pwa_reloaded")) return;
-      sessionStorage.setItem("konoz_pwa_reloaded", "1");
-    } catch (e) { /* تجاهل */ }
-    reloading = true;
-    location.reload();
-  });
-  navigator.serviceWorker.register("sw.js").then(function (reg) {
-    window.__konozSwReg = reg;
-    if (reg.waiting && navigator.serviceWorker.controller) notifyUpdate();
-    reg.addEventListener("updatefound", function () {
-      var worker = reg.installing;
-      if (!worker) return;
-      worker.addEventListener("statechange", function () {
-        if (worker.state === "installed" && navigator.serviceWorker.controller) {
-          notifyUpdate();
-        }
-      });
-    });
-    window.KonozPwaCheckForUpdate = function () { reg.update(); };
-    window.KonozPwaApplyUpdate = function () {
-      if (reg.waiting) {
-        reg.waiting.postMessage({ type: "SKIP_WAITING" });
-        setTimeout(function () { if (!reloading) location.reload(); }, 1500);
-      } else {
-        location.reload();
-      }
-    };
-  }).catch(function () { /* التطبيق يشتغل عادي من غير تثبيت */ });
-})();
-</script>
-</body>
+<script src="pwa-register.js"></script></body>
 </html>

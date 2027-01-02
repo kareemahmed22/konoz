@@ -956,7 +956,24 @@
     });
   }
   function saveAuth(auth) {
-    try { localStorage.setItem(AUTH_KEY, JSON.stringify(auth)); } catch (e) { /* تجاهل */ }
+    // v2.8: refresh token المالك لا يُحفظ في localStorage أبدًا، وعلى
+    // الآيفون Firebase SDK بيدير جلسته فنسختنا زائدة. طالب أندرويد بس
+    // يحتاجه عشان جلسته تكمل أوفلاين بعد انتهاء ID token.
+    try {
+      var copy = {};
+      Object.keys(auth || {}).forEach(function (k) { copy[k] = auth[k]; });
+      var email = "";
+      try {
+        var payload = String(copy.idToken || "").split(".")[1] || "";
+        email = JSON.parse(atob(payload.replace(/-/g, "+")
+          .replace(/_/g, "/"))).email || "";
+      } catch (e) { /* تجاهل */ }
+      if (Core.isAdminEmail(CONFIG, email) ||
+          (window.firebase && window.firebase.auth)) {
+        delete copy.refreshToken;
+      }
+      localStorage.setItem(AUTH_KEY, JSON.stringify(copy));
+    } catch (e) { /* تجاهل */ }
   }
   function loadAuth() {
     try { return JSON.parse(localStorage.getItem(AUTH_KEY) || "null"); }
@@ -1436,11 +1453,22 @@
       "</span></div>";
   }
   function attemptTagsHtml(a) {
+    var out = "";
     var label = Core.attemptSubmitLabel(a);
-    if (!label) return "";
-    return ' <span class="status-tag ' +
+    if (label) out += ' <span class="status-tag ' +
       (a.syncPending ? "status-progress" : "status-overdue") + '">' +
       esc(label) + "</span>";
+    // v2.8 وسم التحقق من الدرجة بإعادة حسابها من إجابات الطالب.
+    if (a.verifyStatus === "verified") {
+      out += ' <span class="status-tag status-done">متحقق ✓</span>';
+    } else if (a.verifyStatus === "suspicious" || a.suspicious) {
+      out += ' <span class="status-tag status-overdue">مشبوهة: الدرجة لا تطابق الإجابات</span>';
+    } else if (a.verifyStatus === "legacy") {
+      out += ' <span class="status-tag">قبل نظام التحقق</span>';
+    } else if (a.verifyStatus === "unverifiable") {
+      out += ' <span class="status-tag status-progress">لا يمكن التحقق</span>';
+    }
+    return out;
   }
   function studentNotifications() {
     if (isOwnerMode() || !state.profile) return [];
@@ -1804,13 +1832,54 @@
             if (state.profile.blocked) { showBlockedOverlay(); return null; }
             hideBlockedOverlay();
           }
+          // v2.8: المحاولات المعلّقة تترفع الأول مستندات append-only
+          // في students/{uid}/attempts/{id} بإجاباتها، والقواعد تتحقق
+          // منها وتمنع تعديلها/حذفها بعد كده. 409 = وصلت قبل كده.
+          function uploadPendingAttempts() {
+            var pending = Core.pendingSyncAttempts(state.stations);
+            var chain = Promise.resolve(true);
+            pending.forEach(function (a) {
+              chain = chain.then(function (okSoFar) {
+                var doc = Core.attemptDocFields(a, uid);
+                if (!doc) return okSoFar;
+                return fetch(url + "/attempts?documentId=" +
+                    encodeURIComponent(a.id), {
+                  method: "POST", headers: headers,
+                  body: JSON.stringify(doc)
+                }).then(function (r) {
+                  return okSoFar && (r.ok || r.status === 409);
+                }).catch(function () { return false; });
+              });
+            });
+            return chain;
+          }
           function patchProfile() {
             if (!state.profile || state.profile.provider !== "google") return null;
             var wasPending = pendingSyncCount();
-            return fetch(url, {
+            // الملف الأول (المحطة الحالية تتحدث في القواعد)، وبعده
+            // المحاولات append-only؛ علم الانتظار ما يتمسحش إلا لو
+            // الاتنين وصلوا فعلًا.
+            var body = Core.firestoreProfileFields(state.profile,
+                Core.cloudProgressSummary(DATA, state));
+              // حقول النتائج المحمية ما تتكتبش من جهاز الطالب تاني:
+              // المحاولات في مجموعتها append-only، وupdateMask يمنع
+              // PATCH من مسح القديم أو استبداله.
+              ["stationAttempts", "examResults", "stationDone"]
+                .forEach(function (k) { delete body.fields[k]; });
+              var mask = Object.keys(body.fields).map(function (k) {
+                return "updateMask.fieldPaths=" + encodeURIComponent(k);
+              }).join("&");
+            return fetch(url + "?" + mask, {
               method: "PATCH", headers: headers,
-              body: JSON.stringify(Core.firestoreProfileFields(state.profile,
-                Core.cloudProgressSummary(DATA, state)))
+              body: JSON.stringify(body)
+            }).then(function (r) {
+              if (!r.ok) return r;
+              return uploadPendingAttempts().then(function (attemptsOk) {
+                if (!attemptsOk && wasPending) {
+                  throw new Error("attempts-pending");
+                }
+                return r;
+              });
             }).then(function (r) {
               if (!r.ok) throw new Error("http " + r.status);
               // وصلت فعلًا: المعلّق على الجهاز بقى متزامنًا.
@@ -6023,7 +6092,8 @@
       // معلّقة لحد ما رفع ملف الطالب ينجح فعلًا (syncProfileToCloud
       // بيمسح العلم عند نجاح PATCH بس).
       syncPending: !!isGoogleStudent,
-      wrongWords: wrongWords, wrongDetails: wrongDetails
+      wrongWords: wrongWords, wrongDetails: wrongDetails,
+      answersDetail: Core.attemptAnswersDetail(run.questions, run.answers)
     });
     if (run.examType === "teacher" && !isOwnerMode() && state.profile) {
       // التسليم من أي مكان يقفل بطاقة «امتحان منتظرك» والبادجات فورًا.
@@ -6323,6 +6393,19 @@
       });
     });
   }
+  // v2.8 محاولات append-only لكل الطلاب (collectionGroup) للتحقق.
+  function loadOwnerAttempts() {
+    return ownerFetch(":runQuery", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ structuredQuery: {
+        from: [{ collectionId: "attempts", allDescendants: true }],
+        limit: 5000 } })
+    }).then(function (r) { return r.json(); })
+      .then(function (rows) {
+        ownerUi.attemptDocs = (rows || [])
+          .map(function (row) { return row.document; }).filter(Boolean);
+      }).catch(function () { ownerUi.attemptDocs = []; });
+  }
   function loadOwnerExams() {
     return ownerFetch("/stationExams?pageSize=200")
       .then(function (r) { return r.json(); })
@@ -6488,7 +6571,7 @@
     ownerUi.error = "";
     renderOwnerStatus();
     Promise.all([loadOwnerStudents(), loadOwnerExams(),
-      loadOwnerAnnouncements(),
+      loadOwnerAnnouncements(), loadOwnerAttempts(),
       fetchWordEdits(true).then(function (status) {
         ownerUi.wordEditsError = status === "forbidden"
           ? "تعديلات الكلمات مش متاحة لسه: انشر قواعد Firestore الجديدة (مجموعة wordEdits) الأول، وبعدها حدّث البيانات."
@@ -6496,6 +6579,8 @@
             ? "معرفناش نحمّل تعديلات الكلمات من المنصة، والكاش المحلي شغال زي ما هو. جرّب تحديث البيانات."
             : "";
       })]).then(function () {
+      Core.mergeAttemptDocs(ownerUi.students, ownerUi.attemptDocs || [],
+        ownerUi.exams, DATA, wordEdits);
       ownerUi.loaded = true;
       ownerUi.loading = false;
       processOwnerNotifications();
@@ -7012,7 +7097,10 @@
   }
   function ownerAfterStudentMutation(message, uid) {
     toast(message);
-    return loadOwnerStudents().then(function () {
+    return Promise.all([loadOwnerStudents(), loadOwnerAttempts()])
+      .then(function () {
+      Core.mergeAttemptDocs(ownerUi.students, ownerUi.attemptDocs || [],
+        ownerUi.exams, DATA, wordEdits);
       renderOwnerStats();
       renderOwnerStudentList();
       if (uid) renderOwnerStudentDetail(uid, false);
@@ -7040,7 +7128,15 @@
       confirmLabel: "أيوه، صفّر التقدم"
     }).then(function (ok) {
       if (!ok) return;
-    ownerPatchStudent(student.uid, {
+    var delChain = Promise.resolve();
+    (student.stationAttempts || []).forEach(function (a) {
+      if (!a.id) return;
+      delChain = delChain.then(function () {
+        return ownerFetch("/students/" + encodeURIComponent(student.uid) +
+          "/attempts/" + encodeURIComponent(a.id), { method: "DELETE" });
+      });
+    });
+    delChain.then(function () { return ownerPatchStudent(student.uid, {
       stationResetAt: { timestampValue: new Date().toISOString() },
       stationAdminUnlock: ownerIntField(0),
       stationCurrent: ownerIntField(1),
@@ -7049,7 +7145,7 @@
       stationLastPercent: ownerIntField(0),
       stationDone: { arrayValue: { values: [] } },
       stationAttempts: { arrayValue: { values: [] } }
-    }).then(function () {
+    }); }).then(function () {
       return ownerAfterStudentMutation(
         "اتصفّر تقدم محطات " + (student.fullName || "الطالب") + ".", student.uid);
     }).catch(function () { toast("معرفناش نصفّر تقدم المحطات. جرّب تاني."); });
